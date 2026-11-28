@@ -5,8 +5,6 @@ import * as fs from 'fs-extra';
 import {
   cappedExponentialBackoff,
   retrySettings,
-  retrySettingsFromConfig,
-  retrySettingsFromEnv,
   sdkRetryStrategy,
 } from '../../../lib/api/aws-auth/private';
 
@@ -128,6 +126,13 @@ describe(cappedExponentialBackoff, () => {
   });
 });
 
+/**
+ * The configured max attempts; the two strategies expose it under different names
+ */
+function maxAttemptsOf(strategy: ConfiguredRetryStrategy | AdaptiveRetryStrategy) {
+  return strategy instanceof AdaptiveRetryStrategy ? strategy.maxAttemptsProvider() : strategy.maxAttempts();
+}
+
 describe(sdkRetryStrategy, () => {
   /**
    * A zero-delay backoff, so retries in these tests don't actually sleep
@@ -150,7 +155,7 @@ describe(sdkRetryStrategy, () => {
     const strategy = sdkRetryStrategy(7, backoffMs, {});
 
     expect(strategy).toBeInstanceOf(ConfiguredRetryStrategy);
-    await expect(strategy.maxAttemptsProvider()).resolves.toBe(7);
+    await expect(maxAttemptsOf(strategy)).resolves.toBe(7);
     await retryOnce(strategy);
     expect(backoffMs).toHaveBeenCalledWith(1);
   });
@@ -158,7 +163,7 @@ describe(sdkRetryStrategy, () => {
   test('maxAttempts overrides the default number of attempts and keeps our backoff', async () => {
     const strategy = sdkRetryStrategy(7, backoffMs, { maxAttempts: 2 });
 
-    await expect(strategy.maxAttemptsProvider()).resolves.toBe(2);
+    await expect(maxAttemptsOf(strategy)).resolves.toBe(2);
     await retryOnce(strategy);
     expect(backoffMs).toHaveBeenCalled();
   });
@@ -185,7 +190,7 @@ describe(sdkRetryStrategy, () => {
     const strategy = sdkRetryStrategy(5, backoffMs, { mode: 'adaptive' });
 
     expect(strategy).toBeInstanceOf(AdaptiveRetryStrategy);
-    await expect(strategy.maxAttemptsProvider()).resolves.toBe(5);
+    await expect(maxAttemptsOf(strategy)).resolves.toBe(5);
     await retryOnce(strategy);
     // Same attempt numbering as ConfiguredRetryStrategy
     expect(backoffMs).toHaveBeenCalledWith(1);
@@ -194,28 +199,28 @@ describe(sdkRetryStrategy, () => {
   test('adaptive mode honours maxAttempts', async () => {
     const strategy = sdkRetryStrategy(7, backoffMs, { mode: 'adaptive', maxAttempts: 1 });
 
-    await expect(strategy.maxAttemptsProvider()).resolves.toBe(1);
+    await expect(maxAttemptsOf(strategy)).resolves.toBe(1);
     await expect(retryOnce(strategy)).rejects.toThrow(/No retry token available/);
   });
 });
 
-describe(retrySettingsFromEnv, () => {
-  test('returns nothing when no environment variables are set', () => {
-    expect(retrySettingsFromEnv()).toEqual({ maxAttempts: undefined, mode: undefined });
+describe('retrySettings from the environment', () => {
+  test('returns nothing when no environment variables are set', async () => {
+    await expect(retrySettings('default')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
   });
 
-  test('treats empty environment variables as unset', () => {
+  test('treats empty environment variables as unset', async () => {
     process.env.AWS_MAX_ATTEMPTS = '';
     process.env.AWS_RETRY_MODE = '';
 
-    expect(retrySettingsFromEnv()).toEqual({ maxAttempts: undefined, mode: undefined });
+    await expect(retrySettings('default')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
   });
 
-  test('reads AWS_MAX_ATTEMPTS and AWS_RETRY_MODE', () => {
+  test('reads AWS_MAX_ATTEMPTS and AWS_RETRY_MODE', async () => {
     process.env.AWS_MAX_ATTEMPTS = '2';
     process.env.AWS_RETRY_MODE = 'adaptive';
 
-    expect(retrySettingsFromEnv()).toEqual({ maxAttempts: 2, mode: 'adaptive' });
+    await expect(retrySettings('default')).resolves.toEqual({ maxAttempts: 2, mode: 'adaptive' });
   });
 
   test.each([
@@ -223,26 +228,26 @@ describe(retrySettingsFromEnv, () => {
     ['3abc', 3],
     ['0', 0],
     ['-1', -1],
-  ])('parses AWS_MAX_ATTEMPTS=%p like the SDK, as %p', (value, expected) => {
+  ])('parses AWS_MAX_ATTEMPTS=%p like the SDK, as %p', async (value, expected) => {
     process.env.AWS_MAX_ATTEMPTS = value;
 
-    expect(retrySettingsFromEnv().maxAttempts).toBe(expected);
+    expect((await retrySettings('default')).maxAttempts).toBe(expected);
   });
 
-  test.each(['abc', ' '])('AWS_MAX_ATTEMPTS that is not a number gives NaN: %p', (value) => {
+  test.each(['abc', ' '])('AWS_MAX_ATTEMPTS that is not a number gives NaN: %p', async (value) => {
     process.env.AWS_MAX_ATTEMPTS = value;
 
-    expect(retrySettingsFromEnv().maxAttempts).toBeNaN();
+    expect((await retrySettings('default')).maxAttempts).toBeNaN();
   });
 
-  test.each(['standard', 'adaptive', 'aggressive'])('passes AWS_RETRY_MODE=%s through as is', (mode) => {
+  test.each(['standard', 'adaptive', 'aggressive'])('passes AWS_RETRY_MODE=%s through as is', async (mode) => {
     process.env.AWS_RETRY_MODE = mode;
 
-    expect(retrySettingsFromEnv().mode).toBe(mode);
+    expect((await retrySettings('default')).mode).toBe(mode);
   });
 });
 
-describe('reading shared config files', () => {
+describe('retrySettings from the config file', () => {
   let workdir: string;
 
   beforeEach(() => {
@@ -265,39 +270,39 @@ describe('reading shared config files', () => {
     process.env.AWS_SHARED_CREDENTIALS_FILE = credentialsPath;
   }
 
-  describe(retrySettingsFromConfig, () => {
+  describe('profile lookup', () => {
     test('reads settings from the profile in the config file', async () => {
       writeConfigFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
 
-      await expect(retrySettingsFromConfig('ci')).resolves.toEqual({ maxAttempts: 4, mode: 'adaptive' });
+      await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: 4, mode: 'adaptive' });
     });
 
     test('reads settings from the default profile', async () => {
       writeConfigFile('[default]\nmax_attempts = 4\n');
 
-      await expect(retrySettingsFromConfig('default')).resolves.toEqual({ maxAttempts: 4, mode: undefined });
+      await expect(retrySettings('default')).resolves.toEqual({ maxAttempts: 4, mode: undefined });
     });
 
     test('ignores settings in the credentials file', async () => {
       writeCredentialsFile('[ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
 
-      await expect(retrySettingsFromConfig('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
+      await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
     });
 
     test('does not fall back to the default profile', async () => {
       writeConfigFile('[default]\nmax_attempts = 4\nretry_mode = adaptive\n[profile ci]\nregion = us-east-1\n');
 
-      await expect(retrySettingsFromConfig('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
+      await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
     });
 
     test('a max_attempts that is not a number gives NaN', async () => {
       writeConfigFile('[profile ci]\nmax_attempts = lots\n');
 
-      await expect(retrySettingsFromConfig('ci')).resolves.toEqual({ maxAttempts: NaN, mode: undefined });
+      await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: NaN, mode: undefined });
     });
   });
 
-  describe(retrySettings, () => {
+  describe('precedence', () => {
     test('environment variables take precedence over the profile, per setting', async () => {
       writeConfigFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
       process.env.AWS_MAX_ATTEMPTS = '2';

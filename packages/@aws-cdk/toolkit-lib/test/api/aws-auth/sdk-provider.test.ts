@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import * as fromEnv from '@aws-sdk/credential-provider-env';
+import { AdaptiveRetryStrategy, type ConfiguredRetryStrategy } from '@smithy/util-retry';
 import type { RegisterRoleOptions, RegisterUserOptions } from './fake-sts';
 import { FakeSts } from './fake-sts';
 import type { ConfigurationOptions, CredentialsOptions, SDK } from '../../../lib/api/aws-auth/private';
@@ -169,7 +170,7 @@ describe('with intercepted network calls', () => {
       const error = new Error('Expired Token');
       error.name = 'ExpiredToken';
       const identityProvider = () => Promise.reject(error);
-      const provider = new SdkProvider(identityProvider, 'rgn', { ioHelper, pluginHost: pluginHost });
+      const provider = new SdkProvider(identityProvider, 'rgn', { ioHelper, pluginHost: pluginHost, retry: {} });
       const creds = await provider.baseCredentialsPartition({ ...env(account), region: 'rgn' }, Mode.ForReading);
 
       expect(creds).toBeUndefined();
@@ -770,6 +771,7 @@ test('SDKs created by the provider get the userAgentMetadata', () => {
   // GIVEN
   const provider = new SdkProvider(jest.fn(), 'rgn', {
     ioHelper,
+    retry: {},
     userAgentMetadata: [{ key: 'agent', value: 'kiro' }, { key: 'ci', value: 'github-actions' }],
   });
 
@@ -789,29 +791,15 @@ test('SDKs created by the provider use the retry settings', async () => {
 
   // THEN
   expect(sdkConfig(sdk).retryStrategy.mode).toBe('adaptive');
-  await expect(sdkConfig(sdk).retryStrategy.maxAttemptsProvider()).resolves.toBe(2);
+  await expect(maxAttemptsOf(sdkConfig(sdk).retryStrategy)).resolves.toBe(2);
 });
 
-test('the provider reads retry settings from the environment if none are given', async () => {
-  // GIVEN
-  const original = process.env.AWS_MAX_ATTEMPTS;
-  process.env.AWS_MAX_ATTEMPTS = '2';
-  try {
-    const provider = new SdkProvider(jest.fn(), 'rgn', { ioHelper });
-
-    // WHEN
-    const sdk = provider._makeSdk(jest.fn(), 'rgn');
-
-    // THEN
-    await expect(sdkConfig(sdk).retryStrategy.maxAttemptsProvider()).resolves.toBe(2);
-  } finally {
-    if (original === undefined) {
-      delete process.env.AWS_MAX_ATTEMPTS;
-    } else {
-      process.env.AWS_MAX_ATTEMPTS = original;
-    }
-  }
-});
+/**
+ * The configured max attempts; the two strategies expose it under different names
+ */
+function maxAttemptsOf(strategy: ConfiguredRetryStrategy | AdaptiveRetryStrategy) {
+  return strategy instanceof AdaptiveRetryStrategy ? strategy.maxAttemptsProvider() : strategy.maxAttempts();
+}
 
 /**
  * Use object hackery to get the credentials out of the SDK object

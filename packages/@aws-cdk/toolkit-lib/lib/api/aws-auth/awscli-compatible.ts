@@ -303,6 +303,6 @@ export function sdkRequestHandler(agent?: Agent): RequestHandlerSettings {
 /**
  * The profile the AWS CLI would use: the given one, then the environment, then `default`
  */
-function resolveProfile(maybeProfile?: string): string {
+export function resolveProfile(maybeProfile?: string): string {
   return maybeProfile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
 }

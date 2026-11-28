@@ -18,7 +18,7 @@ export type SdkRetryStrategy = ConfiguredRetryStrategy | AdaptiveRetryStrategy;
  *
  * @param defaultMaxAttempts - total number of attempts, including the initial call, if the user has not set one
  * @param backoffMs - delay in milliseconds before the given attempt
- * @param settings - the user's retry settings, see `retrySettingsFromEnv` and `retrySettings`
+ * @param settings - the user's retry settings, see `retrySettings`
  */
 export function sdkRetryStrategy(
   defaultMaxAttempts: number,
@@ -61,7 +61,7 @@ export function sdkRetryStrategy(
 /**
  * Read the user's retry settings from the `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` environment variables
  */
-export function retrySettingsFromEnv(): SdkRetrySettings {
+function retrySettingsFromEnv(): SdkRetrySettings {
   const maxAttempts = process.env.AWS_MAX_ATTEMPTS;
   return {
     maxAttempts: maxAttempts ? parseInt(maxAttempts) : undefined,
@@ -93,7 +93,7 @@ export async function retrySettings(profile: string): Promise<SdkRetrySettings> 
  *
  * @see https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html
  */
-export async function retrySettingsFromConfig(profile: string): Promise<SdkRetrySettings> {
+async function retrySettingsFromConfig(profile: string): Promise<SdkRetrySettings> {
   const { configFile } = await loadSharedConfigFiles({ ignoreCache: true });
   const fromProfile = (key: string): string | undefined => configFile?.[profile]?.[key];
   const maxAttempts = fromProfile('max_attempts');

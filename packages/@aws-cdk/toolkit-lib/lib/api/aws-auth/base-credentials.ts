@@ -51,7 +51,7 @@ export interface SdkBaseConfig {
    *
    * The backoff schedule between attempts is not configurable.
    *
-   * @default - only the `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` environment variables apply
+   * @default - read from the environment and the `AWS_PROFILE` or `default` profile
    */
   readonly retry?: SdkRetrySettings;
 }

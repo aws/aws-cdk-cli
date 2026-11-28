@@ -10,7 +10,6 @@ import type { RequestHandlerSettings, SdkRetrySettings } from './base-credential
 import { cached } from './cached';
 import { CredentialPlugins } from './credential-plugins';
 import { makeCachingProvider } from './provider-caching';
-import { retrySettingsFromEnv } from './retry';
 import { SDK } from './sdk';
 import type { UserAgentMetadata } from './sdk';
 import type { ISdkLogger } from './sdk-logger';
@@ -54,11 +53,9 @@ export interface SdkProviderOptions {
   readonly userAgentMetadata?: UserAgentMetadata[];
 
   /**
-   * Retry settings configured by the user
-   *
-   * @default - read from the `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` environment variables
+   * Retry settings configured by the user, see `retrySettings`
    */
-  readonly retry?: SdkRetrySettings;
+  readonly retry: SdkRetrySettings;
 }
 
 const CACHED_ACCOUNT = Symbol('cached_account');
@@ -126,10 +123,10 @@ export class SdkProvider {
    * @param region - Region override. Takes priority over environment variables, profile config, and the us-east-1 default.
    * @returns a configured SdkProvider
    */
-  public static async withAwsCliCompatibleDefaults(options: SdkProviderOptions, profile?: string, region?: string) {
+  public static async withAwsCliCompatibleDefaults(options: Omit<SdkProviderOptions, 'retry'>, profile?: string, region?: string) {
     callTrace(SdkProvider.withAwsCliCompatibleDefaults.name, SdkProvider.constructor.name, options.logger);
     const config = await new AwsCliCompatible(options.ioHelper, options.requestHandler ?? {}, options.logger).baseConfig(profile, region);
-    return new SdkProvider(config.credentialProvider, config.defaultRegion, { ...options, retry: options.retry ?? config.retry });
+    return new SdkProvider(config.credentialProvider, config.defaultRegion, { ...options, retry: config.retry });
   }
 
   public readonly defaultRegion: string;
@@ -152,7 +149,7 @@ export class SdkProvider {
     this.ioHelper = options.ioHelper;
     this.logger = options.logger;
     this.userAgentMetadata = options.userAgentMetadata ?? [];
-    this.retrySettings = options.retry ?? retrySettingsFromEnv();
+    this.retrySettings = options.retry;
     this.plugins = new CredentialPlugins(options.pluginHost ?? new PluginHost(), this.ioHelper);
   }
 
@@ -425,7 +422,7 @@ export class SdkProvider {
     credProvider: SDKv3CompatibleCredentialProvider,
     region: string,
   ) {
-    const sdk = new SDK(credProvider, region, this.requestHandler, this.ioHelper, this.logger, this.retrySettings);
+    const sdk = new SDK(credProvider, region, this.requestHandler, this.ioHelper, this.retrySettings, this.logger);
     for (const metadata of this.userAgentMetadata) {
       sdk.appendCustomUserAgent(metadata);
     }

@@ -729,8 +729,8 @@ export class SDK {
     region: string,
     requestHandler: RequestHandlerSettings,
     ioHelper: IoHelper,
+    private readonly retrySettings: SdkRetrySettings,
     logger?: ISdkLogger,
-    private readonly retrySettings: SdkRetrySettings = {},
   ) {
     const debugFn = async (msg: string) => ioHelper.defaults.debug(msg);
     this.accountCache = new AccountAccessKeyCache(AccountAccessKeyCache.DEFAULT_PATH, debugFn);
