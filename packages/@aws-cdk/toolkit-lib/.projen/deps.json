@@ -338,7 +338,7 @@
     },
     {
       "name": "@smithy/util-retry",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {

@@ -552,7 +552,7 @@ __metadata:
     "@smithy/middleware-endpoint": "npm:^4"
     "@smithy/property-provider": "npm:^4"
     "@smithy/shared-ini-file-loader": "npm:^4"
-    "@smithy/util-retry": "npm:^4"
+    "@smithy/util-retry": "npm:^4.3.0"
     "@smithy/util-stream": "npm:^4.8.2"
     "@smithy/util-waiter": "npm:^4"
     "@stylistic/eslint-plugin": "npm:^3"
@@ -4176,13 +4176,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/util-retry@npm:^4":
-  version: 4.5.5
-  resolution: "@smithy/util-retry@npm:4.5.5"
+"@smithy/util-retry@npm:^4, @smithy/util-retry@npm:^4.3.0":
+  version: 4.6.2
+  resolution: "@smithy/util-retry@npm:4.6.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/984f758718f6950b847e4470feb047628c5cbe16af5a9b4134ba2362400011497d02c600112e5a79806f482690df1b7129534c30b0eaa1a47bc972127099a052
+  checksum: 10c0/3eb066c24c900a59abc9289d5b4fee3ff9d6259407c9bcf3b2555bacc62713dcb456aa19d1511d59db91b5a60b1bd7a7d8ba6e3cb0e42cf8f3afa65513650dd6
   languageName: node
   linkType: hard
 

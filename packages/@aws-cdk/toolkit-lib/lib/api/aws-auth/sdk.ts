@@ -741,7 +741,7 @@ export class SDK {
       requestHandler,
       logger: logger ? makeSdkLoggerSafeByBindingThis(logger) : undefined,
     };
-    this.stsRetryStrategy = sdkRetryStrategy(3, (attempt) => 100 * (2 ** attempt), retrySettings);
+    this.stsRetryStrategy = sdkRetryStrategy(3, cappedExponentialBackoff(100, 15_000), retrySettings);
     this.customUserAgent = defaultCliUserAgent();
     this.currentRegion = region;
   }

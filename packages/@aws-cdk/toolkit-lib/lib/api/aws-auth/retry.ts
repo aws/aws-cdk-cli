@@ -17,7 +17,7 @@ export type SdkRetryStrategy = ConfiguredRetryStrategy | AdaptiveRetryStrategy;
  * standard setting for it, and we tune it per client.
  *
  * The strategy holds per-client state (the retry quota, and in adaptive mode the client-side
- * rate limiter), so build one for every SDK client rather than sharing it.
+ * rate limiter), so don't share one across services: throttling on one would slow the others.
  *
  * @param defaultMaxAttempts - total number of attempts, including the initial call, if the user has not set one
  * @param backoffMs - delay in milliseconds before the given attempt

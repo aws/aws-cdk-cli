@@ -116,7 +116,7 @@
     "@smithy/middleware-endpoint": "^4",
     "@smithy/property-provider": "^4",
     "@smithy/shared-ini-file-loader": "^4",
-    "@smithy/util-retry": "^4",
+    "@smithy/util-retry": "^4.3.0",
     "@smithy/util-waiter": "^4",
     "cdk-from-cfn": "^0.344.0",
     "chalk": "^4",
