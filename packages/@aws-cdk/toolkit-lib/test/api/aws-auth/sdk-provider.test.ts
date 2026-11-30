@@ -23,6 +23,7 @@ import { SdkProvider, AwsCliCompatible, defaultCliUserAgent } from '../../../lib
 import { PluginHost, Mode } from '../../../lib/api/plugin';
 import { withMocked } from '../../_helpers/as-mock';
 import bockfs from '../../_helpers/bockfs';
+import { withEnv } from '../../_helpers/env';
 import { undoAllSdkMocks } from '../../_helpers/mock-sdk';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
@@ -796,27 +797,17 @@ test('every SDK client gets its own retry strategy', () => {
   // GIVEN
   const sdk = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { mode: 'adaptive' } })._makeSdk(jest.fn(), 'rgn');
 
-  // THEN - the retry quota and adaptive rate limiter are per-client state
+  // THEN - clients are built from the `config` getter, so it must return a new retry strategy on
+  // every access: strategies hold per-client state (retry quota, adaptive rate limiter), and the SDK
+  // itself creates one per client
   expect(sdkConfig(sdk).retryStrategy).not.toBe(sdkConfig(sdk).retryStrategy);
 });
 
-test('an invalid retry setting fails when the provider is created, not as a credentials error', async () => {
-  // GIVEN
-  const original = process.env.AWS_RETRY_MODE;
-  process.env.AWS_RETRY_MODE = 'adaptve';
-  try {
-    // THEN
-    await expect(SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost })).rejects.toThrow(
-      "invalid value provided for retry mode: 'adaptve'",
-    );
-  } finally {
-    if (original === undefined) {
-      delete process.env.AWS_RETRY_MODE;
-    } else {
-      process.env.AWS_RETRY_MODE = original;
-    }
-  }
-});
+test('an invalid retry setting fails when the provider is created, not as a credentials error', () => withEnv(async () => {
+  await expect(SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost })).rejects.toThrow(
+    "invalid value provided for retry mode: 'adaptve'",
+  );
+}, { AWS_RETRY_MODE: 'adaptve' }));
 
 /**
  * Use object hackery to get the credentials out of the SDK object

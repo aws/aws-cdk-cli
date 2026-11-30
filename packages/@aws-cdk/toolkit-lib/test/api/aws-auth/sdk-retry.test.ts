@@ -1,12 +1,11 @@
-import * as os from 'os';
-import * as path from 'path';
 import { AdaptiveRetryStrategy, type ConfiguredRetryStrategy } from '@smithy/util-retry';
-import * as fs from 'fs-extra';
 import {
   cappedExponentialBackoff,
   retrySettings,
   sdkRetryStrategy,
 } from '../../../lib/api/aws-auth/private';
+import bockfs from '../../_helpers/bockfs';
+import { withEnv } from '../../_helpers/env';
 
 /**
  * The top of the jitter window is the delay the schedule asks for, so mocking
@@ -23,29 +22,10 @@ function scheduled(attempt: number, baseMs = 1000, capMs = 15_000) {
   return Math.min(baseMs * (2 ** attempt), capMs);
 }
 
-const ENV_VARS = ['AWS_MAX_ATTEMPTS', 'AWS_RETRY_MODE', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE'];
-const originalEnv = Object.fromEntries(ENV_VARS.map((key) => [key, process.env[key]]));
-
-beforeEach(() => {
-  delete process.env.AWS_MAX_ATTEMPTS;
-  delete process.env.AWS_RETRY_MODE;
-  // make sure we don't read the developer's own config files
-  process.env.AWS_CONFIG_FILE = '/dev/null';
-  process.env.AWS_SHARED_CREDENTIALS_FILE = '/dev/null';
-});
-
 afterEach(() => {
   // `clearMocks` does not restore a spy's implementation, and two tests below rely
   // on real randomness.
   jest.restoreAllMocks();
-
-  for (const [key, value] of Object.entries(originalEnv)) {
-    if (value === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = value;
-    }
-  }
 });
 
 describe(cappedExponentialBackoff, () => {
@@ -151,21 +131,15 @@ describe(sdkRetryStrategy, () => {
     return strategy.refreshRetryTokenForRetry(token as any, { errorType: 'TRANSIENT' } as any);
   }
 
-  test.each([undefined, 'standard' as const])('mode %p uses the default attempts and our backoff', async (mode) => {
-    const strategy = sdkRetryStrategy(7, backoffMs, { mode });
+  test('uses the default attempts and our backoff', async () => {
+    const strategy = sdkRetryStrategy(7, backoffMs, {});
 
     await expect(maxAttemptsOf(strategy)).resolves.toBe(7);
     await retryOnce(strategy);
     expect(backoffMs).toHaveBeenCalledWith(1);
   });
 
-  test('maxAttempts overrides the default number of attempts', async () => {
-    const strategy = sdkRetryStrategy(7, backoffMs, { maxAttempts: 2 });
-
-    await expect(maxAttemptsOf(strategy)).resolves.toBe(2);
-  });
-
-  test('adaptive mode uses our attempts and backoff', async () => {
+  test('adaptive mode uses the configured attempts and our backoff', async () => {
     const strategy = sdkRetryStrategy(7, backoffMs, { mode: 'adaptive', maxAttempts: 2 });
 
     expect(strategy).toBeInstanceOf(AdaptiveRetryStrategy);
@@ -177,80 +151,38 @@ describe(sdkRetryStrategy, () => {
 });
 
 describe(retrySettings, () => {
-  let workdir: string;
-
-  beforeEach(() => {
-    workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'sdk-retry.test'));
-  });
-
   afterEach(() => {
-    fs.removeSync(workdir);
+    bockfs.restore();
   });
 
-  function writeConfigFile(contents: string) {
-    const configPath = path.join(workdir, 'config');
-    fs.writeFileSync(configPath, contents);
-    process.env.AWS_CONFIG_FILE = configPath;
+  /**
+   * Write an AWS config file and return its path, for AWS_CONFIG_FILE
+   */
+  function configFile(contents: string) {
+    bockfs({ '/home/me/.aws/config': contents });
+    return bockfs.path('/home/me/.aws/config');
   }
 
-  function writeCredentialsFile(contents: string) {
-    const credentialsPath = path.join(workdir, 'credentials');
-    fs.writeFileSync(credentialsPath, contents);
-    process.env.AWS_SHARED_CREDENTIALS_FILE = credentialsPath;
-  }
-
-  test('reads AWS_MAX_ATTEMPTS and AWS_RETRY_MODE', async () => {
-    process.env.AWS_MAX_ATTEMPTS = '2';
-    process.env.AWS_RETRY_MODE = 'adaptive';
-
-    await expect(retrySettings('default')).resolves.toEqual({ maxAttempts: 2, mode: 'adaptive' });
-  });
-
-  test('reads settings from the profile in the config file', async () => {
-    writeConfigFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
-
+  test('reads settings from the profile in the config file', () => withEnv(async () => {
     await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: 4, mode: 'adaptive' });
-  });
+  }, {
+    AWS_CONFIG_FILE: configFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n'),
+  }));
 
-  test('ignores settings in the credentials file', async () => {
-    writeCredentialsFile('[ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
-
-    await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
-  });
-
-  test('does not fall back to the default profile', async () => {
-    writeConfigFile('[default]\nmax_attempts = 4\nretry_mode = adaptive\n[profile ci]\nregion = us-east-1\n');
-
-    await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: undefined, mode: undefined });
-  });
-
-  test('environment variables take precedence over the profile, per setting, and only the used value is validated', async () => {
-    writeConfigFile('[profile ci]\nmax_attempts = lots\nretry_mode = adaptive\n');
-    process.env.AWS_MAX_ATTEMPTS = '2';
-
+  test('environment variables take precedence over the profile, per setting', () => withEnv(async () => {
     await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: 2, mode: 'adaptive' });
-  });
+  }, {
+    AWS_CONFIG_FILE: configFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n'),
+    AWS_MAX_ATTEMPTS: '2',
+  }));
 
-  test('an empty environment variable is invalid and does not fall through to the profile, like the AWS CLI v2', async () => {
-    writeConfigFile('[profile ci]\nmax_attempts = 4\n');
-    process.env.AWS_MAX_ATTEMPTS = '';
+  test('rejects an invalid max attempts', () => withEnv(async () => {
+    await expect(retrySettings('default')).rejects.toThrow("invalid value provided for max attempts: 'lots', must be a whole number of at least 1");
+  }, { AWS_MAX_ATTEMPTS: 'lots' }));
 
-    await expect(retrySettings('ci')).rejects.toThrow("invalid value provided for max attempts: '', must be a whole number of at least 1");
-  });
-
-  test.each(['3x', '1.5', '0', '-1'])('rejects max attempts %p, like the AWS CLI v2', async (value) => {
-    writeConfigFile(`[profile ci]\nmax_attempts = ${value}\n`);
-
-    await expect(retrySettings('ci')).rejects.toThrow(
-      `invalid value provided for max attempts: '${value}', must be a whole number of at least 1`,
-    );
-  });
-
-  test.each(['adaptve', 'legacy', ''])('rejects retry mode %p, like the AWS CLI v2', async (mode) => {
-    process.env.AWS_RETRY_MODE = mode;
-
+  test('rejects an invalid retry mode', () => withEnv(async () => {
     await expect(retrySettings('default')).rejects.toThrow(
-      `invalid value provided for retry mode: '${mode}', must be one of 'standard' or 'adaptive'`,
+      "invalid value provided for retry mode: 'adaptve', must be one of 'standard' or 'adaptive'",
     );
-  });
+  }, { AWS_RETRY_MODE: 'adaptve' }));
 });

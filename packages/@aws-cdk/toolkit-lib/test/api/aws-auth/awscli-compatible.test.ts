@@ -4,6 +4,8 @@ import { MetadataService } from '@aws-sdk/ec2-metadata-service';
 import * as fs from 'fs-extra';
 import { isEc2Instance } from '../../../lib/api/aws-auth/ec2-detection';
 import { AwsCliCompatible } from '../../../lib/api/aws-auth/private';
+import bockfs from '../../_helpers/bockfs';
+import { withEnv } from '../../_helpers/env';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
 jest.mock('../../../lib/api/aws-auth/ec2-detection', () => ({ isEc2Instance: jest.fn(() => false) }));
@@ -324,45 +326,36 @@ describe('AwsCliCompatible.baseConfig region override', () => {
 });
 
 describe('AwsCliCompatible.baseConfig retry settings', () => {
-  let workdir: string;
-  const originalProfile = process.env.AWS_PROFILE;
-
   beforeEach(() => {
-    workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'awscli-compatible.test'));
-    const configPath = path.join(workdir, 'config');
-    fs.writeFileSync(configPath, '[default]\nmax_attempts = 2\n[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n');
-    process.env.AWS_CONFIG_FILE = configPath;
-    process.env.AWS_SHARED_CREDENTIALS_FILE = '/dev/null';
-    process.env.AWS_REGION = 'us-east-1';
-    delete process.env.AWS_PROFILE;
-    delete process.env.AWS_DEFAULT_PROFILE;
-    delete process.env.AWS_MAX_ATTEMPTS;
-    delete process.env.AWS_RETRY_MODE;
+    bockfs({ '/home/me/.aws/config': '[default]\nmax_attempts = 2\n[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n' });
   });
 
   afterEach(() => {
-    fs.removeSync(workdir);
-    if (originalProfile === undefined) {
-      delete process.env.AWS_PROFILE;
-    } else {
-      process.env.AWS_PROFILE = originalProfile;
-    }
+    bockfs.restore();
   });
 
+  /**
+   * Resolve the base config with only the test's config file and the given profile variable
+   */
+  function baseConfig(profile: string | undefined, awsProfile?: string) {
+    return withEnv(() => new AwsCliCompatible(ioHelper, {}).baseConfig(profile), {
+      AWS_CONFIG_FILE: bockfs.path('/home/me/.aws/config'),
+      AWS_REGION: 'us-east-1',
+      AWS_PROFILE: awsProfile,
+      AWS_DEFAULT_PROFILE: undefined,
+    });
+  }
+
   test('reads retry settings from the given profile', async () => {
-    const config = await new AwsCliCompatible(ioHelper, {}).baseConfig('ci');
-    expect(config.retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
+    expect((await baseConfig('ci')).retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
   });
 
   test('reads retry settings from AWS_PROFILE when no profile is given', async () => {
-    process.env.AWS_PROFILE = 'ci';
-    const config = await new AwsCliCompatible(ioHelper, {}).baseConfig();
-    expect(config.retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
+    expect((await baseConfig(undefined, 'ci')).retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
   });
 
   test('reads retry settings from the default profile otherwise', async () => {
-    const config = await new AwsCliCompatible(ioHelper, {}).baseConfig();
-    expect(config.retry).toEqual({ maxAttempts: 2, mode: undefined });
+    expect((await baseConfig(undefined)).retry).toEqual({ maxAttempts: 2, mode: undefined });
   });
 });
 
