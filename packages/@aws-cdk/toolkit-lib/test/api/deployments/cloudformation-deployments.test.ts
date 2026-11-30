@@ -424,7 +424,7 @@ test.each([
   const result = await deployments.readCurrentTemplateWithNestedStacks(testStack({ stackName: 'boop' }));
 
   // THEN
-  expect(result.deployedTerminationProtection).toBe(expected);
+  expect(result.deployedStackProperties).toEqual({ terminationProtection: expected });
 });
 
 test.each([
@@ -438,7 +438,7 @@ test.each([
   const result = await deployments.readCurrentTemplateWithNestedStacks(testStack({ stackName: 'boop' }));
 
   // THEN
-  expect(result.deployedTerminationProtection).toBeUndefined();
+  expect(result.deployedStackProperties).toBeUndefined();
 });
 
 test('readCurrentTemplateWithNestedStacks() can handle non-Resources in the template', async () => {

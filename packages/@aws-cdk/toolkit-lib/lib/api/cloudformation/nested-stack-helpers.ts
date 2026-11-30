@@ -14,11 +14,21 @@ export interface RootTemplateWithNestedStacks {
   };
 
   /**
-   * Whether termination protection is enabled on the deployed root stack
+   * Properties of the deployed root stack that are not part of its template
    *
-   * @default undefined - the stack does not exist, or the setting was not read
+   * @default undefined - the stack does not exist, or the properties were not read
    */
-  readonly deployedTerminationProtection?: boolean;
+  readonly deployedStackProperties?: CloudFormationStackProperties;
+}
+
+/**
+ * Properties of a deployed CloudFormation stack that are not part of its template
+ */
+export interface CloudFormationStackProperties {
+  /**
+   * Whether termination protection is enabled on the stack
+   */
+  readonly terminationProtection: boolean;
 }
 
 /**
@@ -40,7 +50,7 @@ export async function loadCurrentTemplateWithNestedStacks(
   return {
     deployedRootTemplate,
     nestedStacks,
-    deployedTerminationProtection: hasBeenDeployed(rootStack) ? !!rootStack.terminationProtection : undefined,
+    deployedStackProperties: hasBeenDeployed(rootStack) ? { terminationProtection: !!rootStack.terminationProtection } : undefined,
   };
 }
 

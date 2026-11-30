@@ -406,14 +406,14 @@ describe('termination protection', () => {
       templateInfo: {
         oldTemplate: template,
         newTemplate: stackArtifact(true),
-        deployedTerminationProtection: false,
+        deployedStackProperties: { terminationProtection: false },
       },
     });
     const result = formatter.formatStackDiff();
 
     // THEN
     expect(result.numStacksWithChanges).toBe(1);
-    expect(result.terminationProtectionChange).toEqual({ oldValue: false, newValue: true });
+    expect(result.terminationProtectionChange).toMatchObject({ oldValue: false, newValue: true, isUpdate: true });
     expect(stripAnsi(result.formattedDiff!).trim()).toBe(
       'Stack test-stack\n' +
       'Stack Properties\n' +
@@ -427,14 +427,14 @@ describe('termination protection', () => {
       templateInfo: {
         oldTemplate: template,
         newTemplate: stackArtifact(undefined),
-        deployedTerminationProtection: true,
+        deployedStackProperties: { terminationProtection: true },
       },
     });
     const result = formatter.formatStackDiff();
 
     // THEN
     expect(result.numStacksWithChanges).toBe(1);
-    expect(result.terminationProtectionChange).toEqual({ oldValue: true, newValue: false });
+    expect(result.terminationProtectionChange).toMatchObject({ oldValue: true, newValue: false, isUpdate: true });
     expect(stripAnsi(result.formattedDiff!)).toContain('[~] TerminationProtection: enabled to disabled');
   });
 
@@ -444,7 +444,7 @@ describe('termination protection', () => {
       templateInfo: {
         oldTemplate: {},
         newTemplate: stackArtifact(true),
-        deployedTerminationProtection: false,
+        deployedStackProperties: { terminationProtection: false },
       },
     });
     const result = formatter.formatStackDiff();
@@ -467,7 +467,7 @@ describe('termination protection', () => {
       templateInfo: {
         oldTemplate: template,
         newTemplate: stackArtifact(true),
-        deployedTerminationProtection: false,
+        deployedStackProperties: { terminationProtection: false },
       },
     });
     const result = formatter.formatStackDiff({ quiet: true });
@@ -481,13 +481,13 @@ describe('termination protection', () => {
   test.each([
     ['unchanged', true as boolean | undefined],
     ['not compared', undefined],
-  ])('shows nothing when termination protection is %s', (_, deployedTerminationProtection) => {
+  ])('shows nothing when termination protection is %s', (_, terminationProtection) => {
     // WHEN
     const formatter = new DiffFormatter({
       templateInfo: {
         oldTemplate: template,
         newTemplate: stackArtifact(true),
-        deployedTerminationProtection,
+        deployedStackProperties: terminationProtection === undefined ? undefined : { terminationProtection },
       },
     });
     const result = formatter.formatStackDiff();

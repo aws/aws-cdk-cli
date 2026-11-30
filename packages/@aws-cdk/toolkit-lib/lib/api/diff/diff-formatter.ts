@@ -1,18 +1,19 @@
 import { format } from 'node:util';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import {
+  Difference,
   formatDifferences,
   formatSecurityChanges,
   fullDiff,
   mangleLikeCloudFormation,
   type DescribeChangeSetOutput,
+  type IDifference,
   type ResourceDifference,
   type TemplateDiff,
 } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
 import { PermissionChangeType } from '../../payloads';
-import type { TerminationProtectionChange } from '../../payloads';
-import type { NestedStackTemplates, Template } from '../cloudformation';
+import type { CloudFormationStackProperties, NestedStackTemplates, Template } from '../cloudformation';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
 
@@ -56,7 +57,7 @@ interface FormatStackDiffOutput {
    *
    * @default undefined - termination protection does not change, or was not compared
    */
-  readonly terminationProtectionChange?: TerminationProtectionChange;
+  readonly terminationProtectionChange?: IDifference<boolean>;
 }
 
 /**
@@ -168,14 +169,14 @@ export interface TemplateInfo {
   readonly environment?: cxapi.Environment;
 
   /**
-   * Whether termination protection is enabled on the deployed stack.
+   * Properties of the deployed stack that are not part of its template.
    *
-   * If this differs from the termination protection of `newTemplate`, the change is shown as a stack property change.
+   * Any that differ from the properties of `newTemplate` are shown as stack property changes.
    * Only set this when comparing against a deployed stack.
    *
-   * @default undefined - termination protection is not compared
+   * @default undefined - stack properties are not compared
    */
-  readonly deployedTerminationProtection?: boolean;
+  readonly deployedStackProperties?: CloudFormationStackProperties;
 }
 
 /**
@@ -295,13 +296,13 @@ export class DiffFormatter {
   /**
    * The change in termination protection of the root stack, if there is one
    */
-  private terminationProtectionChange(): TerminationProtectionChange | undefined {
-    const oldValue = this.templateInfo.deployedTerminationProtection;
+  private terminationProtectionChange(): IDifference<boolean> | undefined {
+    const oldValue = this.templateInfo.deployedStackProperties?.terminationProtection;
     const newValue = this.templateInfo.newTemplate.terminationProtection ?? false;
     if (oldValue === undefined || oldValue === newValue) {
       return undefined;
     }
-    return { oldValue, newValue };
+    return new Difference(oldValue, newValue);
   }
 
   private formatStackDiffHelper(params: {
@@ -315,7 +316,7 @@ export class DiffFormatter {
     // Only set for the root stack; nested stacks share their parent's environment.
     environmentString?: string;
     // Only set for the root stack; termination protection is a property of the root stack.
-    terminationProtectionChange?: TerminationProtectionChange;
+    terminationProtectionChange?: IDifference<boolean>;
   }, options: ReusableStackDiffOptions = {}): FormatStackDiffOutput {
     const {
       oldTemplate, newTemplate, stackName, nestedStacks, changeSet, mappings, logicalIdMap, environmentString, terminationProtectionChange,
@@ -568,8 +569,8 @@ function annotateMoves(templateDiff: TemplateDiff, stackName: string, mappings: 
   });
 }
 
-function formatTerminationProtectionChange(change: TerminationProtectionChange): string {
-  const describe = (enabled: boolean) => enabled ? 'enabled' : 'disabled';
+function formatTerminationProtectionChange(change: IDifference<boolean>): string {
+  const describe = (enabled?: boolean) => enabled ? 'enabled' : 'disabled';
   return [
     chalk.underline(chalk.bold('Stack Properties')),
     `${chalk.yellow('[~]')} TerminationProtection: ${describe(change.oldValue)} to ${describe(change.newValue)}`,

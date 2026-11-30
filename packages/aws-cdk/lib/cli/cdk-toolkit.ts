@@ -392,7 +392,7 @@ export class CdkToolkit {
             nestedStacks,
             mappings,
             environment,
-            deployedTerminationProtection: templateWithNestedStacks.deployedTerminationProtection,
+            deployedStackProperties: templateWithNestedStacks.deployedStackProperties,
           },
         });
 

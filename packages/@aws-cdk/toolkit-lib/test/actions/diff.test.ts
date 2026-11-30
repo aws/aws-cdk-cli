@@ -424,7 +424,7 @@ describe('diff', () => {
     jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
       deployedRootTemplate: {},
       nestedStacks: {},
-      deployedTerminationProtection: true,
+      deployedStackProperties: { terminationProtection: true },
     });
 
     // WHEN
@@ -442,7 +442,7 @@ describe('diff', () => {
       message: expect.stringContaining('TerminationProtection: enabled to disabled'),
       data: expect.objectContaining({
         numStacksWithChanges: 1,
-        terminationProtectionChange: { oldValue: true, newValue: false },
+        terminationProtectionChange: expect.objectContaining({ oldValue: true, newValue: false }),
       }),
     }));
   });
