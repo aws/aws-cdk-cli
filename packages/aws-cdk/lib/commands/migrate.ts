@@ -856,9 +856,21 @@ export class CfnTemplateGeneratorProvider {
     }
     resourceList = deduplicateResources(resourceList);
 
-    return process.env.MIGRATE_INTEG_TEST
-      ? resourceIdentifiers(resourceList)
-      : resourceIdentifiers(excludeManaged(resourceList));
+    if (process.env.MIGRATE_INTEG_TEST) {
+      return resourceIdentifiers(resourceList);
+    }
+
+    const unmanagedResources = excludeManaged(resourceList);
+    if (unmanagedResources.length === 0) {
+      const matching = filters.length > 0
+        ? `All ${resourceList.length} resources matching filters ${filters.join(' ')}`
+        : `All ${resourceList.length} scanned resources`;
+      throw new ToolkitError(
+        'NoUnmanagedResourcesFound',
+        `${matching} are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.`,
+      );
+    }
+    return resourceIdentifiers(unmanagedResources);
   }
 
   /**
