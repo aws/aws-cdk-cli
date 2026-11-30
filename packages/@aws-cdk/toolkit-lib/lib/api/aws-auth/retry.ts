@@ -2,7 +2,6 @@ import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import { AdaptiveRetryStrategy, ConfiguredRetryStrategy } from '@smithy/util-retry';
 import type { SdkRetrySettings } from './base-credentials';
 import { ToolkitError } from '../../toolkit/toolkit-error';
-import type { IoHelper } from '../io/private';
 
 /**
  * The retry strategies the CLI can hand to an SDK client
@@ -22,7 +21,7 @@ export type SdkRetryStrategy = ConfiguredRetryStrategy | AdaptiveRetryStrategy;
  *
  * @param defaultMaxAttempts - total number of attempts, including the initial call, if the user has not set one
  * @param backoffMs - delay in milliseconds before the given attempt
- * @param settings - the user's retry settings, see `retrySettings`
+ * @param settings - the user's retry settings
  */
 export function sdkRetryStrategy(
   defaultMaxAttempts: number,
@@ -51,19 +50,59 @@ export function sdkRetryStrategy(
 }
 
 /**
- * Read the user's retry settings the way the AWS CLI does
+ * Read the user's retry settings the way the AWS CLI v2 does
  *
- * Each setting is taken from its environment variable first, then from the given profile
- * in the shared config file. The values are validated here, before any SDK client exists,
- * so that a bad value fails with a clear error instead of surfacing from inside credential
- * resolution.
+ * Each setting is taken from its environment variable if it is set, even to an empty string,
+ * and otherwise from the given profile in the shared config file.
  */
-export async function retrySettings(profile: string, ioHelper: IoHelper): Promise<SdkRetrySettings> {
+export async function retrySettings(profile: string): Promise<SdkRetrySettings> {
   const fromConfig = await retrySettingsFromConfig(profile);
-  return {
-    maxAttempts: parseMaxAttempts(process.env.AWS_MAX_ATTEMPTS || fromConfig.maxAttempts),
-    mode: await parseRetryMode(process.env.AWS_RETRY_MODE || fromConfig.mode, ioHelper),
-  };
+  const maxAttempts = process.env.AWS_MAX_ATTEMPTS ?? fromConfig.maxAttempts;
+  const mode = process.env.AWS_RETRY_MODE ?? fromConfig.mode;
+  validateMaxAttempts(maxAttempts);
+  validateMode(mode);
+  return { maxAttempts: maxAttempts === undefined ? undefined : Number(maxAttempts), mode };
+}
+
+/**
+ * Validate max attempts the way the AWS CLI v2 does: a whole number of at least 1
+ *
+ * The AWS CLI parses with Python's `int()`, which also rejects numeric formats that `Number`
+ * accepts, like '0x10', '1e2' or '3.0'. We accept those: nobody writes them by accident.
+ *
+ * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/configprovider.py#L145
+ * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/config.py#L400-L403
+ */
+function validateMaxAttempts(maxAttempts: string | undefined): void {
+  if (maxAttempts === undefined) {
+    return;
+  }
+  // `Number('')` and `Number(' ')` are 0, so blanks fail the minimum
+  const value = Number(maxAttempts);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new ToolkitError('InvalidRetryConfiguration', `invalid value provided for max attempts: '${maxAttempts}', must be a whole number of at least 1`);
+  }
+}
+
+/**
+ * Validate the retry mode the way the AWS CLI v2 does
+ *
+ * Stricter than the JavaScript SDK, which silently uses standard mode for anything that isn't
+ * exactly 'adaptive', typos included:
+ * https://github.com/smithy-lang/smithy-typescript/blob/d6725176da29286396c921bbe52d3bbd6b93a46b/packages/core/src/submodules/retry/middleware-retry/configurations.ts#L102-L114
+ *
+ * We reject anything the AWS CLI v2 rejects, which includes 'legacy': it's a documented mode, but
+ * neither the JavaScript SDK nor the AWS CLI v2 supports it.
+ *
+ * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/config.py#L404-L405
+ */
+function validateMode(mode: string | undefined): asserts mode is SdkRetrySettings['mode'] {
+  if (mode !== undefined && mode !== 'standard' && mode !== 'adaptive') {
+    throw new ToolkitError(
+      'InvalidRetryConfiguration',
+      `invalid value provided for retry mode: '${mode}', must be one of 'standard' or 'adaptive'`,
+    );
+  }
 }
 
 /**
@@ -81,48 +120,6 @@ async function retrySettingsFromConfig(profile: string): Promise<{ maxAttempts?:
     maxAttempts: configFile?.[profile]?.max_attempts,
     mode: configFile?.[profile]?.retry_mode,
   };
-}
-
-/**
- * Parse max attempts with `parseInt`, like the SDK does, so `1.5` means 1
- */
-function parseMaxAttempts(raw: string | undefined): number | undefined {
-  if (!raw) {
-    return undefined;
-  }
-  const value = parseInt(raw);
-  if (Number.isNaN(value)) {
-    throw new ToolkitError('InvalidRetryConfiguration', `invalid value provided for max attempts: '${raw}', must be a whole number`);
-  }
-  return value;
-}
-
-/**
- * Stricter than the JavaScript SDK, which silently uses standard mode for anything that isn't
- * exactly 'adaptive', typos included:
- * https://github.com/smithy-lang/smithy-typescript/blob/d6725176da29286396c921bbe52d3bbd6b93a46b/packages/core/src/submodules/retry/middleware-retry/configurations.ts#L102-L114
- *
- * We reject unknown modes like the AWS CLI v2 does. 'legacy' is a documented mode that other
- * SDKs support but the JavaScript SDK doesn't, so users may have it configured for other tools:
- * we warn and use standard mode instead of failing.
- */
-async function parseRetryMode(raw: string | undefined, ioHelper: IoHelper): Promise<SdkRetrySettings['mode']> {
-  switch (raw) {
-    case undefined:
-    case '':
-      return undefined;
-    case 'standard':
-    case 'adaptive':
-      return raw;
-    case 'legacy':
-      await ioHelper.defaults.warn("Retry mode 'legacy' is not supported by the AWS SDK for JavaScript, using 'standard' instead");
-      return 'standard';
-    default:
-      throw new ToolkitError(
-        'InvalidRetryConfiguration',
-        `invalid value provided for retry mode: '${raw}', must be one of 'standard' or 'adaptive'`,
-      );
-  }
 }
 
 /**
