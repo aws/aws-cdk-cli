@@ -1,4 +1,4 @@
-import type { ITemplateDiff, Move, ResourceImpact } from '@aws-cdk/cloudformation-diff';
+import type { IDifference, ITemplateDiff, Move, ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Duration, SingleStack } from './types';
 
 /**
@@ -63,21 +63,6 @@ export interface DestructiveChange {
 }
 
 /**
- * A change in the termination protection of a stack
- */
-export interface TerminationProtectionChange {
-  /**
-   * Whether termination protection is enabled on the deployed stack
-   */
-  readonly oldValue: boolean;
-
-  /**
-   * Whether termination protection is enabled in the app
-   */
-  readonly newValue: boolean;
-}
-
-/**
  * The diff formatted as different types of output
  */
 export interface FormattedDiff {
@@ -136,7 +121,7 @@ export interface StackDiff extends SingleStack {
    *
    * @default undefined - termination protection does not change, or was not compared
    */
-  readonly terminationProtectionChange?: TerminationProtectionChange;
+  readonly terminationProtectionChange?: IDifference<boolean>;
 }
 
 /**

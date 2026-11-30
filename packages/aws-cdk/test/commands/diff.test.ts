@@ -126,7 +126,7 @@ describe('termination protection', () => {
     cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
       deployedRootTemplate: template,
       nestedStacks: {},
-      deployedTerminationProtection: false,
+      deployedStackProperties: { terminationProtection: false },
     });
     cloudFormation.stackExists = jest.fn().mockReturnValue(Promise.resolve(true));
     cloudExecutable = await MockCloudExecutable.create({
