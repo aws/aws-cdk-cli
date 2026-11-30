@@ -977,7 +977,9 @@ const toolkitLib = configureProject(
       smithyDep('@smithy/middleware-endpoint'),
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
-      // AdaptiveRetryStrategy only honours the `maxAttempts` and `backoff` options from 4.3.0
+      // AdaptiveRetryStrategy accepts the `maxAttempts` and `backoff` options we pass only from 4.3.0:
+      // https://github.com/smithy-lang/smithy-typescript/pull/1922/changes#diff-9fc896562a39cfba7f662ba86c13f140d4245ee45884b3fe9d79769e00a40ff7R14
+      // https://github.com/smithy-lang/smithy-typescript/blob/%40smithy/util-retry%404.3.0/packages/util-retry/CHANGELOG.md?plain=1#L3-L8
       '@smithy/util-retry@^4.3.0',
       smithyDep('@smithy/util-waiter'),
       'cdk-from-cfn',
