@@ -43,7 +43,7 @@ export class AwsCliCompatible {
       logger: this.logger,
     });
     const defaultRegion = region ?? await this.region(profile);
-    const retry = await retrySettings(resolveProfile(profile));
+    const retry = await retrySettings(resolveProfile(profile), this.ioHelper);
     return { credentialProvider, defaultRegion, retry };
   }
 

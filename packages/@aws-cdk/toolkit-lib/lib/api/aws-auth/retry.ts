@@ -2,6 +2,7 @@ import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import { AdaptiveRetryStrategy, ConfiguredRetryStrategy } from '@smithy/util-retry';
 import type { SdkRetrySettings } from './base-credentials';
 import { ToolkitError } from '../../toolkit/toolkit-error';
+import type { IoHelper } from '../io/private';
 
 /**
  * The retry strategies the CLI can hand to an SDK client
@@ -16,6 +17,9 @@ export type SdkRetryStrategy = ConfiguredRetryStrategy | AdaptiveRetryStrategy;
  * when they have not set one. The backoff schedule is not user-configurable: there is no
  * standard setting for it, and we tune it per client.
  *
+ * The strategy holds per-client state (the retry quota, and in adaptive mode the client-side
+ * rate limiter), so build one for every SDK client rather than sharing it.
+ *
  * @param defaultMaxAttempts - total number of attempts, including the initial call, if the user has not set one
  * @param backoffMs - delay in milliseconds before the given attempt
  * @param settings - the user's retry settings, see `retrySettings`
@@ -25,9 +29,6 @@ export function sdkRetryStrategy(
   backoffMs: (attempt: number) => number,
   settings: SdkRetrySettings,
 ): SdkRetryStrategy {
-  if (Number.isNaN(settings.maxAttempts)) {
-    throw new ToolkitError('InvalidRetryConfiguration', 'invalid value provided for max attempts, must be a whole number');
-  }
   const maxAttempts = settings.maxAttempts ?? defaultMaxAttempts;
 
   switch (settings.mode) {
@@ -46,46 +47,27 @@ export function sdkRetryStrategy(
           setDelayBase: () => undefined,
         },
       });
-    default:
-      // Stricter than the JavaScript SDK, which silently uses standard mode for anything that isn't
-      // exactly 'adaptive', typos included:
-      // https://github.com/smithy-lang/smithy-typescript/blob/d6725176da29286396c921bbe52d3bbd6b93a46b/packages/core/src/submodules/retry/middleware-retry/configurations.ts#L102-L114
-      // We reject unknown modes like the AWS CLI v2 does, which also rejects 'legacy'.
-      throw new ToolkitError(
-        'InvalidRetryConfiguration',
-        `invalid value provided for retry mode: '${settings.mode}', must be one of 'standard' or 'adaptive'`,
-      );
   }
-}
-
-/**
- * Read the user's retry settings from the `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` environment variables
- */
-function retrySettingsFromEnv(): SdkRetrySettings {
-  const maxAttempts = process.env.AWS_MAX_ATTEMPTS;
-  return {
-    maxAttempts: maxAttempts ? parseInt(maxAttempts) : undefined,
-    mode: process.env.AWS_RETRY_MODE || undefined,
-  };
 }
 
 /**
  * Read the user's retry settings the way the AWS CLI does
  *
  * Each setting is taken from its environment variable first, then from the given profile
- * in the shared config files.
+ * in the shared config file. The values are validated here, before any SDK client exists,
+ * so that a bad value fails with a clear error instead of surfacing from inside credential
+ * resolution.
  */
-export async function retrySettings(profile: string): Promise<SdkRetrySettings> {
-  const fromEnv = retrySettingsFromEnv();
+export async function retrySettings(profile: string, ioHelper: IoHelper): Promise<SdkRetrySettings> {
   const fromConfig = await retrySettingsFromConfig(profile);
   return {
-    maxAttempts: fromEnv.maxAttempts ?? fromConfig.maxAttempts,
-    mode: fromEnv.mode ?? fromConfig.mode,
+    maxAttempts: parseMaxAttempts(process.env.AWS_MAX_ATTEMPTS || fromConfig.maxAttempts),
+    mode: await parseRetryMode(process.env.AWS_RETRY_MODE || fromConfig.mode, ioHelper),
   };
 }
 
 /**
- * Read the user's retry settings from the given profile in the shared config file
+ * Read the raw retry settings from the given profile in the shared config file
  *
  * Only `~/.aws/config` is read: the credentials file may only hold credentials, and the
  * retry settings are documented for the config file only. There is no fallback to the
@@ -93,15 +75,54 @@ export async function retrySettings(profile: string): Promise<SdkRetrySettings> 
  *
  * @see https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html
  */
-async function retrySettingsFromConfig(profile: string): Promise<SdkRetrySettings> {
+async function retrySettingsFromConfig(profile: string): Promise<{ maxAttempts?: string; mode?: string }> {
   const { configFile } = await loadSharedConfigFiles({ ignoreCache: true });
-  const fromProfile = (key: string): string | undefined => configFile?.[profile]?.[key];
-  const maxAttempts = fromProfile('max_attempts');
-
   return {
-    maxAttempts: maxAttempts ? parseInt(maxAttempts) : undefined,
-    mode: fromProfile('retry_mode') || undefined,
+    maxAttempts: configFile?.[profile]?.max_attempts,
+    mode: configFile?.[profile]?.retry_mode,
   };
+}
+
+/**
+ * Parse max attempts with `parseInt`, like the SDK does, so `1.5` means 1
+ */
+function parseMaxAttempts(raw: string | undefined): number | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const value = parseInt(raw);
+  if (Number.isNaN(value)) {
+    throw new ToolkitError('InvalidRetryConfiguration', `invalid value provided for max attempts: '${raw}', must be a whole number`);
+  }
+  return value;
+}
+
+/**
+ * Stricter than the JavaScript SDK, which silently uses standard mode for anything that isn't
+ * exactly 'adaptive', typos included:
+ * https://github.com/smithy-lang/smithy-typescript/blob/d6725176da29286396c921bbe52d3bbd6b93a46b/packages/core/src/submodules/retry/middleware-retry/configurations.ts#L102-L114
+ *
+ * We reject unknown modes like the AWS CLI v2 does. 'legacy' is a documented mode that other
+ * SDKs support but the JavaScript SDK doesn't, so users may have it configured for other tools:
+ * we warn and use standard mode instead of failing.
+ */
+async function parseRetryMode(raw: string | undefined, ioHelper: IoHelper): Promise<SdkRetrySettings['mode']> {
+  switch (raw) {
+    case undefined:
+    case '':
+      return undefined;
+    case 'standard':
+    case 'adaptive':
+      return raw;
+    case 'legacy':
+      await ioHelper.defaults.warn("Retry mode 'legacy' is not supported by the AWS SDK for JavaScript, using 'standard' instead");
+      return 'standard';
+    default:
+      throw new ToolkitError(
+        'InvalidRetryConfiguration',
+        `invalid value provided for retry mode: '${raw}', must be one of 'standard' or 'adaptive'`,
+      );
+  }
 }
 
 /**

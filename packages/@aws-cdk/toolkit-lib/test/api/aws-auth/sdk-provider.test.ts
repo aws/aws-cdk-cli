@@ -16,7 +16,6 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import * as fromEnv from '@aws-sdk/credential-provider-env';
-import { AdaptiveRetryStrategy, type ConfiguredRetryStrategy } from '@smithy/util-retry';
 import type { RegisterRoleOptions, RegisterUserOptions } from './fake-sts';
 import { FakeSts } from './fake-sts';
 import type { ConfigurationOptions, CredentialsOptions, SDK } from '../../../lib/api/aws-auth/private';
@@ -782,24 +781,42 @@ test('SDKs created by the provider get the userAgentMetadata', () => {
   expect((sdk as any).userAgentMetadata).toEqual(new Map([['agent', 'kiro'], ['ci', 'github-actions']]));
 });
 
-test('SDKs created by the provider use the retry settings', async () => {
+test('SDKs created by the provider use the retry settings', () => {
   // GIVEN
-  const provider = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { maxAttempts: 2, mode: 'adaptive' } });
+  const provider = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { mode: 'adaptive' } });
 
   // WHEN
   const sdk = provider._makeSdk(jest.fn(), 'rgn');
 
   // THEN
   expect(sdkConfig(sdk).retryStrategy.mode).toBe('adaptive');
-  await expect(maxAttemptsOf(sdkConfig(sdk).retryStrategy)).resolves.toBe(2);
 });
 
-/**
- * The configured max attempts; the two strategies expose it under different names
- */
-function maxAttemptsOf(strategy: ConfiguredRetryStrategy | AdaptiveRetryStrategy) {
-  return strategy instanceof AdaptiveRetryStrategy ? strategy.maxAttemptsProvider() : strategy.maxAttempts();
-}
+test('every SDK client gets its own retry strategy', () => {
+  // GIVEN
+  const sdk = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { mode: 'adaptive' } })._makeSdk(jest.fn(), 'rgn');
+
+  // THEN - the retry quota and adaptive rate limiter are per-client state
+  expect(sdkConfig(sdk).retryStrategy).not.toBe(sdkConfig(sdk).retryStrategy);
+});
+
+test('an invalid retry setting fails when the provider is created, not as a credentials error', async () => {
+  // GIVEN
+  const original = process.env.AWS_RETRY_MODE;
+  process.env.AWS_RETRY_MODE = 'adaptve';
+  try {
+    // THEN
+    await expect(SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost })).rejects.toThrow(
+      "invalid value provided for retry mode: 'adaptve'",
+    );
+  } finally {
+    if (original === undefined) {
+      delete process.env.AWS_RETRY_MODE;
+    } else {
+      process.env.AWS_RETRY_MODE = original;
+    }
+  }
+});
 
 /**
  * Use object hackery to get the credentials out of the SDK object

@@ -694,7 +694,7 @@ export interface IStepFunctionsClient {
 export class SDK {
   public readonly currentRegion: string;
 
-  private readonly baseConfig: Omit<ConfigurationOptions, 'customUserAgent'>;
+  private readonly baseConfig: Omit<ConfigurationOptions, 'customUserAgent' | 'retryStrategy'>;
 
   /**
    * The legacy User-Agent string, sent as the first token
@@ -739,7 +739,6 @@ export class SDK {
       region,
       credentials: credProvider,
       requestHandler,
-      retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(300, 15_000), retrySettings),
       logger: logger ? makeSdkLoggerSafeByBindingThis(logger) : undefined,
     };
     this.stsRetryStrategy = sdkRetryStrategy(3, (attempt) => 100 * (2 ** attempt), retrySettings);
@@ -750,12 +749,16 @@ export class SDK {
   /**
    * The configuration to create SDK clients with
    *
+   * Every access builds a new retry strategy, so each client gets its own retry quota and
+   * adaptive rate limiter, as it would without an explicit strategy.
+   *
    * The legacy User-Agent string is passed through unchanged as the first token,
    * so it looks exactly like before. Metadata follows as separate tokens.
    */
   public get config(): ConfigurationOptions {
     return {
       ...this.baseConfig,
+      retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(300, 15_000), this.retrySettings),
       customUserAgent: [
         [this.customUserAgent],
         ...Array.from(this.userAgentMetadata, ([key, value]): [string, string] => [`aws-cdk/${key}`, value]),

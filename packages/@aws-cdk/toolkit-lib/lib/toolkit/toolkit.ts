@@ -255,7 +255,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         pluginHost: this.pluginHost,
         requestHandler: clientConfig.requestHandler,
         // Base credentials that don't know about profiles still get the environment and default profile
-        retry: config.retry ?? await retrySettings(resolveProfile()),
+        retry: config.retry ?? await retrySettings(resolveProfile(), ioHelper),
       });
     }
 

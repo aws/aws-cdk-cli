@@ -63,20 +63,18 @@ export interface SdkRetrySettings {
   /**
    * Total number of attempts, including the initial call
    *
-   * Values below 2 disable retries. `NaN` is rejected when SDK clients are created.
+   * Values below 2 disable retries.
    *
    * @default - a per-client default chosen by the toolkit
    */
   readonly maxAttempts?: number;
 
   /**
-   * The retry mode, `standard` or `adaptive`
-   *
-   * Other values are rejected when SDK clients are created.
+   * The retry mode
    *
    * @default 'standard'
    */
-  readonly mode?: string;
+  readonly mode?: 'standard' | 'adaptive';
 }
 
 export interface SdkBaseClientConfig {
