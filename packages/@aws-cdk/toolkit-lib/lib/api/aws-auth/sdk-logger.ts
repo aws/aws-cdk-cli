@@ -120,7 +120,7 @@ function formatApiCall(content: any): string | undefined {
   }
 
   const parts = [];
-  if (content.metadata && (content.metadata?.attempts ?? 0) > 1) {
+  if (content.metadata && (content.metadata.attempts ?? 0) > 1) {
     parts.push(`[${formatAttempts(content.metadata)}]`);
   }
 
