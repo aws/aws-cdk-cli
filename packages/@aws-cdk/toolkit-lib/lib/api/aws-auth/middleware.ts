@@ -1,5 +1,6 @@
 import type { Client } from '@smithy/core/client';
 import { isThrottlingError } from '@smithy/core/retry';
+import { formatApiName, formatAttempts } from './sdk-logger';
 
 /**
  * Add the CDK's middleware to an SDK client
@@ -30,18 +31,4 @@ export function throttlingErrorContextMiddleware(next: (args: any) => Promise<an
       throw e;
     }
   };
-}
-
-/**
- * The API an SDK call goes to, e.g. `CloudFormation.DescribeStacks`
- */
-export function formatApiName(clientName: string, commandName: string): string {
-  return `${clientName.replace(/Client$/, '')}.${commandName.replace(/Command$/, '')}`;
-}
-
-/**
- * How many attempts an SDK call took, and how long it waited between them
- */
-export function formatAttempts(metadata: { attempts: number; totalRetryDelay: number }): string {
-  return `${metadata.attempts} attempts, ${metadata.totalRetryDelay}ms retry`;
 }

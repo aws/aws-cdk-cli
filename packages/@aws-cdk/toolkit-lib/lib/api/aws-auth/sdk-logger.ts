@@ -1,5 +1,4 @@
 import { inspect, format } from 'util';
-import { formatApiName, formatAttempts } from './middleware';
 import { replacerBufferWithInfo } from '../../util';
 import type { IoHelper } from '../io/private';
 import { IO } from '../io/private';
@@ -121,9 +120,8 @@ function formatApiCall(content: any): string | undefined {
   }
 
   const parts = [];
-  const attempts = content.metadata?.attempts;
-  if (attempts && attempts > 1) {
-    parts.push(`[${formatAttempts({ attempts, totalRetryDelay: content.metadata!.totalRetryDelay! })}]`);
+  if (content.metadata && (content.metadata?.attempts ?? 0) > 1) {
+    parts.push(`[${formatAttempts(content.metadata)}]`);
   }
 
   parts.push(`${formatApiName(content.clientName, content.commandName)}(${JSON.stringify(content.input, replacerBufferWithInfo)})`);
@@ -135,6 +133,20 @@ function formatApiCall(content: any): string | undefined {
   }
 
   return parts.join(' ');
+}
+
+/**
+ * The API an SDK call goes to, e.g. `CloudFormation.DescribeStacks`
+ */
+export function formatApiName(clientName: string, commandName: string): string {
+  return `${clientName.replace(/Client$/, '')}.${commandName.replace(/Command$/, '')}`;
+}
+
+/**
+ * How many attempts an SDK call took, and how long it waited between them
+ */
+export function formatAttempts(metadata: { attempts?: number; totalRetryDelay?: number }): string {
+  return `${metadata.attempts} attempts, ${metadata.totalRetryDelay}ms retry`;
 }
 
 interface SdkApiCallBase {
