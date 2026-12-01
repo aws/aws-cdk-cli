@@ -109,8 +109,7 @@ export function validateMode(mode: string | undefined): asserts mode is SdkRetry
  * Read the raw retry settings from the given profile in the shared config file
  *
  * Only `~/.aws/config` is read: the credentials file may only hold credentials, and the
- * retry settings are documented for the config file only. There is no fallback to the
- * `default` profile.
+ * retry settings are documented for the config file only.
  *
  * @see https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html
  */
