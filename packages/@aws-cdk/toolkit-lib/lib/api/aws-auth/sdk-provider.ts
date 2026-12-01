@@ -5,15 +5,17 @@ import { EnvironmentUtils, UNKNOWN_ACCOUNT, UNKNOWN_REGION } from '@aws-cdk/clou
 import type { ContextLookupRoleOptions } from '@aws-cdk/cloud-assembly-schema';
 import type { AssumeRoleCommandInput } from '@aws-sdk/client-sts';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
-import { AwsCliCompatible } from './awscli-compatible';
-import type { RequestHandlerSettings, SdkRetrySettings } from './base-credentials';
+import { AwsCliCompatible, resolveProfile } from './awscli-compatible';
+import type { RequestHandlerSettings } from './base-credentials';
 import { cached } from './cached';
 import { CredentialPlugins } from './credential-plugins';
 import { makeCachingProvider } from './provider-caching';
+import { retrySettings } from './retry';
 import { SDK } from './sdk';
 import type { UserAgentMetadata } from './sdk';
 import type { ISdkLogger } from './sdk-logger';
 import { callTrace, traceMemberMethods } from './tracing';
+import type { SdkRetrySettings } from './types';
 import { AuthenticationError } from '../../toolkit/toolkit-error';
 import { formatErrorMessage } from '../../util';
 import type { IoHelper } from '../io/private';
@@ -116,7 +118,8 @@ export class SdkProvider {
    * Create a new SdkProvider which gets its defaults in a way that behaves like the AWS CLI does
    *
    * The AWS SDK for JS behaves slightly differently from the AWS CLI in a number of ways; see the
-   * class `AwsCliCompatible` for the details.
+   * class `AwsCliCompatible` for the details. Retry settings are read from the environment and the
+   * profile, see `retrySettings`.
    *
    * @param options - Options for the default SDK provider
    * @param profile - Profile to read from ~/.aws
@@ -126,7 +129,8 @@ export class SdkProvider {
   public static async withAwsCliCompatibleDefaults(options: Omit<SdkProviderOptions, 'retry'>, profile?: string, region?: string) {
     callTrace(SdkProvider.withAwsCliCompatibleDefaults.name, SdkProvider.constructor.name, options.logger);
     const config = await new AwsCliCompatible(options.ioHelper, options.requestHandler ?? {}, options.logger).baseConfig(profile, region);
-    return new SdkProvider(config.credentialProvider, config.defaultRegion, { ...options, retry: config.retry });
+    const retry = await retrySettings(resolveProfile(profile));
+    return new SdkProvider(config.credentialProvider, config.defaultRegion, { ...options, retry });
   }
 
   public readonly defaultRegion: string;

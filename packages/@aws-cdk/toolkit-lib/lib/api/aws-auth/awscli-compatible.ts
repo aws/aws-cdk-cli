@@ -4,10 +4,9 @@ import type { SDKv3CompatibleCredentialProvider } from '@aws-cdk/cli-plugin-cont
 import { createCredentialChain, fromEnv, fromIni, fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import { MetadataService } from '@aws-sdk/ec2-metadata-service';
 import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
-import type { RequestHandlerSettings, SdkRetrySettings } from './base-credentials';
+import type { RequestHandlerSettings } from './base-credentials';
 import { isEc2Instance } from './ec2-detection';
 import { makeCachingProvider } from './provider-caching';
-import { retrySettings } from './retry';
 import type { ISdkLogger } from './sdk-logger';
 import { AuthenticationError } from '../../toolkit/toolkit-error';
 import { IO, type IoHelper } from '../io/private';
@@ -37,14 +36,13 @@ export class AwsCliCompatible {
   public async baseConfig(
     profile?: string,
     region?: string,
-  ): Promise<{ credentialProvider: SDKv3CompatibleCredentialProvider; defaultRegion: string; retry: SdkRetrySettings }> {
+  ): Promise<{ credentialProvider: SDKv3CompatibleCredentialProvider; defaultRegion: string }> {
     const credentialProvider = await this.credentialChainBuilder({
       profile,
       logger: this.logger,
     });
     const defaultRegion = region ?? await this.region(profile);
-    const retry = await retrySettings(resolveProfile(profile));
-    return { credentialProvider, defaultRegion, retry };
+    return { credentialProvider, defaultRegion };
   }
 
   /**

@@ -4,8 +4,6 @@ import { MetadataService } from '@aws-sdk/ec2-metadata-service';
 import * as fs from 'fs-extra';
 import { isEc2Instance } from '../../../lib/api/aws-auth/ec2-detection';
 import { AwsCliCompatible } from '../../../lib/api/aws-auth/private';
-import bockfs from '../../_helpers/bockfs';
-import { withEnv } from '../../_helpers/env';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
 jest.mock('../../../lib/api/aws-auth/ec2-detection', () => ({ isEc2Instance: jest.fn(() => false) }));
@@ -322,40 +320,6 @@ describe('AwsCliCompatible.baseConfig region override', () => {
   test('falls back to normal resolution when no region override provided', async () => {
     const config = await new AwsCliCompatible(ioHelper, {}).baseConfig(undefined, undefined);
     expect(config.defaultRegion).toBe('us-east-1');
-  });
-});
-
-describe('AwsCliCompatible.baseConfig retry settings', () => {
-  beforeEach(() => {
-    bockfs({ '/home/me/.aws/config': '[default]\nmax_attempts = 2\n[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n' });
-  });
-
-  afterEach(() => {
-    bockfs.restore();
-  });
-
-  /**
-   * Resolve the base config with only the test's config file and the given profile variable
-   */
-  function baseConfig(profile: string | undefined, awsProfile?: string) {
-    return withEnv(() => new AwsCliCompatible(ioHelper, {}).baseConfig(profile), {
-      AWS_CONFIG_FILE: bockfs.path('/home/me/.aws/config'),
-      AWS_REGION: 'us-east-1',
-      AWS_PROFILE: awsProfile,
-      AWS_DEFAULT_PROFILE: undefined,
-    });
-  }
-
-  test('reads retry settings from the given profile', async () => {
-    expect((await baseConfig('ci')).retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
-  });
-
-  test('reads retry settings from AWS_PROFILE when no profile is given', async () => {
-    expect((await baseConfig(undefined, 'ci')).retry).toEqual({ maxAttempts: 4, mode: 'adaptive' });
-  });
-
-  test('reads retry settings from the default profile otherwise', async () => {
-    expect((await baseConfig(undefined)).retry).toEqual({ maxAttempts: 2, mode: undefined });
   });
 });
 

@@ -131,10 +131,10 @@ describe(sdkRetryStrategy, () => {
     return strategy.refreshRetryTokenForRetry(token as any, { errorType: 'TRANSIENT' } as any);
   }
 
-  test('uses the default attempts and our backoff', async () => {
-    const strategy = sdkRetryStrategy(7, backoffMs, {});
+  test('standard mode uses the configured attempts and our backoff', async () => {
+    const strategy = sdkRetryStrategy(7, backoffMs, { maxAttempts: 2 });
 
-    await expect(maxAttemptsOf(strategy)).resolves.toBe(7);
+    await expect(maxAttemptsOf(strategy)).resolves.toBe(2);
     await retryOnce(strategy);
     expect(backoffMs).toHaveBeenCalledWith(1);
   });

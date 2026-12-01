@@ -418,12 +418,13 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { getEndpointFromInstructions } from '@smithy/middleware-endpoint';
 import type { WaiterResult } from '@smithy/util-waiter';
 import { AccountAccessKeyCache } from './account-cache';
-import type { RequestHandlerSettings, SdkRetrySettings } from './base-credentials';
+import type { RequestHandlerSettings } from './base-credentials';
 import { cachedAsync } from './cached';
 import { cappedExponentialBackoff, sdkRetryStrategy, type SdkRetryStrategy } from './retry';
 import type { ISdkLogger } from './sdk-logger';
 import type { Account } from './sdk-provider';
 import { traceMemberMethods } from './tracing';
+import type { SdkRetrySettings } from './types';
 import { defaultCliUserAgent } from './user-agent';
 import { forceS3PathStyle } from '../../private/tools';
 import { AuthenticationError, ToolkitError } from '../../toolkit/toolkit-error';
@@ -750,7 +751,8 @@ export class SDK {
    * The configuration to create SDK clients with
    *
    * Every access builds a new retry strategy, so each client gets its own retry quota and
-   * adaptive rate limiter, as it would without an explicit strategy.
+   * adaptive rate limiter, as it would without an explicit strategy. STS clients are the
+   * exception: they share `stsRetryStrategy`, which is fine because they all call STS.
    *
    * The legacy User-Agent string is passed through unchanged as the first token,
    * so it looks exactly like before. Metadata follows as separate tokens.

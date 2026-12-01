@@ -1,6 +1,6 @@
 import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import { AdaptiveRetryStrategy, ConfiguredRetryStrategy } from '@smithy/util-retry';
-import type { SdkRetrySettings } from './base-credentials';
+import type { SdkRetrySettings } from './types';
 import { ToolkitError } from '../../toolkit/toolkit-error';
 
 /**
@@ -73,7 +73,7 @@ export async function retrySettings(profile: string): Promise<SdkRetrySettings> 
  * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/configprovider.py#L145
  * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/config.py#L400-L403
  */
-function validateMaxAttempts(maxAttempts: string | undefined): void {
+export function validateMaxAttempts(maxAttempts: string | number | undefined): void {
   if (maxAttempts === undefined) {
     return;
   }
@@ -96,7 +96,7 @@ function validateMaxAttempts(maxAttempts: string | undefined): void {
  *
  * @see https://github.com/aws/aws-cli/blob/c6a386c0cc58c14eaf6ac11191ab59afdbc832b7/awscli/botocore/config.py#L404-L405
  */
-function validateMode(mode: string | undefined): asserts mode is SdkRetrySettings['mode'] {
+export function validateMode(mode: string | undefined): asserts mode is SdkRetrySettings['mode'] {
   if (mode !== undefined && mode !== 'standard' && mode !== 'adaptive') {
     throw new ToolkitError(
       'InvalidRetryConfiguration',

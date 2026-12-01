@@ -45,36 +45,6 @@ export interface SdkBaseConfig {
    * The default region to use for SDK calls.
    */
   readonly defaultRegion?: string;
-
-  /**
-   * Retry settings configured by the user, overriding the toolkit's per-client defaults
-   *
-   * The backoff schedule between attempts is not configurable.
-   *
-   * @default - read from the environment and the `AWS_PROFILE` or `default` profile
-   */
-  readonly retry?: SdkRetrySettings;
-}
-
-/**
- * Retry settings for SDK calls
- */
-export interface SdkRetrySettings {
-  /**
-   * Total number of attempts, including the initial call
-   *
-   * Values below 2 disable retries.
-   *
-   * @default - a per-client default chosen by the toolkit
-   */
-  readonly maxAttempts?: number;
-
-  /**
-   * The retry mode
-   *
-   * @default 'standard'
-   */
-  readonly mode?: 'standard' | 'adaptive';
 }
 
 export interface SdkBaseClientConfig {
@@ -113,9 +83,9 @@ export class BaseCredentials {
   }
 
   /**
-   * Obtain base credentials, base region and retry settings the same way the AWS CLI would
+   * Obtain base credentials and base region the same way the AWS CLI would
    *
-   * Credentials, region and retry settings will be read from the environment first, falling back
+   * Credentials and region will be read from the environment first, falling back
    * to INI files or other sources if available.
    *
    * The profile name is configurable.

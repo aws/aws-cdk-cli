@@ -69,8 +69,8 @@ import {
   type SdkBaseClientConfig,
   type SdkConfig,
 } from '../api/aws-auth';
-import { resolveProfile, sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
-import { IoHostSdkLogger, retrySettings, SdkProvider } from '../api/aws-auth/private';
+import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
+import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
 import { Bootstrapper } from '../api/bootstrap';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
@@ -233,6 +233,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     this.ioHost = withTrimmedWhitespace(ioHost);
 
     this.baseCredentials = props.sdkConfig?.baseCredentials ?? BaseCredentials.awsCliCompatible();
+    validateMaxAttempts(props.sdkConfig?.retry?.maxAttempts);
+    validateMode(props.sdkConfig?.retry?.mode);
     this.unstableFeatures = props.unstableFeatures ?? [];
   }
 
@@ -254,8 +256,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         logger: new IoHostSdkLogger(ioHelper),
         pluginHost: this.pluginHost,
         requestHandler: clientConfig.requestHandler,
-        // Base credentials that don't know about profiles still get the environment and default profile
-        retry: config.retry ?? await retrySettings(resolveProfile()),
+        retry: this.props.sdkConfig?.retry ?? {},
       });
     }
 

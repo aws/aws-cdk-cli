@@ -803,11 +803,15 @@ test('every SDK client gets its own retry strategy', () => {
   expect(sdkConfig(sdk).retryStrategy).not.toBe(sdkConfig(sdk).retryStrategy);
 });
 
-test('an invalid retry setting fails when the provider is created, not as a credentials error', () => withEnv(async () => {
-  await expect(SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost })).rejects.toThrow(
-    "invalid value provided for retry mode: 'adaptve'",
-  );
-}, { AWS_RETRY_MODE: 'adaptve' }));
+test('withAwsCliCompatibleDefaults reads retry settings from the given profile', () => {
+  bockfs({ '/home/me/.aws/config': '[profile ci]\nretry_mode = adaptive\n' });
+
+  return withEnv(async () => {
+    const provider = await SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost }, 'ci');
+
+    expect(sdkConfig(provider._makeSdk(jest.fn(), 'rgn')).retryStrategy.mode).toBe('adaptive');
+  }, { AWS_CONFIG_FILE: bockfs.path('/home/me/.aws/config') });
+});
 
 /**
  * Use object hackery to get the credentials out of the SDK object
