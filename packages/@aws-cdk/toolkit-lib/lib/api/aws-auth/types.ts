@@ -34,7 +34,7 @@ export interface SdkRetrySettings {
   /**
    * Total number of attempts, including the initial call
    *
-   * Values below 2 disable retries.
+   * Must be a whole number of at least 1. A value of 1 disables retries.
    *
    * @default - a per-client default chosen by the toolkit
    */
