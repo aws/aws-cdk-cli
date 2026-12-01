@@ -977,6 +977,7 @@ const toolkitLib = configureProject(
       smithyDep('@smithy/middleware-endpoint'),
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'cdk-from-cfn',
@@ -1407,6 +1408,7 @@ const cli = configureProject(
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
       smithyDep('@smithy/types'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'camelcase@^6', // Non-ESM

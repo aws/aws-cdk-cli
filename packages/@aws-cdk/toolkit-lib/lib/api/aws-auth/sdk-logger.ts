@@ -1,4 +1,5 @@
 import { inspect, format } from 'util';
+import { formatApiName, formatAttempts } from './middleware';
 import { replacerBufferWithInfo } from '../../util';
 import type { IoHelper } from '../io/private';
 import { IO } from '../io/private';
@@ -119,15 +120,13 @@ function formatApiCall(content: any): string | undefined {
     return undefined;
   }
 
-  const service = content.clientName.replace(/Client$/, '');
-  const api = content.commandName.replace(/Command$/, '');
-
   const parts = [];
-  if ((content.metadata?.attempts ?? 0) > 1) {
-    parts.push(`[${content.metadata?.attempts} attempts, ${content.metadata?.totalRetryDelay}ms retry]`);
+  const attempts = content.metadata?.attempts;
+  if (attempts && attempts > 1) {
+    parts.push(`[${formatAttempts({ attempts, totalRetryDelay: content.metadata!.totalRetryDelay! })}]`);
   }
 
-  parts.push(`${service}.${api}(${JSON.stringify(content.input, replacerBufferWithInfo)})`);
+  parts.push(`${formatApiName(content.clientName, content.commandName)}(${JSON.stringify(content.input, replacerBufferWithInfo)})`);
 
   if (isSdkApiCallSuccess(content)) {
     parts.push('-> OK');
