@@ -20,9 +20,6 @@ export interface SdkConfig {
   /**
    * Retry settings for SDK calls
    *
-   * The `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` environment variables and the shared config
-   * file are not read.
-   *
    * @default - the toolkit's per-client defaults
    */
   readonly retry?: SdkRetrySettings;
