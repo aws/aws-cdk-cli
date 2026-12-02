@@ -1405,8 +1405,7 @@ export class CdkToolkit {
         );
       }
       await this.ioHost.asIoHelper().defaults.warn(
-        ' ⚠️  The generated CDK code is based on the CloudFormation template or AWS resources you migrated.\n' +
-        '    Review %s before running cdk synth or cdk deploy.',
+        ' ⚠️  The generated CDK code is based on the CloudFormation template or AWS resources you migrated. Review %s before running cdk synth or cdk deploy.',
         generatedCodePath,
       );
     } catch (e) {
