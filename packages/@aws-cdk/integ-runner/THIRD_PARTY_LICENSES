@@ -8085,7 +8085,7 @@ SOFTWARE.
 
 ----------------
 
-** @smithy/config-resolver@4.6.5 - https://www.npmjs.com/package/@smithy/config-resolver/v/4.6.5 | Apache-2.0
+** @smithy/config-resolver@4.7.2 - https://www.npmjs.com/package/@smithy/config-resolver/v/4.7.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -8701,7 +8701,7 @@ Apache License
 
 ----------------
 
-** @smithy/middleware-endpoint@4.6.5 - https://www.npmjs.com/package/@smithy/middleware-endpoint/v/4.6.5 | Apache-2.0
+** @smithy/middleware-endpoint@4.7.2 - https://www.npmjs.com/package/@smithy/middleware-endpoint/v/4.7.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -8906,7 +8906,7 @@ Apache License
 
 ----------------
 
-** @smithy/node-config-provider@4.5.5 - https://www.npmjs.com/package/@smithy/node-config-provider/v/4.5.5 | Apache-2.0
+** @smithy/node-config-provider@4.6.2 - https://www.npmjs.com/package/@smithy/node-config-provider/v/4.6.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -9316,7 +9316,7 @@ Apache License
 
 ----------------
 
-** @smithy/property-provider@4.4.5 - https://www.npmjs.com/package/@smithy/property-provider/v/4.4.5 | Apache-2.0
+** @smithy/property-provider@4.5.2 - https://www.npmjs.com/package/@smithy/property-provider/v/4.5.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -9521,7 +9521,7 @@ Apache License
 
 ----------------
 
-** @smithy/shared-ini-file-loader@4.6.5 - https://www.npmjs.com/package/@smithy/shared-ini-file-loader/v/4.6.5 | Apache-2.0
+** @smithy/shared-ini-file-loader@4.7.2 - https://www.npmjs.com/package/@smithy/shared-ini-file-loader/v/4.7.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -10137,7 +10137,7 @@ Apache License
 
 ----------------
 
-** @smithy/util-retry@4.5.5 - https://www.npmjs.com/package/@smithy/util-retry/v/4.5.5 | Apache-2.0
+** @smithy/util-retry@4.6.2 - https://www.npmjs.com/package/@smithy/util-retry/v/4.6.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

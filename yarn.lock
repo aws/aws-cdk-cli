@@ -30,8 +30,8 @@ __metadata:
     "@cdklabs/cdk-atmosphere-client": "npm:^0.0.128"
     "@cdklabs/eslint-plugin": "npm:^2.0.28"
     "@octokit/rest": "npm:^20"
-    "@smithy/types": "npm:^4"
-    "@smithy/util-retry": "npm:^4"
+    "@smithy/types": "npm:^4.3.0"
+    "@smithy/util-retry": "npm:^4.3.0"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
@@ -127,8 +127,8 @@ __metadata:
     "@aws-sdk/credential-providers": "npm:^3"
     "@aws-sdk/lib-storage": "npm:^3"
     "@cdklabs/eslint-plugin": "npm:^2.0.28"
-    "@smithy/config-resolver": "npm:^4"
-    "@smithy/node-config-provider": "npm:^4"
+    "@smithy/config-resolver": "npm:^4.3.0"
+    "@smithy/node-config-provider": "npm:^4.3.0"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
     "@types/mime": "npm:^2"
@@ -549,12 +549,12 @@ __metadata:
     "@jest/globals": "npm:^29.7.0"
     "@jest/types": "npm:^29.6.3"
     "@microsoft/api-extractor": "npm:^7.60.1"
-    "@smithy/middleware-endpoint": "npm:^4"
-    "@smithy/property-provider": "npm:^4"
-    "@smithy/shared-ini-file-loader": "npm:^4"
-    "@smithy/util-retry": "npm:^4"
+    "@smithy/middleware-endpoint": "npm:^4.3.0"
+    "@smithy/property-provider": "npm:^4.3.0"
+    "@smithy/shared-ini-file-loader": "npm:^4.3.0"
+    "@smithy/util-retry": "npm:^4.3.0"
     "@smithy/util-stream": "npm:^4.8.2"
-    "@smithy/util-waiter": "npm:^4"
+    "@smithy/util-waiter": "npm:^4.3.0"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
@@ -4040,17 +4040,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/config-resolver@npm:^4":
-  version: 4.6.5
-  resolution: "@smithy/config-resolver@npm:4.6.5"
+"@smithy/config-resolver@npm:^4.3.0":
+  version: 4.7.2
+  resolution: "@smithy/config-resolver@npm:4.7.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/fd2bce8497861f8b5449765c5a6926195a7dd3299e9b697d5f146b3bd892535e42fe5d4537793dd3de51cf98d78ca1f26e1db46bb1680eb83767f7bf14c744e5
+  checksum: 10c0/ca61aba7cf9655ecd98a2bb883d94ee089fc1ebb3ec0e6c36f9db89a566bc7320bd5088720336d3fa4a8ddc82d3bc08d691859026f7bed0c1e815056ec250753
   languageName: node
   linkType: hard
 
-"@smithy/core@npm:^3.29.0, @smithy/core@npm:^3.33.2, @smithy/core@npm:^3.36.0, @smithy/core@npm:^3.38.0, @smithy/core@npm:^3.39.0, @smithy/core@npm:^3.40.0":
+"@smithy/core@npm:^3.33.2, @smithy/core@npm:^3.36.0, @smithy/core@npm:^3.38.0, @smithy/core@npm:^3.39.0, @smithy/core@npm:^3.40.0":
   version: 3.40.0
   resolution: "@smithy/core@npm:3.40.0"
   dependencies:
@@ -4094,23 +4094,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/middleware-endpoint@npm:^4":
-  version: 4.6.5
-  resolution: "@smithy/middleware-endpoint@npm:4.6.5"
+"@smithy/middleware-endpoint@npm:^4.3.0":
+  version: 4.7.2
+  resolution: "@smithy/middleware-endpoint@npm:4.7.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/3a468a6ba53953eb7162388fc5355b33752e93a36e45ea2f2f84da6b1bb0a5c7c36baf125c8c75a8b65684f1a6e45c88c562722822dfe3499e1f8e2fdbaec59d
+  checksum: 10c0/0b90badc6d0314b789f2748ae5afc721e908d05c9b5c9007bf9ef696245a96864baf10cbea9c7cc04d082bdad92c0a328953d66cce7b51c5196ffe171501a0db
   languageName: node
   linkType: hard
 
-"@smithy/node-config-provider@npm:^4":
-  version: 4.5.5
-  resolution: "@smithy/node-config-provider@npm:4.5.5"
+"@smithy/node-config-provider@npm:^4.3.0":
+  version: 4.6.2
+  resolution: "@smithy/node-config-provider@npm:4.6.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/709537f42625422acf9ea6e727efaf3785c2cf889f390679a7d832b2fcb618232f457e0a4ea8161bb5c70226e4defb7a5b5f23d346734fff26f694908773f703
+  checksum: 10c0/4ca8e6cf20230059c0424e8707d19e347634fa2edd69f3c8ff2bc0bcdb53c3ef3cfe6a6d8ec38b9daf9d89aad0db5f666d00a5e42f07b1675a300e14863c9c90
   languageName: node
   linkType: hard
 
@@ -4125,23 +4125,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/property-provider@npm:^4":
-  version: 4.4.5
-  resolution: "@smithy/property-provider@npm:4.4.5"
+"@smithy/property-provider@npm:^4.3.0":
+  version: 4.5.2
+  resolution: "@smithy/property-provider@npm:4.5.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/bc8e6128b12ca8eacac980d598e0bb88daafb4e644185c964276a0407cd4d19c25894b9f8c5cea9a14188c1f5905d49d348c0ae72ad372509efcaff04e55c041
+  checksum: 10c0/a778f1f44cff3f269ad0364b26f48c550a823a0f84990979289f8395b37276f9db509ed3bdad7ecd9e0612ec0517254a41ab3f07336c7b7d0e86a108c689015b
   languageName: node
   linkType: hard
 
-"@smithy/shared-ini-file-loader@npm:^4":
-  version: 4.6.5
-  resolution: "@smithy/shared-ini-file-loader@npm:4.6.5"
+"@smithy/shared-ini-file-loader@npm:^4.3.0":
+  version: 4.7.2
+  resolution: "@smithy/shared-ini-file-loader@npm:4.7.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/f6983638e0c795e06382b2615f373043a0157edfcdf8aaf0a9497bf5c05c4f00d787e4a0891b9163b6645fca54fa8c9e104c13fb329023e3f5df72b304b9fd1c
+  checksum: 10c0/c36a5b8528eb8a1bcc87b8878a80d54f41ef8551e3cc49de3974dd92335d76144b257fe657061fcf74750dd9c54cee1963cc2a0ba09a12608975a7389ddc8825
   languageName: node
   linkType: hard
 
@@ -4156,18 +4156,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/smithy-client@npm:^4":
-  version: 4.14.5
-  resolution: "@smithy/smithy-client@npm:4.14.5"
+"@smithy/smithy-client@npm:^4.3.0":
+  version: 4.15.2
+  resolution: "@smithy/smithy-client@npm:4.15.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
-    "@smithy/types": "npm:^4.15.1"
+    "@smithy/core": "npm:^3.33.2"
+    "@smithy/types": "npm:^4.17.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/6d6a385f8198f6396e879ead608885db1e29661af8cd70599748a820e4c4359ecb9b1ead0bd0cf0ede6c570ce5de32bb3ce437c536b3e48868688a6f9a6fdfca
+  checksum: 10c0/1a1e1a667c509ae811c4682dceb9a7ebd47affa7f7192e48df79e127988b788bc03e7d9929fcaa1dedb20897ddc3002e319498e8d33837e6da91cd8a34ac6589
   languageName: node
   linkType: hard
 
-"@smithy/types@npm:^4, @smithy/types@npm:^4.15.1, @smithy/types@npm:^4.17.2, @smithy/types@npm:^4.19.0, @smithy/types@npm:^4.20.0":
+"@smithy/types@npm:^4.17.2, @smithy/types@npm:^4.19.0, @smithy/types@npm:^4.20.0, @smithy/types@npm:^4.3.0":
   version: 4.20.0
   resolution: "@smithy/types@npm:4.20.0"
   dependencies:
@@ -4176,13 +4176,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/util-retry@npm:^4":
-  version: 4.5.5
-  resolution: "@smithy/util-retry@npm:4.5.5"
+"@smithy/util-retry@npm:^4.3.0":
+  version: 4.6.2
+  resolution: "@smithy/util-retry@npm:4.6.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/984f758718f6950b847e4470feb047628c5cbe16af5a9b4134ba2362400011497d02c600112e5a79806f482690df1b7129534c30b0eaa1a47bc972127099a052
+  checksum: 10c0/3eb066c24c900a59abc9289d5b4fee3ff9d6259407c9bcf3b2555bacc62713dcb456aa19d1511d59db91b5a60b1bd7a7d8ba6e3cb0e42cf8f3afa65513650dd6
   languageName: node
   linkType: hard
 
@@ -4196,13 +4196,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/util-waiter@npm:^4":
-  version: 4.5.5
-  resolution: "@smithy/util-waiter@npm:4.5.5"
+"@smithy/util-waiter@npm:^4.3.0":
+  version: 4.6.2
+  resolution: "@smithy/util-waiter@npm:4.6.2"
   dependencies:
-    "@smithy/core": "npm:^3.29.0"
+    "@smithy/core": "npm:^3.33.2"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/fc29b215df450c8b9eae507b5590646caa343d23833dc01f36ab0a57d794fbb124b58b7930eca8d56eb3f39d005ba80fdbb4ec22e673a19b36a72393934df947
+  checksum: 10c0/1d7ac07df8aa869f242daeb03da495314d819c6304f6d67e5c628a4bd8412266e145ee4fb196340c3279b3d613f3b64c674816ac41199ed6e4544bdffcc53851
   languageName: node
   linkType: hard
 
@@ -5974,13 +5974,13 @@ __metadata:
     "@aws-sdk/ec2-metadata-service": "npm:^3"
     "@aws-sdk/lib-storage": "npm:^3"
     "@cdklabs/eslint-plugin": "npm:^2.0.28"
-    "@smithy/middleware-endpoint": "npm:^4"
-    "@smithy/property-provider": "npm:^4"
-    "@smithy/shared-ini-file-loader": "npm:^4"
-    "@smithy/smithy-client": "npm:^4"
-    "@smithy/types": "npm:^4"
-    "@smithy/util-retry": "npm:^4"
-    "@smithy/util-waiter": "npm:^4"
+    "@smithy/middleware-endpoint": "npm:^4.3.0"
+    "@smithy/property-provider": "npm:^4.3.0"
+    "@smithy/shared-ini-file-loader": "npm:^4.3.0"
+    "@smithy/smithy-client": "npm:^4.3.0"
+    "@smithy/types": "npm:^4.3.0"
+    "@smithy/util-retry": "npm:^4.3.0"
+    "@smithy/util-waiter": "npm:^4.3.0"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
