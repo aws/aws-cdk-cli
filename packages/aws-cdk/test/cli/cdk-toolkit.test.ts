@@ -72,6 +72,7 @@ import type { CloudFormationClientResolvedConfig, CreateChangeSetInput, CreateCh
 import { CreateChangeSetCommand, DeleteChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand, GetTemplateCommand, StackStatus } from '@aws-sdk/client-cloudformation';
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import type { AwsStub } from 'aws-sdk-client-mock';
+import chalk from 'chalk';
 import * as fs from 'fs-extra';
 import { type Template, type SdkProvider, ResourceImporter, StackAssembly, WorkGraphBuilder } from '../../lib/api';
 import { mustMatch, selectExact, selectOnlySingle, selectWithUpstream } from '../../lib/api';
@@ -2867,7 +2868,7 @@ describe('migrate', () => {
     expect(fs.pathExistsSync(path.join(workDir, 'SQSTypeScript', 'lib', 'sqs_type_script-stack.ts'))).toBeTruthy();
     expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
       level: 'warn',
-      message: expect.stringContaining(`Review ${path.join(workDir, 'SQSTypeScript', 'lib', 'sqs_type_script-stack.ts')} before running cdk synth or cdk deploy`),
+      message: expect.stringContaining(`Review ${path.join(workDir, 'SQSTypeScript', 'lib', 'sqs_type_script-stack.ts')} before running ${chalk.blueBright('cdk synth')} or ${chalk.blueBright('cdk deploy')}`),
     }));
   });
 
