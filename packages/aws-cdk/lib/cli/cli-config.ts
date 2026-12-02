@@ -230,6 +230,11 @@ export async function makeConfig(): Promise<CliConfig> {
           'asset-prebuild': { type: 'boolean', desc: 'Whether to build all assets before deploying the first stack (useful for failing Docker builds)', default: true },
           'ignore-no-stacks': { type: 'boolean', desc: 'Whether to deploy if the app contains no stacks', default: false },
           'revert-drift': { type: 'boolean', desc: 'Create a drift-aware change set that brings actual resource states in line with template definitions', default: false },
+          'include-nested-stacks': {
+            type: 'boolean',
+            desc: "Whether the change set also covers nested stacks. Defaults to 'true'. " +
+              'Use --no-include-nested-stacks when the change set of a nested stack hierarchy exceeds the CloudFormation quota of resources per stack operation',
+          },
           'express': { type: 'boolean', desc: 'Perform the CloudFormation deployment using Express Mode, a faster mode of deployment which skips stabilization and has automatic rollback disabled by default', default: false },
         },
         arg: {

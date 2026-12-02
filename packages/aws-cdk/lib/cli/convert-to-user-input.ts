@@ -156,6 +156,7 @@ export function convertYargsToUserInput(args: any): UserInput {
         assetPrebuild: args.assetPrebuild,
         ignoreNoStacks: args.ignoreNoStacks,
         revertDrift: args.revertDrift,
+        includeNestedStacks: args.includeNestedStacks,
         express: args.express,
         STACKS: args.STACKS,
       };
@@ -514,6 +515,7 @@ export function convertConfigToUserInput(config: any): UserInput {
     assetPrebuild: config.deploy?.assetPrebuild,
     ignoreNoStacks: config.deploy?.ignoreNoStacks,
     revertDrift: config.deploy?.revertDrift,
+    includeNestedStacks: config.deploy?.includeNestedStacks,
     express: config.deploy?.express,
   };
   const validateOptions = {

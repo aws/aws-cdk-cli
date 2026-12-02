@@ -97,6 +97,49 @@ describe('deploy --method=execute-change-set', () => {
   });
 });
 
+describe('deploy --include-nested-stacks', () => {
+  test('leaves includeNestedStacks to the toolkit default when not given', async () => {
+    await exec(['deploy', '--app', 'echo', 'MyStack']);
+
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: undefined }),
+    }));
+  });
+
+  test.each([
+    ['default', []],
+    ['change-set', ['--method=change-set']],
+    ['prepare-change-set', ['--method=prepare-change-set']],
+  ])('--no-include-nested-stacks is passed on with the %s method', async (_name, flags) => {
+    await exec(['deploy', '--app', 'echo', ...flags, '--no-include-nested-stacks', 'MyStack']);
+
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: false }),
+    }));
+  });
+
+  test.each([
+    [[], false],
+    [['--include-nested-stacks'], true],
+  ])('reads includeNestedStacks from cdk.json with flags %j', async (flags, expected) => {
+    const oldDir = process.cwd();
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-deploy-nested-'));
+    try {
+      fs.writeJsonSync(path.join(tempDir, 'cdk.json'), { app: 'echo', includeNestedStacks: false });
+      process.chdir(tempDir);
+
+      await exec(['deploy', ...flags, 'MyStack']);
+
+      expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
+        deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: expected }),
+      }));
+    } finally {
+      process.chdir(oldDir);
+      fs.removeSync(tempDir);
+    }
+  });
+});
+
 describe('deploy rollback triggers', () => {
   test('--rollback-trigger-alarm-arns builds a rollback configuration', async () => {
     await exec(['deploy', '--app', 'echo', '--rollback-trigger-alarm-arns', 'arn:aws:cloudwatch:us-east-1:123456789012:alarm:MyAlarm', 'MyStack']);

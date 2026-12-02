@@ -42,6 +42,20 @@ export interface ChangeSetDeployment {
    * @default false
    */
   readonly revertDrift?: boolean;
+
+  /**
+   * Whether the change set also covers the stack's nested stacks.
+   *
+   * When enabled, CloudFormation creates a change set for every nested stack in the hierarchy,
+   * which reports nested stack errors and changes before execution. Disable this for a nested stack
+   * hierarchy whose change set exceeds CloudFormation's quota of resources per stack operation.
+   * Problems in nested stacks then only surface while the change set executes.
+   *
+   * Has no effect on change sets that import resources or revert drift, which never cover nested stacks.
+   *
+   * @default true
+   */
+  readonly includeNestedStacks?: boolean;
 }
 
 /**

@@ -1060,6 +1060,13 @@ export interface DeployOptions {
   readonly revertDrift?: boolean;
 
   /**
+   * Whether the change set also covers nested stacks. Defaults to 'true'. Use --no-include-nested-stacks when the change set of a nested stack hierarchy exceeds the CloudFormation quota of resources per stack operation
+   *
+   * @default - undefined
+   */
+  readonly includeNestedStacks?: boolean;
+
+  /**
    * Perform the CloudFormation deployment using Express Mode, a faster mode of deployment which skips stabilization and has automatic rollback disabled by default
    *
    * @default - false
