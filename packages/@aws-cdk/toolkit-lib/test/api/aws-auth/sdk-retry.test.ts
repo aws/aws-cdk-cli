@@ -176,6 +176,14 @@ describe(retrySettings, () => {
     AWS_MAX_ATTEMPTS: '2',
   }));
 
+  test('empty environment variables fall back to the profile', () => withEnv(async () => {
+    await expect(retrySettings('ci')).resolves.toEqual({ maxAttempts: 4, mode: 'adaptive' });
+  }, {
+    AWS_CONFIG_FILE: configFile('[profile ci]\nmax_attempts = 4\nretry_mode = adaptive\n'),
+    AWS_MAX_ATTEMPTS: '',
+    AWS_RETRY_MODE: '',
+  }));
+
   test('rejects an invalid max attempts', () => withEnv(async () => {
     await expect(retrySettings('default')).rejects.toThrow("invalid value provided for max attempts: 'lots', must be a whole number of at least 1");
   }, { AWS_MAX_ATTEMPTS: 'lots' }));
@@ -185,4 +193,16 @@ describe(retrySettings, () => {
       "invalid value provided for retry mode: 'adaptve', must be one of 'standard' or 'adaptive'",
     );
   }, { AWS_RETRY_MODE: 'adaptve' }));
+
+  test('rejects legacy retry mode, like the AWS CLI v2', () => withEnv(async () => {
+    await expect(retrySettings('default')).rejects.toThrow(
+      "invalid value provided for retry mode: 'legacy', must be one of 'standard' or 'adaptive'",
+    );
+  }, { AWS_RETRY_MODE: 'legacy' }));
+
+  test('validates settings from the profile', () => withEnv(async () => {
+    await expect(retrySettings('ci')).rejects.toThrow("invalid value provided for max attempts: '0', must be a whole number of at least 1");
+  }, {
+    AWS_CONFIG_FILE: configFile('[profile ci]\nmax_attempts = 0\n'),
+  }));
 });

@@ -52,13 +52,14 @@ export function sdkRetryStrategy(
 /**
  * Read the user's retry settings the way the AWS CLI v2 does
  *
- * Each setting is taken from its environment variable if it is set, even to an empty string,
- * and otherwise from the given profile in the shared config file.
+ * Each setting is taken from its environment variable, and otherwise from the given profile in
+ * the shared config file. Unlike the AWS CLI v2, an empty environment variable counts as unset,
+ * like in the JavaScript SDK: CI templates often pass unset variables through that way.
  */
 export async function retrySettings(profile: string): Promise<SdkRetrySettings> {
   const fromConfig = await retrySettingsFromConfig(profile);
-  const maxAttempts = process.env.AWS_MAX_ATTEMPTS ?? fromConfig.maxAttempts;
-  const mode = process.env.AWS_RETRY_MODE ?? fromConfig.mode;
+  const maxAttempts = process.env.AWS_MAX_ATTEMPTS || fromConfig.maxAttempts;
+  const mode = process.env.AWS_RETRY_MODE || fromConfig.mode;
   validateMaxAttempts(maxAttempts);
   validateMode(mode);
   return { maxAttempts: maxAttempts === undefined ? undefined : Number(maxAttempts), mode };
