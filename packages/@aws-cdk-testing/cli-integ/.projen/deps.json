@@ -100,7 +100,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -131,6 +132,11 @@
     },
     {
       "name": "@aws-sdk/client-cloudformation",
+      "version": "^3",
+      "type": "runtime"
+    },
+    {
+      "name": "@aws-sdk/client-cloudwatch",
       "version": "^3",
       "type": "runtime"
     },
@@ -301,7 +307,7 @@
     },
     {
       "name": "yaml",
-      "version": "1",
+      "version": "^2",
       "type": "runtime"
     },
     {

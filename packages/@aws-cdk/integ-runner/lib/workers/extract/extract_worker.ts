@@ -1,11 +1,12 @@
 import type { BootstrapError } from '@aws-cdk/toolkit-lib';
 import { ToolkitError } from '@aws-cdk/toolkit-lib';
 import * as workerpool from 'workerpool';
+import * as logger from '../../logger';
 import { IntegSnapshotRunner, IntegTestRunner } from '../../runner';
 import type { IntegTestInfo } from '../../runner/integration-tests';
 import { IntegTest } from '../../runner/integration-tests';
 import type { IntegTestWorkerConfig, SnapshotVerificationOptions, Diagnostic } from '../common';
-import { DiagnosticReason, formatAssertionResults, formatError } from '../common';
+import { DiagnosticReason, WrongRegionError, formatAssertionResults, formatError } from '../common';
 import type { IntegTestBatchRequest } from '../integ-test-worker';
 import type { IntegWatchOptions } from '../integ-watch-worker';
 
@@ -29,6 +30,25 @@ function findBootstrapError(error: unknown): BootstrapError | undefined {
 }
 
 /**
+ * Finds a `WrongRegionError` in the given error or its chain of causes.
+ *
+ * Errors may be re-wrapped on their way up the deployment call stack,
+ * so the interesting error is not necessarily at the top.
+ */
+function findWrongRegionError(error: unknown): WrongRegionError | undefined {
+  let current = error;
+  const seen = new Set<unknown>();
+  while (current && !seen.has(current)) {
+    if (current instanceof WrongRegionError) {
+      return current;
+    }
+    seen.add(current);
+    current = (current as Error).cause;
+  }
+  return undefined;
+}
+
+/**
  * Runs a single integration test batch request.
  * If the test does not have an existing snapshot,
  * this will first generate a snapshot and then execute
@@ -39,6 +59,7 @@ function findBootstrapError(error: unknown): BootstrapError | undefined {
 export async function integTestWorker(request: IntegTestBatchRequest): Promise<IntegTestWorkerConfig[]> {
   const failures: IntegTestInfo[] = [];
   const verbosity = request.verbosity ?? 0;
+  logger.setVerbosity(verbosity);
 
   for (const testInfo of request.tests) {
     const test = IntegTest.hydrate({
@@ -59,6 +80,7 @@ export async function integTestWorker(request: IntegTestBatchRequest): Promise<I
           CDK_DOCKER: process.env.CDK_DOCKER ?? 'docker',
         },
         showOutput: verbosity >= 2,
+        errorsOnly: logger.isErrorsOnly(verbosity),
         TESTING_usingMocks: request.testingUsingMocksLeaveDirectories,
       }, testInfo.destructiveChanges);
 
@@ -89,6 +111,26 @@ export async function integTestWorker(request: IntegTestBatchRequest): Promise<I
           });
         }
       } catch (e) {
+        const wrongRegionError = findWrongRegionError(e);
+        if (wrongRegionError) {
+          // The test did not fail on its own account: it was scheduled in a
+          // region it does not support (the snapshot the scheduler read was
+          // stale). Emit a WRONG_REGION diagnostic carrying the regions the
+          // freshly synthesized app actually supports, so the orchestrator can
+          // reschedule the test rather than recording a failure.
+          workerpool.workerEmit({
+            reason: DiagnosticReason.WRONG_REGION,
+            testName: `${test.testName} (${request.profile}/${request.region})`,
+            message: wrongRegionError.message,
+            duration: (Date.now() - start) / 1000,
+            supportedRegions: wrongRegionError.supportedRegions,
+            environment: {
+              profile: request.profile,
+              region: request.region,
+            },
+          });
+          continue;
+        }
         const bootstrapError = findBootstrapError(e);
         if (bootstrapError) {
           // The test did not fail on its own account: the environment is not
@@ -132,6 +174,7 @@ export async function integTestWorker(request: IntegTestBatchRequest): Promise<I
 
 export async function watchTestWorker(options: IntegWatchOptions): Promise<void> {
   const verbosity = options.verbosity ?? 0;
+  logger.setVerbosity(verbosity);
   const test = new IntegTest(options);
   const runner = new IntegTestRunner({
     test,
@@ -143,6 +186,7 @@ export async function watchTestWorker(options: IntegWatchOptions): Promise<void>
       CDK_DOCKER: process.env.CDK_DOCKER ?? 'docker',
     },
     showOutput: verbosity >= 2,
+    errorsOnly: logger.isErrorsOnly(verbosity),
   });
 
   await runner.watchIntegTest({
@@ -161,6 +205,7 @@ export async function snapshotTestWorker(testInfo: IntegTestInfo, options: Snaps
   const failedTests = new Array<IntegTestWorkerConfig>();
   const start = Date.now();
   const test = new IntegTest(testInfo); // Hydrate the data record again
+  logger.setVerbosity(options.verbosity ?? 0);
 
   const timer = setTimeout(() => {
     workerpool.workerEmit({
@@ -175,6 +220,7 @@ export async function snapshotTestWorker(testInfo: IntegTestInfo, options: Snaps
     const runner = new IntegSnapshotRunner({
       test,
       showOutput: options.verbose ?? false,
+      errorsOnly: logger.isErrorsOnly(options.verbosity),
       TESTING_usingMocks: options.testingUsingMocksLeaveDirectories,
     });
 

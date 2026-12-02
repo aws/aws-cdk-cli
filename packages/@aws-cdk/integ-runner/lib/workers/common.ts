@@ -105,6 +105,14 @@ export interface SnapshotVerificationOptions {
   readonly verbose?: boolean;
 
   /**
+   * The level of verbosity for logging.
+   * Negative numbers for `--quiet`.
+   *
+   * @default 0
+   */
+  readonly verbosity?: number;
+
+  /**
    * In unit test mode, leave the synth output directories, don't clean them.
    *
    * Many of our tests use mocks and don't actually synth output directories, they are
@@ -289,6 +297,16 @@ export enum DiagnosticReason {
    * can be retried in a different environment.
    */
   NOT_BOOTSTRAPPED = 'NOT_BOOTSTRAPPED',
+
+  /**
+   * The test was scheduled in a region it does not support
+   *
+   * The scheduler picked the region from the (possibly stale) committed
+   * snapshot, but the freshly synthesized app declares a different set of
+   * allowed regions. The test did not fail on its own account and can be
+   * retried in one of the regions it actually supports.
+   */
+  WRONG_REGION = 'WRONG_REGION',
 }
 
 /**
@@ -342,13 +360,32 @@ export interface Diagnostic {
    * @default - not relevant for this diagnostic
    */
   readonly environment?: TestEnvironment;
+
+  /**
+   * The regions the test actually supports, as declared by the freshly
+   * synthesized app.
+   *
+   * Set for `WRONG_REGION` diagnostics, so the scheduler can reschedule the
+   * test into a region it supports.
+   *
+   * @default - not relevant for this diagnostic
+   */
+  readonly supportedRegions?: string[];
 }
 
-export function printSummary(total: number, failed: number): void {
-  if (failed > 0) {
-    logger.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.red(failed), chalk.red('failed'), total);
+/**
+ * Print the summary line of a test run
+ *
+ * @param unchanged - the number of tests with unchanged snapshots, if they are counted instead of listed individually
+ */
+export function printSummary(total: number, failed: number, unchanged?: number): void {
+  if (unchanged !== undefined) {
+    const failedPart = failed > 0 ? `${chalk.red(`${failed} failed`)}, ` : '';
+    logger.always.print('%s:    %s%s, %s total', chalk.bold('Tests'), failedPart, chalk.green(`${unchanged} unchanged`), total);
+  } else if (failed > 0) {
+    logger.always.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.red(failed), chalk.red('failed'), total);
   } else {
-    logger.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.green(total), chalk.green('passed'), total);
+    logger.always.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.green(total), chalk.green('passed'), total);
   }
 }
 
@@ -402,11 +439,28 @@ export function printResults(diagnostic: Diagnostic): void {
     case DiagnosticReason.NOT_BOOTSTRAPPED:
       logger.warning('%s %s %s\n%s', formatStatus('BOOTSTRAP'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
+    case DiagnosticReason.WRONG_REGION:
+      logger.warning('%s %s %s\n%s', formatStatus('REGION'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      break;
   }
+  // Details belonging to an error are printed at every verbosity, just like the error itself
+  const printAdditional = ERROR_REASONS.has(diagnostic.reason) ? logger.always.print : logger.print;
   for (const addl of diagnostic.additionalMessages ?? []) {
-    logger.print(`      ${addl}`);
+    printAdditional(`      ${addl}`);
   }
 }
+
+/**
+ * Diagnostic reasons that are printed as errors
+ */
+const ERROR_REASONS = new Set([
+  DiagnosticReason.NO_SNAPSHOT,
+  DiagnosticReason.SNAPSHOT_FAILED,
+  DiagnosticReason.SNAPSHOT_ERROR,
+  DiagnosticReason.TEST_ERROR,
+  DiagnosticReason.TEST_FAILED,
+  DiagnosticReason.ASSERTION_FAILED,
+]);
 
 /**
  * Takes a multiline string and indents every line with the same number of spaces.
@@ -461,4 +515,33 @@ export function printEnvironmentsSummary(summary: EnvironmentSummary): void {
     logger.warning('    To fix: %s', chalk.blue(`cdk bootstrap${profileArg} ${bootstrapTarget}`));
   }
   logger.warning('');
+}
+
+/**
+ * Thrown when a test is run in a region it does not support.
+ *
+ * The scheduler picks a region from the (possibly stale) committed snapshot,
+ * but the authoritative region allowlist is only known after the app is
+ * synthesized. When they disagree, the runner throws this so the scheduler can
+ * reschedule the test into a region it actually supports, rather than deploying
+ * it in a disallowed region.
+ */
+export class WrongRegionError extends Error {
+  /**
+   * The region the test was (wrongly) scheduled in
+   */
+  public readonly region: string;
+
+  /**
+   * The regions the test actually supports, from the freshly synthesized app
+   */
+  public readonly supportedRegions: string[];
+
+  constructor(region: string, supportedRegions: string[]) {
+    super(`test does not support region ${region}; supported regions: ${supportedRegions.length > 0 ? supportedRegions.join(', ') : '(none)'}`);
+    this.name = 'WrongRegionError';
+    this.region = region;
+    this.supportedRegions = supportedRegions;
+    Object.setPrototypeOf(this, WrongRegionError.prototype);
+  }
 }

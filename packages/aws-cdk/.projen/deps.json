@@ -155,7 +155,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -451,7 +452,7 @@
     },
     {
       "name": "yaml",
-      "version": "^1",
+      "version": "^2",
       "type": "runtime"
     },
     {

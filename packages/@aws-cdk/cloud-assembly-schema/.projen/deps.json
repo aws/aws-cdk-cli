@@ -103,11 +103,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
-      "type": "build"
-    },
-    {
-      "name": "mock-fs",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {

@@ -47,6 +47,7 @@ The AWS CDK Toolkit CLI provides the `cdk` command-line interface that can be us
   - [SSO Support](#sso-support)
 - [Configuration](#configuration)
   - [Running in CI](#running-in-ci)
+  - [Running against AWS Emulator](#running-against-aws-emulator)
 
 ## Requirements
 
@@ -206,6 +207,20 @@ $ cdk diff --app='node bin/main.js' MyStackName
 # Diff against a specific template document
 $ cdk diff --app='node bin/main.js' MyStackName --template=path/to/template.yml
 ```
+
+Use `--parameters` to supply CloudFormation parameter values for the diff change set, using the same
+`STACK:KEY=VALUE` syntax as `cdk deploy`. Unqualified `KEY=VALUE` applies to all selected stacks;
+stack-qualified values override unqualified values for that stack. For example:
+
+```console
+$ cdk diff MyStackName --method=change-set --parameters MyStackName:LogLevel=DEBUG
+```
+
+This option requires change-set diffing and cannot be used with `--method=template`,
+`--no-change-set`, or a local `--template` comparison. With `--method=auto`, a failed change set
+can still fall back to a template-only diff, which cannot evaluate parameter values. Use
+`--method=change-set` when a parameter-aware result is required. Omitted parameter values retain
+the existing change-set behavior; this option does not automatically reuse deployed values.
 
 Use `--fail-on` to control which kind of change makes the command exit with code 1. It takes the same
 values as `cdk deploy --require-approval`:
@@ -664,6 +679,8 @@ This will attempt to perform a faster, short-circuit deployment if possible
 (for example, if you changed the code of a Lambda function in your CDK app),
 skipping CloudFormation, and updating the affected resources directly;
 this includes changes to resources in nested stacks.
+Changes inside a nested stack can only be hotswapped when asset metadata is enabled (the default),
+so they need a full deployment with `--no-asset-metadata` or `"assetMetadata": false` in `cdk.json`.
 If the tool detects that the change does not support hotswapping,
 it will ignore it and display that ignored change.
 To have hotswap fall back and perform a full CloudFormation deployment,
@@ -1300,6 +1317,11 @@ Out of the box customization options are also available as arguments. To use a p
 
 - `--example-permissions-boundary` indicates the example permissions boundary, supplied by CDK
 - `--custom-permissions-boundary` specifies, by name a predefined, customer maintained, boundary
+- `--apply-permissions-boundary-to-all-roles` applies the selected boundary to all bootstrap roles (file publishing,
+  image publishing, lookup and deploy), not just the CloudFormation execution role. With this flag, a custom
+  boundary must allow everything those roles need (CloudFormation, `iam:PassRole` on the CloudFormation execution
+  role, S3 and ECR asset access, KMS, `ssm:GetParameter`, read-only lookups), or deployments will fail. See
+  [Customizing bootstrapping](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping-customizing.html)
 
 A few notes to add at this point. The CDK supplied permissions boundary policy should be regarded as
 an example. Edit the content and reference the example policy if you're testing out the feature, turn
@@ -2013,7 +2035,7 @@ The CDK CLI determines which AWS region to use with the following priority order
 3. `AWS_DEFAULT_REGION` / `AMAZON_DEFAULT_REGION` environment variable
 4. Region from the shared INI files (`~/.aws/credentials` then `~/.aws/config`) for the active profile
 5. Region from the `[default]` profile in the shared INI files
-6. EC2 instance metadata (IMDS)
+6. EC2 instance metadata (IMDS), unless `AWS_EC2_METADATA_DISABLED` is set to a value other than `false`
 7. `us-east-1`
 
 When `--profile` is specified, the region configured in that profile is used (step 4). When `--region` is also specified, it takes priority over everything else including environment variables and the profile's own region setting. This is consistent with how the AWS CLI handles `--region`, and is useful for non-commercial partitions where the default `us-east-1` fallback would fail because credentials are partition-specific.
@@ -2024,6 +2046,35 @@ The CLI will attempt to detect whether it is being run in CI by looking for the 
 environment variable `CI=true`. This can be forced by passing the `--ci` flag. By default the CLI
 sends most of its logs to `stderr`, but when `ci=true` it will send the logs to `stdout` instead.
 When terminal width cannot be detected, `cdk diff` tables render unbounded; set [`COLUMNS`](#environment) to constrain their width.
+
+### Running against AWS Emulator
+
+[AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/what-is-service.html) emulates AWS service APIs
+locally, so you can deploy CDK apps without an AWS account. It is for building and testing, not for production or
+security testing.
+
+1. Start the emulator, see [Getting started](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started.html)
+   (or [Getting started with Docker](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html)
+   on macOS and Windows).
+2. Set the environment variables from
+   [Pointing your AWS SDK at AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/point-sdk-to-emulator.html).
+   The CLI reads the same variables as the AWS SDKs, including `AWS_ENDPOINT_URL`. It trusts the emulator's
+   certificate through `AWS_CA_BUNDLE`, or the `ca_bundle` setting of the active profile (you can also pass `--ca-bundle-path`).
+3. Bootstrap the emulator. Its account is always `000000000000`:
+
+   ```console
+   $ cdk bootstrap aws://000000000000/us-east-1
+   ```
+
+4. Deploy your app:
+
+   ```console
+   $ cdk deploy
+   ```
+
+The emulator keeps its state in memory only, so bootstrap again every time it starts. To check whether the
+resources in your app are supported, see
+[Checking whether your project works with AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/check-project.html).
 
 ### Changing how TypeScript apps are executed
 
