@@ -618,6 +618,15 @@ When using `--method=execute-change-set`, the options `--force`, `--parameters`,
 `--import-existing-resources`, and `--revert-drift` cannot be used
 since the change set has already been created.
 
+Change sets created by `cdk deploy` include nested stacks, so CloudFormation
+checks the whole stack hierarchy before it changes anything. A deployment of a
+stack with nested stacks can create, update or delete at most 2,500 resources
+(see [CloudFormation quotas](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cloudformation-limits.html)).
+If a deployment changes more, creating the change set fails with
+`Limit on the number of resources in a single stack operation exceeded`, even
+though the error names a single nested stack. Split the change into several
+smaller deployments, for example by upgrading the CDK library in smaller steps.
+
 #### Import existing resources
 
 You can utilize the AWS CloudFormation
