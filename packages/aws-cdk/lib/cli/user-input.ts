@@ -1060,7 +1060,7 @@ export interface DeployOptions {
   readonly revertDrift?: boolean;
 
   /**
-   * Whether the change set also covers nested stacks. Defaults to 'true'. Use --no-include-nested-stacks when the change set of a nested stack hierarchy exceeds the CloudFormation quota of resources per stack operation
+   * Whether the change set also covers nested stacks. Defaults to 'true'. Use --no-include-nested-stacks when creating the change set for a large nested stack hierarchy fails with a CloudFormation resource quota error
    *
    * @default - undefined
    */

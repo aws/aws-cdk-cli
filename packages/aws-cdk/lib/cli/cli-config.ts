@@ -233,7 +233,7 @@ export async function makeConfig(): Promise<CliConfig> {
           'include-nested-stacks': {
             type: 'boolean',
             desc: "Whether the change set also covers nested stacks. Defaults to 'true'. " +
-              'Use --no-include-nested-stacks when the change set of a nested stack hierarchy exceeds the CloudFormation quota of resources per stack operation',
+              'Use --no-include-nested-stacks when creating the change set for a large nested stack hierarchy fails with a CloudFormation resource quota error',
           },
           'express': { type: 'boolean', desc: 'Perform the CloudFormation deployment using Express Mode, a faster mode of deployment which skips stabilization and has automatic rollback disabled by default', default: false },
         },

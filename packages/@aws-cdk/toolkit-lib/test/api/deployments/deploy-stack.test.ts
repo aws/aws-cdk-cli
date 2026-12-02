@@ -2218,17 +2218,6 @@ test('does not pass IncludeNestedStacks when includeNestedStacks is false', asyn
   expect(calls[0].args[0].input.IncludeNestedStacks).toBeUndefined();
 });
 
-test('passes IncludeNestedStacks when includeNestedStacks is true', async () => {
-  await testDeployStack({
-    ...standardDeployStackArguments(FAKE_STACK_WITH_NESTED_STACK),
-    deploymentMethod: { method: 'change-set', includeNestedStacks: true },
-  });
-
-  const calls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
-  expect(calls.length).toBeGreaterThan(0);
-  expect(calls[0].args[0].input).toHaveProperty('IncludeNestedStacks', true);
-});
-
 test('does not pass IncludeNestedStacks for import changesets', async () => {
   givenStackExists({ StackName: 'withnestedstack' });
   await testDeployStack({

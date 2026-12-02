@@ -118,27 +118,67 @@ describe('deploy --include-nested-stacks', () => {
     }));
   });
 
+  test('--no-include-nested-stacks is passed on to the --hotswap-fallback change set', async () => {
+    await exec(['deploy', '--app', 'echo', '--hotswap-fallback', '--no-include-nested-stacks', 'MyStack']);
+
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({
+        method: 'hotswap',
+        fallback: expect.objectContaining({ method: 'change-set', includeNestedStacks: false }),
+      }),
+    }));
+  });
+
   test.each([
     [[], false],
     [['--include-nested-stacks'], true],
   ])('reads includeNestedStacks from cdk.json with flags %j', async (flags, expected) => {
-    const oldDir = process.cwd();
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-deploy-nested-'));
-    try {
-      fs.writeJsonSync(path.join(tempDir, 'cdk.json'), { app: 'echo', includeNestedStacks: false });
-      process.chdir(tempDir);
-
+    await withCdkJson({ app: 'echo', includeNestedStacks: false }, async () => {
       await exec(['deploy', ...flags, 'MyStack']);
+    });
 
-      expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
-        deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: expected }),
-      }));
-    } finally {
-      process.chdir(oldDir);
-      fs.removeSync(tempDir);
-    }
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: expected }),
+    }));
+  });
+
+  test('cdk watch reads includeNestedStacks from cdk.json', async () => {
+    const watchSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'watch').mockResolvedValue();
+
+    await withCdkJson({ app: 'echo', includeNestedStacks: false }, async () => {
+      await exec(['watch', '--no-hotswap', 'MyStack']);
+    });
+
+    expect(watchSpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: false }),
+    }));
+  });
+
+  test('cdk import reads includeNestedStacks from cdk.json for the follow-up deploy', async () => {
+    const importSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'import').mockResolvedValue();
+
+    await withCdkJson({ app: 'echo', includeNestedStacks: false }, async () => {
+      await exec(['import', 'MyStack']);
+    });
+
+    expect(importSpy).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentMethod: expect.objectContaining({ method: 'change-set', includeNestedStacks: false }),
+    }));
   });
 });
+
+async function withCdkJson(config: Record<string, unknown>, block: () => Promise<void>) {
+  const oldDir = process.cwd();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-deploy-nested-'));
+  try {
+    fs.writeJsonSync(path.join(tempDir, 'cdk.json'), config);
+    process.chdir(tempDir);
+    await block();
+  } finally {
+    process.chdir(oldDir);
+    fs.removeSync(tempDir);
+  }
+}
 
 describe('deploy rollback triggers', () => {
   test('--rollback-trigger-alarm-arns builds a rollback configuration', async () => {

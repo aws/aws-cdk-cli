@@ -575,6 +575,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
             method: 'change-set',
             execute: args.execute,
             changeSetName: args.changeSetName,
+            includeNestedStacks: configuration.settings.get(['includeNestedStacks']),
           },
           progress: configuration.settings.get(['progress']),
           rollback: configuration.settings.get(['rollback']),
