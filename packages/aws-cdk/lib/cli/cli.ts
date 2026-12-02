@@ -575,7 +575,6 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
             method: 'change-set',
             execute: args.execute,
             changeSetName: args.changeSetName,
-            includeNestedStacks: configuration.settings.get(['includeNestedStacks']),
           },
           progress: configuration.settings.get(['progress']),
           rollback: configuration.settings.get(['rollback']),
@@ -890,7 +889,6 @@ function parseParameters(parameters: unknown[]): { [name: string]: string | unde
 
 function determineDeploymentMethod(args: any, configuration: Configuration, watch?: boolean): DeploymentMethod {
   let deploymentMethod: ChangeSetDeployment | DirectDeployment | undefined;
-  const includeNestedStacks: boolean | undefined = configuration.settings.get(['includeNestedStacks']);
   switch (args.method) {
     case 'execute-change-set':
       if (!args.STACKS || args.STACKS.length !== 1) {
@@ -924,7 +922,6 @@ function determineDeploymentMethod(args: any, configuration: Configuration, watc
         changeSetName: args.changeSetName,
         importExistingResources: args.importExistingResources,
         revertDrift: args.revertDrift,
-        includeNestedStacks,
       };
       break;
     case 'prepare-change-set':
@@ -934,7 +931,6 @@ function determineDeploymentMethod(args: any, configuration: Configuration, watc
         changeSetName: args.changeSetName,
         importExistingResources: args.importExistingResources,
         revertDrift: args.revertDrift,
-        includeNestedStacks,
       };
       break;
     case undefined:
@@ -945,7 +941,6 @@ function determineDeploymentMethod(args: any, configuration: Configuration, watc
         changeSetName: args.changeSetName,
         importExistingResources: args.importExistingResources,
         revertDrift: args.revertDrift,
-        includeNestedStacks,
       };
       break;
   }

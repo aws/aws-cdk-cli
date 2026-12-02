@@ -479,8 +479,7 @@ class FullCloudFormationDeployment {
     const execute = deploymentMethod.execute ?? true;
     const importExistingResources = deploymentMethod.importExistingResources ?? false;
     const revertDrift = deploymentMethod.revertDrift ?? false;
-    const includeNestedStacks = deploymentMethod.includeNestedStacks ?? true;
-    const changeSetReport = await this.createChangeSet(changeSetName, importExistingResources, revertDrift, includeNestedStacks);
+    const changeSetReport = await this.createChangeSet(changeSetName, importExistingResources, revertDrift);
     const changeSetDescription = changeSetReport.changeSet;
     await this.updateTerminationProtection();
 
@@ -626,12 +625,7 @@ class FullCloudFormationDeployment {
     return this.monitorDeployment(changeSet.CreationTime!, changeSet.StackId!, changeSetLength);
   }
 
-  private async createChangeSet(
-    changeSetName: string,
-    importExistingResources: boolean,
-    revertDrift: boolean,
-    includeNestedStacks: boolean,
-  ): Promise<ChangeSetReport> {
+  private async createChangeSet(changeSetName: string, importExistingResources: boolean, revertDrift: boolean): Promise<ChangeSetReport> {
     await this.cleanupOldChangeset(changeSetName);
 
     await this.ioHelper.defaults.debug(`Attempting to create ChangeSet with name ${changeSetName} to ${this.verb} stack ${this.stackName}`);
@@ -645,7 +639,7 @@ class FullCloudFormationDeployment {
       ClientToken: `create${this.uuid}`,
       ImportExistingResources: importExistingResources,
       DeploymentMode: revertDrift ? 'REVERT_DRIFT' : undefined,
-      IncludeNestedStacks: (this.options.resourcesToImport || revertDrift || !includeNestedStacks) ? undefined : true,
+      IncludeNestedStacks: (this.options.resourcesToImport || revertDrift) ? undefined : true,
       ...this.commonPrepareOptions(),
       DeploymentConfig: this.deployConfig(),
     });

@@ -360,7 +360,6 @@ export async function commandLineArgumentsToSettings(ioHelper: IoHelper, argv: A
     assetBuildConcurrency: argv['asset-build-concurrency'],
     assetPrebuild: argv['asset-prebuild'],
     ignoreNoStacks: argv['ignore-no-stacks'],
-    includeNestedStacks: argv.includeNestedStacks,
     hotswap: {
       ecs: {
         minimumHealthyPercent: argv.hotswapEcsMinimumHealthyPercent,

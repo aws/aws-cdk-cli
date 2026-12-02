@@ -671,11 +671,6 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'boolean',
           desc: 'Create a drift-aware change set that brings actual resource states in line with template definitions',
         })
-        .option('include-nested-stacks', {
-          default: undefined,
-          type: 'boolean',
-          desc: "Whether the change set also covers nested stacks. Defaults to 'true'. Use --no-include-nested-stacks when creating the change set for a large nested stack hierarchy fails with a CloudFormation resource quota error",
-        })
         .option('express', {
           default: false,
           type: 'boolean',

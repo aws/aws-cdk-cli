@@ -61,7 +61,6 @@ describe('yargs', () => {
         hotswapFallback: undefined,
         ignoreNoStacks: false,
         importExistingResources: false,
-        includeNestedStacks: undefined,
         logs: true,
         method: undefined,
         monitoringTimeMinutes: undefined,

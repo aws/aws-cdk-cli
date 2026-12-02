@@ -618,32 +618,6 @@ When using `--method=execute-change-set`, the options `--force`, `--parameters`,
 `--import-existing-resources`, and `--revert-drift` cannot be used
 since the change set has already been created.
 
-For a stack with nested stacks, the change set also covers the nested stacks
-(the CloudFormation `IncludeNestedStacks` option). This reports problems in nested
-stacks before the change set is executed, and lets CloudFormation tell which nested
-stacks have no changes. For a large nested stack hierarchy, creating that change set
-can fail with `Limit on the number of resources in a single stack operation exceeded`.
-To create the change set for the root stack only, pass `--no-include-nested-stacks`:
-
-```console
-$ cdk deploy --no-include-nested-stacks
-```
-
-Problems in nested stacks then only surface while the change set executes, and
-CloudFormation reports nested stacks as changed even when they are not. The option
-only applies to the change sets that `cdk deploy`, `cdk watch` and `cdk import`
-create to deploy; it has no effect with `--method=direct` or
-`--method=execute-change-set`, and the change sets that `cdk diff` creates always
-include nested stacks.
-
-To make this the default for a project, set `includeNestedStacks` in `cdk.json`:
-
-```json
-{
-  "includeNestedStacks": false
-}
-```
-
 #### Import existing resources
 
 You can utilize the AWS CloudFormation
