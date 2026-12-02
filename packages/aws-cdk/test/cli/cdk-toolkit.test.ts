@@ -2865,6 +2865,10 @@ describe('migrate', () => {
     expect(fs.pathExistsSync(path.join(workDir, 'SQSTypeScript', 'package.json'))).toBeTruthy();
     expect(fs.pathExistsSync(path.join(workDir, 'SQSTypeScript', 'bin', 'sqs_type_script.ts'))).toBeTruthy();
     expect(fs.pathExistsSync(path.join(workDir, 'SQSTypeScript', 'lib', 'sqs_type_script-stack.ts'))).toBeTruthy();
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warn',
+      message: expect.stringContaining(`Review ${path.join(workDir, 'SQSTypeScript', 'lib', 'sqs_type_script-stack.ts')} before running cdk synth or cdk deploy`),
+    }));
   });
 
   cliTest('migrate succeeds for valid template from local path when language is provided', async (workDir) => {

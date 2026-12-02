@@ -1384,7 +1384,14 @@ export class CdkToolkit {
       }
       const stack = generateStack(generateTemplateOutput.migrateJson.templateBody, options.stackName, language);
       await this.ioHost.asIoHelper().defaults.info(chalk.green(' ⏳  Generating CDK app for %s...'), chalk.blue(options.stackName));
-      await generateCdkApp(this.ioHost.asIoHelper(), options.stackName, stack!, language, options.outputPath, options.compress);
+      const generatedCodePath = await generateCdkApp(
+        this.ioHost.asIoHelper(),
+        options.stackName,
+        stack!,
+        language,
+        options.outputPath,
+        options.compress,
+      );
       if (generateTemplateOutput) {
         writeMigrateJsonFile(options.outputPath, options.stackName, generateTemplateOutput.migrateJson);
       }
@@ -1397,6 +1404,11 @@ export class CdkToolkit {
           generateTemplateOutput.resources!,
         );
       }
+      await this.ioHost.asIoHelper().defaults.warn(
+        ' ⚠️  The generated CDK code is based on the CloudFormation template or AWS resources you migrated.\n' +
+        '    Review %s before running cdk synth or cdk deploy.',
+        generatedCodePath,
+      );
     } catch (e) {
       await this.ioHost.asIoHelper().defaults.error(' ❌  Migrate failed for `%s`: %s', options.stackName, (e as Error).message);
       throw e;
