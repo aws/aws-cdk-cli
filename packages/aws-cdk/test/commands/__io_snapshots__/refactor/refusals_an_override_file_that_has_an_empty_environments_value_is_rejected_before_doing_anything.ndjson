@@ -1,0 +1,1 @@
+{"seq":0,"type":"notify","action":"refactor","level":"error","code":null,"message":"Expected an 'environments' array whose entries each have a 'resources' object"}
