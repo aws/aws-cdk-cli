@@ -743,6 +743,7 @@ class AgentCoreHotswapStack extends cdk.Stack {
 
     const runtime = new bedrockagentcore.CfnRuntime(this, 'Runtime', {
       agentRuntimeName: 'test_runtime',
+      platformVersion: 'V1',
       roleArn: role.roleArn,
       networkConfiguration: {
         networkMode: 'PUBLIC',
