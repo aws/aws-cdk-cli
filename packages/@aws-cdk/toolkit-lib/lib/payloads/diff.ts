@@ -1,4 +1,4 @@
-import type { ITemplateDiff, Move, ResourceImpact } from '@aws-cdk/cloudformation-diff';
+import type { IDifference, ITemplateDiff, Move, ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import type { Duration, SingleStack } from './types';
 
 /**
@@ -112,6 +112,16 @@ export interface StackDiff extends SingleStack {
    * The changes that replace, delete or orphan an existing resource, including in nested stacks
    */
   readonly destructiveChanges: DestructiveChange[];
+
+  /**
+   * The change in termination protection of the stack
+   *
+   * Termination protection is not part of the template, so this change is not included in `diffs`.
+   * It is counted in `numStacksWithChanges`.
+   *
+   * @default undefined - termination protection does not change, or was not compared
+   */
+  readonly terminationProtectionChange?: IDifference<boolean>;
 }
 
 /**
