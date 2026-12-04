@@ -163,6 +163,10 @@ export const IO = {
     code: 'CDK_TOOLKIT_W5022',
     description: 'Empty existing stack, stack will be destroyed',
   }),
+  CDK_TOOLKIT_W5023: make.warn({
+    code: 'CDK_TOOLKIT_W5023',
+    description: 'CloudFormation early validation reported warnings for a stack being deployed',
+  }),
   CDK_TOOLKIT_I5031: make.info({
     code: 'CDK_TOOLKIT_I5031',
     description: 'Informs about any log groups that are traced as part of the deployment',
@@ -333,6 +337,10 @@ export const IO = {
   CDK_TOOLKIT_W5902: make.warn({
     code: 'CDK_TOOLKIT_W5902',
     description: 'Express Mode deployment completed with resources still stabilizing',
+  }),
+  CDK_TOOLKIT_W5903: make.warn({
+    code: 'CDK_TOOLKIT_W5903',
+    description: 'How many early validation warnings the deployment reported in total',
   }),
   CDK_TOOLKIT_W5400: make.warn({
     code: 'CDK_TOOLKIT_W5400',

@@ -68,6 +68,11 @@ function formatChangeSetNotReady(detectedBy: Extract<StackProblemSource, { type:
   }
 }
 
+export function formatDiagnosisWarnings(warnings: TracedResourceError[], changeSetName?: string): string {
+  const caption = `⚠️  Changeset ${changeSetName ? changeSetName : ''} was successfully created with some warnings`;
+  return `${caption}:\n${formatResourceErrors(warnings)}\n`;
+}
+
 function formatEarlyValidationProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
   const caption = `Early validation failed for change set ${detectedBy.changeSetName}`;
   if (problems.length > 0) {

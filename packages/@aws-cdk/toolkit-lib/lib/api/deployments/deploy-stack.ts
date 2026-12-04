@@ -37,6 +37,7 @@ import type { ChangeSetReport, ChangeSetTemplates } from '../change-sets';
 import { ChangeSetDescriber } from '../change-sets';
 import type { TemplateBodyParameter } from '../cloudformation';
 import { makeBodyParameter, CfnEvaluationException, CloudFormationStack } from '../cloudformation';
+import { formatDiagnosisWarnings } from '../diagnosing/diagnosis-formatting';
 import type { CloudFormationStackDiagnoser } from '../diagnosing/stack-diagnoser';
 import { changeSetHasNoChanges } from '../diagnosing/stack-diagnoser';
 import type { EnvironmentResources, StringWithoutPlaceholders } from '../environment';
@@ -44,6 +45,7 @@ import { HotswapPropertyOverrides, ICON, createHotswapPropertyOverrides } from '
 import { tryHotswapDeployment } from '../hotswap/hotswap-deployments';
 import { invalidateHotswapTemplateCache, readHotswapTemplateCache } from '../hotswap/hotswap-template-cache';
 import type { IoHelper } from '../io/private';
+import { IO } from '../io/private';
 import type { ResourcesToImport } from '../resource-import';
 import { StackActivityMonitor } from '../stack-events';
 import type { ResourceErrors } from '../stack-events/resource-errors';
@@ -429,6 +431,13 @@ class FullCloudFormationDeployment {
   private readonly verb: string;
   private readonly uuid: string;
 
+  /**
+   * How many early validation warnings the change set this deployment created reported.
+   *
+   * Count is not updated for deployments which don't create a changeset as a part of their deploy command.
+   */
+  private earlyValidationWarnings = 0;
+
   constructor(
     private readonly deploymentMethod: DirectDeployment | ChangeSetDeployment | ExecuteChangeSetDeployment,
     private readonly options: DeployStackOptions,
@@ -512,6 +521,7 @@ class FullCloudFormationDeployment {
         stackArn: changeSetDescription.StackId!,
         deleteFailures: [],
         stabilizingResources: [],
+        earlyValidationWarnings: this.earlyValidationWarnings,
       };
     }
 
@@ -530,6 +540,7 @@ class FullCloudFormationDeployment {
         changeSet: changeSetDescription,
         deleteFailures: [],
         stabilizingResources: [],
+        earlyValidationWarnings: this.earlyValidationWarnings,
       };
     }
 
@@ -645,7 +656,7 @@ class FullCloudFormationDeployment {
     });
 
     await this.ioHelper.defaults.debug(format('Initiated creation of changeset: %s; waiting for it to finish creating...', changeSet.Id));
-    return new ChangeSetDescriber({
+    const report = await new ChangeSetDescriber({
       cfn: this.cfn,
       ioHelper: this.ioHelper,
       stackNameOrArn: changeSet.StackId ?? this.stackName,
@@ -654,6 +665,15 @@ class FullCloudFormationDeployment {
     }).waitAndThrowOnProblem({
       diagnoser: this.diagnoser,
     });
+
+    // Report warnings from changeset before we start executing it
+    const warnings = report.diagnosis.warnings;
+    if (warnings.length > 0) {
+      this.earlyValidationWarnings += warnings.length;
+      await this.ioHelper.notify(IO.CDK_TOOLKIT_W5023.msg(formatDiagnosisWarnings(warnings, report.changeSet.ChangeSetName)));
+    }
+
+    return report;
   }
 
   private async cleanupOldChangeset(changeSetNameOrArn: string) {
@@ -796,6 +816,7 @@ class FullCloudFormationDeployment {
       stackArn: finalState.stackId,
       deleteFailures: this.update ? monitor.deleteFailures : [],
       stabilizingResources: monitor.stabilizingResources,
+      earlyValidationWarnings: this.earlyValidationWarnings,
     };
   }
 

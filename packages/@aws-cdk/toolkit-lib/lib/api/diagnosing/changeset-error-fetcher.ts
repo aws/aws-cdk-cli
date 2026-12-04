@@ -60,15 +60,8 @@ export class ChangeSetResourceErrorFetcher {
 
     return {
       type: 'resource-errors',
-      errors: operationEvents.map((ev) => ({
-        eventType: ev.EventType ?? '',
-        logicalId: ev.LogicalResourceId ?? '',
-        message: ev.ValidationStatusReason ?? '',
-        physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
-        validationName: ev.ValidationName ?? '',
-        documentPath: ev.ValidationPath ?? '',
-        resourceType: ev.ResourceType,
-      } satisfies ChangeSetResourceError)),
+      errors: operationEvents.filter(ev => ev.ValidationFailureMode !== 'WARN').map(changeSetResourceError),
+      warnings: operationEvents.filter(ev => ev.ValidationFailureMode === 'WARN').map(changeSetResourceError),
     };
   }
 
@@ -83,9 +76,21 @@ export class ChangeSetResourceErrorFetcher {
   }
 }
 
+function changeSetResourceError(ev: OperationEvent): ChangeSetResourceError {
+  return {
+    eventType: ev.EventType ?? '',
+    logicalId: ev.LogicalResourceId ?? '',
+    message: ev.ValidationStatusReason ?? '',
+    physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
+    validationName: ev.ValidationName ?? '',
+    documentPath: ev.ValidationPath ?? '',
+    resourceType: ev.ResourceType,
+  };
+}
+
 export type ChangeSetErrorCheckResult =
   | { type: 'could-not-check'; message: string }
-  | { type: 'resource-errors'; errors: ChangeSetResourceError[] };
+  | { type: 'resource-errors'; errors: ChangeSetResourceError[]; warnings: ChangeSetResourceError[] };
 
 export interface ChangeSetResourceError {
   readonly logicalId: string;

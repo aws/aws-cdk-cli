@@ -440,6 +440,54 @@ IAM Statement Changes
       successfulDeployment();
     });
 
+    test('reports how many early validation warnings the deployment produced', async () => {
+      // GIVEN
+      mockDeployStack.mockResolvedValueOnce({
+        type: 'did-deploy-stack',
+        stackArn: 'arn:aws:cloudformation:region:account:stack/test-stack',
+        outputs: {},
+        noOp: false,
+        deleteFailures: [],
+        stabilizingResources: [],
+        earlyValidationWarnings: 2,
+      });
+
+      // WHEN
+      const cx = await cdkOutFixture(toolkit, 'stack-with-role');
+      await toolkit.deploy(cx);
+
+      // THEN
+      expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+        code: 'CDK_TOOLKIT_W5903',
+        level: 'warn',
+        message: expect.stringContaining('2 warnings'),
+      }));
+    });
+
+    test('does not report a warning count when there were none', async () => {
+      // A direct or hotswap deployment never populates the count, so it must stay silent.
+      const cx = await cdkOutFixture(toolkit, 'stack-with-role');
+      await toolkit.deploy(cx);
+
+      expect(ioHost.notifySpy).not.toHaveBeenCalledWith(expect.objectContaining({
+        code: 'CDK_TOOLKIT_W5903',
+      }));
+    });
+
+    test('does not report a warning count when the deployment failed', async () => {
+      // GIVEN
+      mockDeployStack.mockRejectedValueOnce(new Error('deployment blew up'));
+
+      // WHEN
+      const cx = await cdkOutFixture(toolkit, 'stack-with-role');
+      await expect(toolkit.deploy(cx)).rejects.toThrow('deployment blew up');
+
+      // THEN
+      expect(ioHost.notifySpy).not.toHaveBeenCalledWith(expect.objectContaining({
+        code: 'CDK_TOOLKIT_W5903',
+      }));
+    });
+
     test('warns about resources still stabilizing in Express Mode', async () => {
       // GIVEN
       mockDeployStack.mockResolvedValueOnce({
