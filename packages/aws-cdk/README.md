@@ -1091,6 +1091,8 @@ The table remains available throughout the entire process with zero downtime.
 
 ⚠️**CAUTION**⚠️: CDK Migrate is currently experimental and may have breaking changes in the future.
 
+The generated CDK code is based on the CloudFormation template or AWS resources you migrate. This code runs on your machine when you run `cdk synth` or `cdk deploy`. Review it before you run either command.
+
 CDK Migrate generates a CDK app from deployed AWS resources using `--from-scan`, deployed AWS CloudFormation stacks using `--from-stack`, and local AWS CloudFormation templates using `--from-path`.
 
 To learn more about the CDK Migrate feature, see [Migrate to AWS CDK](https://docs.aws.amazon.com/cdk/v2/guide/migrate.html). For more information on `cdk migrate` command options, see [cdk migrate command reference](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cdk-migrate.html).
@@ -1551,7 +1553,7 @@ with the following structure:
 
 ```json
 {
-  "mappings": [
+  "environments": [
     {
       "account": "123456789012",
       "region": "us-east-1",
