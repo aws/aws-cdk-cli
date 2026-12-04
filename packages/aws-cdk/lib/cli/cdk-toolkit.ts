@@ -2684,7 +2684,7 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
       await this.ioHost.asIoHelper().defaults.info(`\n✨  Deployment time: ${formatTime(elapsedDeployTime)}s\n`);
 
       if (deployResult.earlyValidationWarnings && deployResult.earlyValidationWarnings > 0) {
-        this.ioHost.asIoHelper().defaults.warn(`⚠️  Completed with ${deployResult.earlyValidationWarnings} ${deployResult.earlyValidationWarnings > 1 ? 'warnings' : 'warning'} from changeset creation.\n`);
+        await this.ioHost.asIoHelper().defaults.warn(`⚠️  Completed with ${deployResult.earlyValidationWarnings} ${deployResult.earlyValidationWarnings > 1 ? 'warnings' : 'warning'} from change set creation.\n`);
       }
 
       if (this.options.express) {
