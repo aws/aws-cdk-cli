@@ -3,9 +3,15 @@ import * as os from 'os';
 import * as fs_path from 'path';
 import * as fs from 'fs-extra';
 import type { Arguments, Command } from '../../lib/cli/user-configuration';
-import { Configuration, PROJECT_CONFIG, PROJECT_CONTEXT } from '../../lib/cli/user-configuration';
+import {
+  Configuration,
+  PROJECT_CONFIG,
+  PROJECT_CONFIG_YAML,
+  PROJECT_CONTEXT,
+  USER_DEFAULTS_YAML,
+} from '../../lib/cli/user-configuration';
 import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
-import { TestIoHost } from '../_helpers/io-host';
+import { TestIoHost, expectIoMsg } from '../_helpers/io-host';
 
 // mock fs deeply
 jest.mock('fs-extra');
@@ -255,4 +261,104 @@ test('a `debug: true` config file setting implies both debug targets', async () 
   // THEN
   expect(config.settings.get(['debugApp'])).toBe(true);
   expect(config.settings.get(['debugCli'])).toBe(true);
+});
+
+describe('YAML config files', () => {
+  const USER_CONFIG_YAML = fs_path.join(os.homedir(), '.cdk.yaml');
+
+  /**
+   * Serve the given files, parsing YAML ones for real and handing JSON ones
+   * back as already-parsed objects, the way the tests above do.
+   */
+  function givenFiles(files: Map<string, any>) {
+    mockedFs.pathExists.mockImplementation(path => {
+      return files.has(path as string);
+    });
+    mockedFs.readJSON.mockImplementation(((path: string) => {
+      return files.get(path);
+    }) as any);
+    mockedFs.readFile.mockImplementation(((path: string) => {
+      return Promise.resolve(files.get(path));
+    }) as any);
+  }
+
+  test('settings are read from cdk.yaml', async () => {
+    // GIVEN
+    givenFiles(new Map<string, any>([
+      [PROJECT_CONFIG_YAML, [
+        '# which app to synth',
+        'app: node bin/app.js',
+        'quiet: true',
+      ].join('\n')],
+    ]));
+
+    // WHEN
+    const config = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(config.settings.get(['app'])).toEqual('node bin/app.js');
+    expect(config.settings.get(['quiet'])).toBe(true);
+  });
+
+  test('context is read from cdk.yaml and ~/.cdk.yaml', async () => {
+    // GIVEN
+    givenFiles(new Map<string, any>([
+      [PROJECT_CONFIG_YAML, 'context:\n  # a comment\n  project-key: project-value\n'],
+      [USER_CONFIG_YAML, 'context:\n  user-key: user-value\n'],
+    ]));
+
+    // WHEN
+    const config = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(config.context.get('project-key')).toEqual('project-value');
+    expect(config.context.get('user-key')).toEqual('user-value');
+    // Reported under the name they are configured by, not the expanded path,
+    // which is how the JSON spelling has always been reported.
+    expect(config.contextSourceFiles).toEqual([PROJECT_CONFIG_YAML, USER_DEFAULTS_YAML]);
+  });
+
+  test('with both a JSON and a YAML project config, JSON still wins and the YAML one is called out', async () => {
+    // GIVEN
+    ioHost.notifySpy.mockClear();
+    givenFiles(new Map<string, any>([
+      [PROJECT_CONFIG, { app: 'from json' }],
+      [PROJECT_CONFIG_YAML, 'app: from yaml\n'],
+    ]));
+
+    // WHEN
+    const config = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(config.settings.get(['app'])).toEqual('from json');
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expectIoMsg(
+      expect.stringMatching(/ignoring .*cdk\.yaml because .*cdk\.json also exists/),
+      'warn',
+    ));
+  });
+
+  test('the `build` key error names the YAML file the user actually has', async () => {
+    // GIVEN
+    givenFiles(new Map<string, any>([
+      [USER_CONFIG_YAML, 'build: foobar\n'],
+    ]));
+
+    // THEN
+    await expect(Configuration.fromArgsAndFiles(ioHelper)).rejects.toThrow(
+      'The `build` key cannot be specified in the user config (~/.cdk.yaml), specify it in the project config (cdk.json) instead',
+    );
+  });
+
+  test('JSON is still read when no YAML file is present', async () => {
+    // GIVEN
+    givenFiles(new Map<string, any>([
+      [PROJECT_CONFIG, { app: 'from json' }],
+    ]));
+
+    // WHEN
+    const config = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(config.settings.get(['app'])).toEqual('from json');
+  });
 });

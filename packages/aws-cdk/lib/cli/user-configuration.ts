@@ -1,4 +1,3 @@
-import * as os from 'os';
 import * as fs_path from 'path';
 import { ToolkitError } from '@aws-cdk/toolkit-lib';
 import * as fs from 'fs-extra';
@@ -6,10 +5,23 @@ import { Context, PROJECT_CONTEXT } from '../api/context';
 import { Settings } from '../api/settings';
 import type { Tag } from '../api/tags';
 import type { IoHelper } from '../api-private';
+import {
+  PROJECT_CONFIG,
+  PROJECT_CONFIG_YAML,
+  USER_DEFAULTS,
+  USER_DEFAULTS_YAML,
+  expandHomeDir,
+  readConfigFile,
+  resolveConfigFile,
+} from '../api-private';
 
-export const PROJECT_CONFIG = 'cdk.json';
+export {
+  PROJECT_CONFIG,
+  PROJECT_CONFIG_YAML,
+  USER_DEFAULTS,
+  USER_DEFAULTS_YAML,
+} from '../api-private';
 export { PROJECT_CONTEXT } from '../api/context';
-export const USER_DEFAULTS = '~/.cdk.json';
 const CONTEXT_KEY = 'context';
 
 export enum Command {
@@ -161,28 +173,45 @@ export class Configuration {
    * Load all config
    */
   private async loadConfigFiles(readUserContext: boolean): Promise<this> {
-    const userConfig = await loadAndLog(this.ioHelper, USER_DEFAULTS);
-    this._projectConfig = await loadAndLog(this.ioHelper, PROJECT_CONFIG);
+    // Both config files may be written as YAML instead of JSON. Resolve which
+    // spelling is in use first, so that every message and every context source
+    // below names the file the user actually has.
+    const userDefaults = await resolveConfigFile(USER_DEFAULTS, USER_DEFAULTS_YAML);
+    const projectSettings = await resolveConfigFile(PROJECT_CONFIG, PROJECT_CONFIG_YAML);
+    const userDefaultsFile = userDefaults.fileName;
+    const projectConfigFile = projectSettings.fileName;
+
+    for (const resolved of [projectSettings, userDefaults]) {
+      if (resolved.ignored) {
+        await this.ioHelper.defaults.warning(
+          `ignoring ${fs_path.resolve(expandHomeDir(resolved.ignored))} because ` +
+            `${fs_path.resolve(expandHomeDir(resolved.fileName))} also exists; remove one of the two`,
+        );
+      }
+    }
+
+    const userConfig = await loadAndLog(this.ioHelper, userDefaultsFile);
+    this._projectConfig = await loadAndLog(this.ioHelper, projectConfigFile);
     this._projectContext = await loadAndLog(this.ioHelper, PROJECT_CONTEXT);
 
     if (userConfig.get(['build'])) {
       throw new ToolkitError(
         'BuildKeyInUserConfig',
-        'The `build` key cannot be specified in the user config (~/.cdk.json), specify it in the project config (cdk.json) instead',
+        `The \`build\` key cannot be specified in the user config (${userDefaultsFile}), specify it in the project config (${projectConfigFile}) instead`,
       );
     }
 
     const contextSources = [
       { bag: this.commandLineContext },
       {
-        fileName: PROJECT_CONFIG,
+        fileName: projectConfigFile,
         bag: this.projectConfig.subSettings([CONTEXT_KEY]).makeReadOnly(),
       },
       { fileName: PROJECT_CONTEXT, bag: this.projectContext },
     ];
     if (readUserContext) {
       contextSources.push({
-        fileName: USER_DEFAULTS,
+        fileName: userDefaultsFile,
         bag: userConfig.subSettings([CONTEXT_KEY]).makeReadOnly(),
       });
     }
@@ -238,8 +267,7 @@ async function settingsFromFile(ioHelper: IoHelper, fileName: string): Promise<S
   let settings;
   const expanded = expandHomeDir(fileName);
   if (await fs.pathExists(expanded)) {
-    const data = await fs.readJson(expanded);
-    settings = new Settings(data);
+    settings = new Settings(await readConfigFile(fileName));
   } else {
     settings = new Settings();
   }
@@ -284,13 +312,6 @@ async function warnAboutContextKey(ioHelper: IoHelper, settings: Settings, prefi
       );
     }
   }
-}
-
-function expandHomeDir(x: string) {
-  if (x.startsWith('~')) {
-    return fs_path.join(os.homedir(), x.slice(1));
-  }
-  return x;
 }
 
 /**

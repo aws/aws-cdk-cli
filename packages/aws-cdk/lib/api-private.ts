@@ -6,6 +6,19 @@ export { ChangeSetDescriber } from '../../@aws-cdk/toolkit-lib/lib/api/change-se
 export { Diagnosis } from '../../@aws-cdk/toolkit-lib/lib/api/diagnosing/diagnosis';
 export type { ChangeSetReport } from '../../@aws-cdk/toolkit-lib/lib/api/change-sets';
 export { createIgnoreMatcher } from '../../@aws-cdk/toolkit-lib/lib/util/glob-matcher';
+export {
+  PROJECT_CONFIG,
+  PROJECT_CONFIG_YAML,
+  USER_DEFAULTS,
+  USER_DEFAULTS_YAML,
+  expandHomeDir,
+  isYamlConfigFile,
+  readConfigFile,
+  readConfigFileIfExists,
+  resolveConfigFile,
+  resolveProjectConfigFile,
+  setConfigValues,
+} from '../../@aws-cdk/toolkit-lib/lib/util/config-file';
 export { formatExpressStabilizationWarning } from '../../@aws-cdk/toolkit-lib/lib/util/cfn-express';
 export { toCloudFormationRollbackConfiguration } from '../../@aws-cdk/toolkit-lib/lib/util/cloudformation';
 export * from '../../@aws-cdk/toolkit-lib/lib/api/io/private';
