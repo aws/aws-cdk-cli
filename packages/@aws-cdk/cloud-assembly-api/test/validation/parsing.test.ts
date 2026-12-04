@@ -1,6 +1,7 @@
 import {
   ANNOTATION_PLUGIN_NAME,
   ANNOTATION_PLUGIN_NAMESPACE,
+  escapeValidationRuleName,
   isSuppressibleViolation,
   namespaceFromPluginName,
   normalizeValidationId,
@@ -38,6 +39,21 @@ describe('parseValidationId', () => {
     ['a mismatched closing brace', 'MyRule[a)', /Mismatched closing brace/],
   ])('rejects %s', (_what, id, message) => {
     expect(() => parseValidationId(id)).toThrow(message);
+  });
+});
+
+describe('escapeValidationRuleName', () => {
+  test.each([
+    ['leaves a plain name alone', 'MyRule', 'MyRule'],
+    ['leaves single colons alone', 'a:b', 'a:b'],
+    ['escapes every delimiter', 'SQS_QUEUE_REMOVED | AWS::Controls::SQSQueueRemoved_VALIDATION_ERROR', 'SQS_QUEUE_REMOVED | AWS_Controls_SQSQueueRemoved_VALIDATION_ERROR'],
+  ])('%s', (_what, input, expected) => {
+    expect(escapeValidationRuleName(input)).toBe(expected);
+  });
+
+  test('the result parses as a bare rule id', () => {
+    const escaped = escapeValidationRuleName('AWS::Controls::SQSQueueRemoved');
+    expect(parseValidationId(escaped)).toEqual({ ruleId: escaped });
   });
 });
 
@@ -91,10 +107,12 @@ describe('isSuppressibleViolation', () => {
     ['a warning', { severity: 'warning' }, true],
     ['no severity at all', {}, true],
     ['a warning annotation', { severity: 'warning', ruleMetadata: { 'cdk:annotation': 'true' } }, true],
-    // Fatal findings and error-level annotations are the two things a user may not wave away.
+    // Fatal findings, error-level annotations and explicitly marked findings are the things a
+    // user may not wave away.
     ['a fatal violation', { severity: 'fatal' }, false],
     ['a fatal violation in any casing', { severity: 'FATAL' }, false],
     ['an error annotation', { severity: 'error', ruleMetadata: { 'cdk:annotation': 'true' } }, false],
+    ['a violation marked not suppressible', { severity: 'warning', ruleMetadata: { 'cdk:not-suppressible': 'true' } }, false],
   ])('%s -> %s', (_what, violation, expected) => {
     expect(isSuppressibleViolation(violation)).toBe(expected);
   });

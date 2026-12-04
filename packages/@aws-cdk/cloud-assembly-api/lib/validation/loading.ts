@@ -4,7 +4,7 @@ import { Manifest } from '@aws-cdk/cloud-assembly-schema';
 import type * as cxschema from '@aws-cdk/cloud-assembly-schema';
 import type { CloudFormationStackArtifact } from '../artifacts/cloudformation-artifact';
 import { SynthesisMessageLevel } from '../metadata';
-import { ANNOTATION_PLUGIN_NAME } from './parsing';
+import { ANNOTATION_PLUGIN_NAME, escapeValidationRuleName } from './parsing';
 import { StackTrace } from '../stack-trace';
 
 const VALIDATION_REPORT_FILE = 'validation-report.json';
@@ -165,7 +165,7 @@ function splitDescriptionAndId(message: string): { message: string; ruleName?: s
     // The `Validations.of().addWarning()` API already added an `Annotation::` prefix, that we need
     // to maintain.
     const annotationPrefix = ackMatch[1].startsWith('Annotation::') ? 'Annotation::' : '';
-    const ruleName = ackMatch[1].slice(annotationPrefix.length).replace(/::/g, '_');
+    const ruleName = escapeValidationRuleName(ackMatch[1].slice(annotationPrefix.length));
 
     return {
       message: message.replace(ackMatch[0], '').trim(),

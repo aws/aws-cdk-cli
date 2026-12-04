@@ -28,10 +28,18 @@ export interface DiagnoseResult {
   readonly stacks: DiagnosedStack[];
 }
 
-export type StackDiagnosis =
+export type StackDiagnosis = {
+  /**
+   * Findings that did not cause the operation failed.
+   *
+   * @default - no warnings
+   */
+  readonly warnings?: TracedResourceError[];
+} & (
   | { type: 'no-problem' }
   | { type: 'problem'; detectedBy: StackProblemSource; problems: TracedResourceError[] }
-  | { type: 'error-diagnosing'; message: string };
+  | { type: 'error-diagnosing'; message: string }
+);
 
 export type StackProblemSource =
   | { type: 'deployment'; stackStatus: string; statusReason: string }
@@ -85,6 +93,9 @@ export interface TracedResourceError {
 
   /**
    * Error code of the resource
+   *
+   * For an early-validation finding this is the ID of the rule that produced it, which
+   * is also the ID a user names to acknowledge the finding.
    */
   readonly errorCode?: string;
 

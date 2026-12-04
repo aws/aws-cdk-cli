@@ -80,6 +80,32 @@ ERROR Test violation (test-plugin)
 `);
 });
 
+test('a violation marked not suppressible is not offered an acknowledgement', () => {
+  // There is nothing for a user to name in an acknowledgement, so the rule is shown for
+  // reference only.
+  const output = defaultFormatValidateReports([
+    {
+      conclusion: 'success',
+      pluginName: 'CloudFormation',
+      violations: [
+        {
+          severity: 'warning',
+          description: 'Something may be wrong',
+          ruleName: 'CloudFormationValidation',
+          ruleMetadata: { 'cdk:not-suppressible': 'true' },
+          violatingConstructs: [{ constructPath: 'Stack/MyConstruct' }],
+        },
+      ],
+    },
+  ]);
+
+  expect(stripAnsi(output)).toMatchInlineSnapshot(`
+"WARNING Something may be wrong (CloudFormation)
+   Stack/MyConstruct
+   Rule CloudFormation::CloudFormationValidation"
+`);
+});
+
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {
   return new ValidationReportFormatter({
     fileLocationRenderer: relativeFileLocationRenderer('/root'),

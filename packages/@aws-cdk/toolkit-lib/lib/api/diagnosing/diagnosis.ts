@@ -40,9 +40,30 @@ export class Diagnosis {
 
   /**
    * Whether this diagnosis represents a healthy stack.
+   *
+   * Stacks with warnings (and no errors) will also have this designation.
    */
   public get isNoProblem(): boolean {
     return this.result.type === 'no-problem';
+  }
+
+  /**
+   * The findings that do not cause failed operations.
+   */
+  public get warnings(): TracedResourceError[] {
+    return this.result.warnings ?? [];
+  }
+
+  /**
+   * Return this diagnosis with the given warnings added to it.
+   *
+   * Warnings never make `isNoProblem` false and `throwOnError` ignores them.
+   */
+  public withWarnings(warnings: TracedResourceError[]): Diagnosis {
+    if (warnings.length === 0) {
+      return this;
+    }
+    return new Diagnosis({ ...this.result, warnings: [...this.warnings, ...warnings] });
   }
 
   /**

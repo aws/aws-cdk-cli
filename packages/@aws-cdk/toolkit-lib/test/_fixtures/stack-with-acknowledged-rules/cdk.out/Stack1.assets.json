@@ -1,0 +1,21 @@
+{
+  "version": "53.0.0",
+  "files": {
+    "0b94555154840be84b75bd70846794c140a97ec39d47373114e0dab537e1cb82": {
+      "displayName": "Stack1 Template",
+      "source": {
+        "path": "Stack1.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "123456789012-us-east-1-602ae211": {
+          "bucketName": "cdk-hnb659fds-assets-123456789012-us-east-1",
+          "objectKey": "0b94555154840be84b75bd70846794c140a97ec39d47373114e0dab537e1cb82.json",
+          "region": "us-east-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::123456789012:role/cdk-hnb659fds-file-publishing-role-123456789012-us-east-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}
