@@ -1,12 +1,22 @@
 /**
+ * Marks a violation that may not be suppressed, whatever its severity.
+ *
+ * Set by whoever produces the violation, for a findings where we cannot construct a reasonable
+ * rule name.
+ */
+export const NOT_SUPPRESSIBLE_RULE_METADATA_KEY = 'cdk:not-suppressible';
+
+/**
  * Report whether it is possible to suppress this violation.
  *
- * Violations that are reported as "fatal", or that have been converted from annotations, cannot be suppressed.
+ * Violations that are reported as "fatal", that have been converted from annotations, or that
+ * are explicitly marked `cdk:not-suppressible`, cannot be suppressed.
  */
 export function isSuppressibleViolation(violation: { severity?: string; ruleMetadata?: { [key: string]: string } }): boolean {
   const isFatal = violation.severity?.toLowerCase() === 'fatal';
   const isErrorAnnotation = violation.ruleMetadata?.['cdk:annotation'] && violation.severity?.toLowerCase() === 'error';
-  return !isFatal && !isErrorAnnotation;
+  const isMarkedUnsuppressible = violation.ruleMetadata?.[NOT_SUPPRESSIBLE_RULE_METADATA_KEY] !== undefined;
+  return !isFatal && !isErrorAnnotation && !isMarkedUnsuppressible;
 }
 
 export interface ValidationId {
@@ -69,6 +79,17 @@ export function parseValidationId(id: string): ValidationId {
   const ruleId = id.substring(nsSeparator + 2);
 
   return { namespace, ruleId };
+}
+
+/**
+ * Escape a string so that it is safe to use as the rule name half of a validation ID.
+ *
+ * `::` is reserved for separating the namespace from the rule name. Replace it in any
+ * perspective rule names that have it, these will usually come from CloudFormation early
+ * validation rules.
+ */
+export function escapeValidationRuleName(ruleName: string): string {
+  return ruleName.replace(/::/g, '_');
 }
 
 /**

@@ -2,7 +2,7 @@ import '../private/dispose-polyfill';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
-import type { FeatureFlagReportProperties, PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
+import type { FeatureFlagReportProperties, PluginReportJson, PolicyViolationJson, PolicyViolationSeverity, SuppressedViolationJson } from '@aws-cdk/cloud-assembly-schema';
 import { ArtifactType } from '@aws-cdk/cloud-assembly-schema';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
@@ -48,7 +48,7 @@ import {
   toExecuteChangeSetDeployment,
 } from '../actions/deploy/private';
 import { type DestroyOptions } from '../actions/destroy';
-import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult } from '../actions/diagnose';
+import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult, TracedResourceError } from '../actions/diagnose';
 import type { DiffOptions } from '../actions/diff';
 import { appendObject, prepareDiff } from '../actions/diff/private';
 import type { DriftOptions, DriftResult } from '../actions/drift';
@@ -107,6 +107,12 @@ import { ResourceMigrator } from '../api/resource-import';
 import { StackArtifactSourceTracer } from '../api/source-tracing/private/stack-source-tracing';
 import { tagsForStack } from '../api/tags/private';
 import { DEFAULT_TOOLKIT_STACK_NAME } from '../api/toolkit-info';
+import {
+  EARLY_VALIDATION_PLUGIN_NAME,
+  partitionAcknowledged,
+  readAcknowledgements,
+  violationRuleFields,
+} from '../api/validate/early-validation-acknowledgements';
 import { hostMessageFromValidation } from '../api/validate/validate-formatting';
 import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode } from '../api/work-graph';
 import { WorkGraph, WorkGraphBuilder, buildDestroyWorkGraph } from '../api/work-graph';
@@ -736,7 +742,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     stacks: StackCollection,
     deployments: Deployments,
   ): Promise<PluginReportJson | undefined> {
-    const violations: PluginReportJson['violations'] = [];
+    const violations: PolicyViolationJson[] = [];
+    const suppressedViolations: SuppressedViolationJson[] = [];
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -748,37 +755,54 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           failOnError: true,
         });
 
+        const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
+          // A finding's error code is the ID of the rule that produced it, which is the ID a user
+          // names to acknowledge it.
+          ...violationRuleFields(finding.errorCode),
+          description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
+          severity,
+          violatingConstructs: [{
+            constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : stack.hierarchicalId),
+            cloudFormationResource: finding.logicalId ? {
+              templatePath: `${stack.stackName}.template.json`,
+              logicalId: finding.logicalId,
+            } : undefined,
+            stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
+          }],
+        });
+
+        const stackViolations: PolicyViolationJson[] = [];
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
-          for (const problem of diagnosis.problems) {
-            violations.push({
-              ruleName: problem.errorCode ?? 'CloudFormationValidation',
-              description: problem.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
-              severity: 'fatal',
-              violatingConstructs: [{
-                constructPath: problem.sourceTrace?.constructPath ?? (problem.logicalId ? `${stack.hierarchicalId}/${problem.logicalId}` : stack.hierarchicalId),
-                cloudFormationResource: problem.logicalId ? {
-                  templatePath: `${stack.stackName}.template.json`,
-                  logicalId: problem.logicalId,
-                } : undefined,
-                stackTraces: problem.sourceTrace?.creationStackTrace ? [problem.sourceTrace.creationStackTrace.join('\n')] : undefined,
-              }],
-            });
-          }
+          stackViolations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
         }
+        stackViolations.push(...report.diagnosis.warnings.map((w) => violation(w, 'warning')));
+
+        // Acknowledgements are declared per construct, so they can only be applied per stack.
+        // `partitionAcknowledged` leaves anything unsuppressible where it is, which is what keeps
+        // the fatal problems above from being acknowledged away.
+        const partitioned = partitionAcknowledged(
+          stackViolations,
+          stackViolations.length > 0 ? readAcknowledgements(stack) : [],
+        );
+        violations.push(...partitioned.violations);
+        suppressedViolations.push(...partitioned.suppressedViolations);
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }
     }
 
-    if (violations.length === 0) {
+    // A report with nothing but suppressed violations still goes out: it reports nothing to the
+    // user, but it is the audit trail of what their acknowledgements hid.
+    if (violations.length === 0 && suppressedViolations.length === 0) {
       return undefined;
     }
 
     return {
-      pluginName: 'CloudFormation',
-      conclusion: 'failure',
+      pluginName: EARLY_VALIDATION_PLUGIN_NAME,
+      conclusion: violations.some((v) => v.severity === 'fatal') ? 'failure' : 'success',
       violations,
+      ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
     };
   }
 
@@ -806,6 +830,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const ret: DeployResult = {
       stacks: [],
     };
+
+    // Number of early validation warnings in a stack
+    let earlyValidationWarnings = 0;
 
     if (stackCollection.stackCount === 0) {
       await ioHelper.notify(IO.CDK_TOOLKIT_E5001.msg('This app contains no stacks'));
@@ -1074,6 +1101,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         await ioHelper.notify(IO.CDK_TOOLKIT_I5900.msg(chalk.green('\n' + message), deployResult));
         deployDuration = await deploySpan.timing(IO.CDK_TOOLKIT_I5000);
 
+        earlyValidationWarnings += deployResult.earlyValidationWarnings ?? 0;
+
         if (options.express) {
           const warning = formatExpressStabilizationWarning(deployResult.stabilizingResources, 'deploy');
           if (warning) {
@@ -1168,6 +1197,12 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // Markers are only used for telemetry, and the toolkit-lib isn't currently collecting any, so NOOP is fine.
       marker: WorkGraph.NOOP,
     });
+
+    if (earlyValidationWarnings > 0) {
+      await ioHelper.notify(IO.CDK_TOOLKIT_W5903.msg(
+        `⚠️  Completed with ${earlyValidationWarnings} ${earlyValidationWarnings === 1 ? 'warning' : 'warnings'} from change set creation.\n`,
+      ));
+    }
 
     return ret;
   }

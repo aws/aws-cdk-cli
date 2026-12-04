@@ -1,6 +1,6 @@
 import type { DiagnosedStack, StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
 import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
-import { hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
+import { formatDiagnosisWarnings, formatFailedDiagnosisWarnings, hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
 import type { ActionLessMessage } from '../../../lib/api/io/private';
 import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
 
@@ -127,7 +127,7 @@ describe('hostMessageFromDiagnosis', () => {
       },
       problems: [
         {
-          errorCode: 'PROPERTY_VALIDATION_VALIDATION_ERROR',
+          errorCode: 'PROPERTY_VALIDATION',
           logicalId: 'BadPolicy',
           message: 'Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)',
           parentStackLogicalIds: [],
@@ -138,7 +138,7 @@ describe('hostMessageFromDiagnosis', () => {
           topLevelStackHierarchicalId: 'TestStack',
         },
         {
-          errorCode: 'PROPERTY_VALIDATION_VALIDATION_ERROR',
+          errorCode: 'PROPERTY_VALIDATION',
           logicalId: 'BadPolicy',
           message: 'Required property [PolicyName] not found (at /Resources/BadPolicy/Properties)',
           parentStackLogicalIds: [],
@@ -254,6 +254,61 @@ describe('StackDiagnosis.throwOnError', () => {
     }).throwOnError()).toThrow(expect.objectContaining({
       deploymentErrorCode: 'EarlyValidationFailure',
     }));
+  });
+});
+
+describe('formatDiagnosisWarnings', () => {
+  test('captions the findings as warnings, not failures', () => {
+    const output = formatDiagnosisWarnings([tracedError({ message: 'bucket name may be taken' })], 'MyChangeset');
+
+    expect(output).toContain('MyChangeset');
+    expect(output).toContain('bucket name may be taken');
+    expect(output.toLowerCase()).not.toContain('failed');
+  });
+
+  test('pluralizes the count', () => {
+    const output = formatDiagnosisWarnings([
+      tracedError({ logicalId: 'BucketA', message: 'first' }),
+      tracedError({ logicalId: 'BucketB', message: 'second' }),
+    ], 'MyChangeset');
+
+    expect(output).toContain('first');
+    expect(output).toContain('second');
+  });
+
+  test('renders the construct path of each warning', () => {
+    const output = formatDiagnosisWarnings([tracedError({ logicalId: 'MyBucket' })], 'MyChangeset');
+
+    expect(output).toContain('MyStack/MyBucket');
+  });
+});
+
+describe('formatFailedDiagnosisWarnings', () => {
+  test('captions the findings as belonging to a change set that failed to create', () => {
+    const output = formatFailedDiagnosisWarnings([tracedError({ message: 'bucket name may be taken' })]);
+
+    expect(output).toContain('failed to create');
+    expect(output).not.toContain('successfully created');
+    expect(output).toContain('bucket name may be taken');
+  });
+
+  test('renders every warning, grouped by resource', () => {
+    const output = formatFailedDiagnosisWarnings([
+      tracedError({ logicalId: 'BucketA', message: 'first' }),
+      tracedError({ logicalId: 'BucketA', message: 'second' }),
+      tracedError({ logicalId: 'BucketB', message: 'third' }),
+    ]);
+
+    expect(output).toContain('first');
+    expect(output).toContain('second');
+    expect(output).toContain('third');
+    expect(output).toMatchSnapshot();
+  });
+
+  test('renders the construct path of each warning', () => {
+    const output = formatFailedDiagnosisWarnings([tracedError({ logicalId: 'MyBucket' })]);
+
+    expect(output).toContain('MyStack/MyBucket');
   });
 });
 
