@@ -562,6 +562,76 @@ describe('deploy', () => {
       }));
     });
 
+    test('warns about early validation warnings from change set creation', async () => {
+      // GIVEN
+      const mockCfnDeployments = instanceMockFrom(Deployments);
+      mockCfnDeployments.readCurrentTemplate.mockResolvedValue({});
+      mockCfnDeployments.deployStack.mockResolvedValue({
+        type: 'did-deploy-stack',
+        noOp: false,
+        outputs: {},
+        stackArn: 'stackArn',
+        deleteFailures: [],
+        stabilizingResources: [],
+        earlyValidationWarnings: 2,
+      });
+
+      const cdkToolkit = new CdkToolkit({
+        ioHost,
+        cloudExecutable,
+        configuration: cloudExecutable.configuration,
+        sdkProvider: cloudExecutable.sdkProvider,
+        deployments: mockCfnDeployments,
+      });
+
+      // WHEN
+      await cdkToolkit.deploy({
+        selector: selectWithUpstream('Test-Stack-A-Display-Name'),
+        requireApproval: RequireApproval.NEVER,
+        deploymentMethod: { method: 'direct' },
+      });
+
+      // THEN
+      expect(notifySpy).toHaveBeenCalledWith(expectIoMsg(
+        expect.stringContaining('Completed with 2 warnings from change set creation'),
+        'warn',
+      ));
+    });
+
+    test('does not warn when there are no early validation warnings', async () => {
+      // GIVEN
+      const mockCfnDeployments = instanceMockFrom(Deployments);
+      mockCfnDeployments.readCurrentTemplate.mockResolvedValue({});
+      mockCfnDeployments.deployStack.mockResolvedValue({
+        type: 'did-deploy-stack',
+        noOp: false,
+        outputs: {},
+        stackArn: 'stackArn',
+        deleteFailures: [],
+        stabilizingResources: [],
+        earlyValidationWarnings: 0,
+      });
+
+      const cdkToolkit = new CdkToolkit({
+        ioHost,
+        cloudExecutable,
+        configuration: cloudExecutable.configuration,
+        sdkProvider: cloudExecutable.sdkProvider,
+        deployments: mockCfnDeployments,
+      });
+
+      // WHEN
+      await cdkToolkit.deploy({
+        selector: selectWithUpstream('Test-Stack-A-Display-Name'),
+        requireApproval: RequireApproval.NEVER,
+        deploymentMethod: { method: 'direct' },
+      });
+
+      // THEN
+      const messages = notifySpy.mock.calls.map((c: any) => c[0]?.message).filter(Boolean);
+      expect(messages.some((m: string) => m.includes('from change set creation'))).toBe(false);
+    });
+
     test('skips deploy when prepare returns noOp', async () => {
       // GIVEN
       const mockCfnDeployments = instanceMockFrom(Deployments);
