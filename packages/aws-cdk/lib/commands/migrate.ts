@@ -37,6 +37,7 @@ const MIGRATE_SUPPORTED_LANGUAGES: readonly string[] = cdk_from_cfn.supported_la
  * @param stack - The yaml or json template for the stack
  * @param language - The language to generate the CDK app in
  * @param outputPath - The path at which to generate the CDK app
+ * @param onAppGenerated - Optional hook invoked with the generated app directory before compression
  * @returns The path to the generated stack file, or to the zip file when `compress` is set
  */
 export async function generateCdkApp(
@@ -46,6 +47,7 @@ export async function generateCdkApp(
   language: string,
   outputPath?: string,
   compress?: boolean,
+  onAppGenerated?: (resolvedOutputPath: string) => Promise<void> | void,
 ): Promise<string> {
   const resolvedOutputPath = path.join(outputPath ?? process.cwd(), stackName);
   const formattedStackName = decamelize(stackName);
@@ -89,6 +91,7 @@ export async function generateCdkApp(
         );
     }
     fs.writeFileSync(stackFileName, stack);
+    await onAppGenerated?.(resolvedOutputPath);
     if (compress) {
       await zipDirectory(resolvedOutputPath, `${resolvedOutputPath}.zip`);
       fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
