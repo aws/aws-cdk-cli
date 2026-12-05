@@ -1391,19 +1391,21 @@ export class CdkToolkit {
         language,
         options.outputPath,
         options.compress,
+        async (resolvedOutputPath) => {
+          if (generateTemplateOutput) {
+            writeMigrateJsonFile(options.outputPath, options.stackName, generateTemplateOutput.migrateJson);
+            if (isThereAWarning(generateTemplateOutput)) {
+              await this.ioHost.asIoHelper().defaults.warn(
+                ' ⚠️  Some resources could not be migrated completely. Please review the README.md file for more information.',
+              );
+              appendWarningsToReadme(
+                path.join(resolvedOutputPath, 'README.md'),
+                generateTemplateOutput.resources!,
+              );
+            }
+          }
+        },
       );
-      if (generateTemplateOutput) {
-        writeMigrateJsonFile(options.outputPath, options.stackName, generateTemplateOutput.migrateJson);
-      }
-      if (isThereAWarning(generateTemplateOutput)) {
-        await this.ioHost.asIoHelper().defaults.warn(
-          ' ⚠️  Some resources could not be migrated completely. Please review the README.md file for more information.',
-        );
-        appendWarningsToReadme(
-          `${path.join(options.outputPath ?? process.cwd(), options.stackName)}/README.md`,
-          generateTemplateOutput.resources!,
-        );
-      }
       await this.ioHost.asIoHelper().defaults.warn(
         ` ⚠️  The generated CDK code is based on the CloudFormation template or AWS resources you migrated. Review %s before running ${chalk.blueBright('cdk synth')} or ${chalk.blueBright('cdk deploy')}.`,
         generatedCodePath,
