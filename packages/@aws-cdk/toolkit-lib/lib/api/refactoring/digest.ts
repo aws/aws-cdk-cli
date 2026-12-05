@@ -63,19 +63,34 @@ export function computeResourceDigests(
     ? ResourceGraph.fromStacks(stacks)
     : ResourceGraph.fromStacks(stacks).opposite();
 
-  return computeDigestsInTopologicalOrder(graph, resources, exports, propertyHashes);
+  return computeDigestsInTopologicalOrder(graph, resources, exports, propertyHashes, direction);
 }
 
 function computeDigestsInTopologicalOrder(
   graph: ResourceGraph,
   resources: Record<string, CloudFormationResource>,
   exports: Record<string, { stackName: string; value: any }>,
-  propertyHashes: PropertyHashCache): Record<string, string> {
+  propertyHashes: PropertyHashCache,
+  direction: GraphDirection): Record<string, string> {
   const nodes = graph.sortedNodes.filter(n => resources[n] != null);
   const result: Record<string, string> = {};
   for (const id of nodes) {
     const resource = resources[id];
-    const depDigests = Array.from(graph.outNeighbors(id)).map((d) => result[d]);
+    let depDigests: string[];
+    if (direction === 'opposite') {
+      // Opposite edges represent incoming dependers with no property slots; sorting keeps cross-stack digests order-invariant
+      depDigests = Array.from(graph.outNeighbors(id)).map((d) => result[d]).sort();
+    } else {
+      const propNeighbors = graph.propertyNeighbors(id);
+      const propSet = new Set(propNeighbors);
+      const propDigests = propNeighbors.map((d) => result[d]);
+      // Sort extra DependsOn digests rather than logical IDs so renames and array reordering both produce the same digest
+      const extraDependsOnDigests = graph.dependsOnNeighbors(id)
+        .filter((d) => !propSet.has(d))
+        .map((d) => result[d])
+        .sort();
+      depDigests = [...propDigests, ...extraDependsOnDigests];
+    }
     let propertiesHash = propertyHashes.get(resource);
     if (propertiesHash == null) {
       propertiesHash = hashObject(stripReferences(stripConstructPath(resource), exports));

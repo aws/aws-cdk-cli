@@ -513,6 +513,48 @@ describe('typed mappings', () => {
     ]);
   });
 
+  test('disambiguates identical resources across stacks regardless of localStacks array order', () => {
+    const buildStacks = (suffix: string) => {
+      const stackA = {
+        environment,
+        stackName: 'StackA',
+        template: {
+          Outputs: {
+            O1: { Value: { Ref: `B1${suffix}` }, Export: { Name: `E1${suffix}` } },
+            O2: { Value: { Ref: `B2${suffix}` }, Export: { Name: `E2${suffix}` } },
+          },
+          Resources: {
+            [`B1${suffix}`]: { Type: 'AWS::S3::Bucket' },
+            [`B2${suffix}`]: { Type: 'AWS::S3::Bucket' },
+            [`A1${suffix}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'a1', X: { Ref: `B1${suffix}` } } },
+            [`A2${suffix}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'a2', X: { Ref: `B2${suffix}` } } },
+          },
+        },
+      };
+      const stackB = {
+        environment,
+        stackName: 'StackB',
+        template: {
+          Resources: {
+            [`B1Dep${suffix}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'b1', X: { 'Fn::ImportValue': `E1${suffix}` } } },
+            [`B2Dep${suffix}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'b2', X: { 'Fn::ImportValue': `E2${suffix}` } } },
+          },
+        },
+      };
+      return [stackA, stackB];
+    };
+
+    const deployedStacks = buildStacks('Old');
+    const [localA, localB] = buildStacks('New');
+
+    const context = new RefactoringContext({
+      environment,
+      deployedStacks,
+      localStacks: [localB, localA],
+    });
+    expect(context.ambiguousPaths).toEqual([]);
+  });
+
   test('resource update error message lists updated resources separately', () => {
     const stack1 = {
       environment,
