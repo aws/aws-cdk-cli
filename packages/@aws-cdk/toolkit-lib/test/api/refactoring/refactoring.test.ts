@@ -691,6 +691,177 @@ describe(computeResourceDigests, () => {
     expect(result['Stack2.AnotherBucket']).toBeDefined();
     expect(result['Stack1.Bucket']).not.toEqual(result['Stack2.AnotherBucket']);
   });
+
+  test('order of properties with multiple dependency Refs does not change digest while keeping swapped slots distinct', () => {
+    const template1 = {
+      Resources: {
+        Bucket1: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-one' },
+        },
+        Bucket2: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-two' },
+        },
+        Consumer: {
+          Type: 'AWS::SNS::Topic',
+          Properties: {
+            ZProp: { Ref: 'Bucket2' },
+            AProp: { Ref: 'Bucket1' },
+          },
+        },
+      },
+    };
+    const template2 = {
+      Resources: {
+        Bucket1: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-one' },
+        },
+        Bucket2: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-two' },
+        },
+        ConsumerReordered: {
+          Type: 'AWS::SNS::Topic',
+          Properties: {
+            AProp: { Ref: 'Bucket1' },
+            ZProp: { Ref: 'Bucket2' },
+          },
+        },
+        ConsumerSwapped: {
+          Type: 'AWS::SNS::Topic',
+          Properties: {
+            AProp: { Ref: 'Bucket2' },
+            ZProp: { Ref: 'Bucket1' },
+          },
+        },
+      },
+    };
+
+    const d1 = computeResourceDigests(makeStacks([template1]));
+    const d2 = computeResourceDigests(makeStacks([template2]));
+    expect(d1['Stack1.Consumer']).toEqual(d2['Stack1.ConsumerReordered']);
+    expect(d1['Stack1.Consumer']).not.toEqual(d2['Stack1.ConsumerSwapped']);
+  });
+
+  test('DependsOn array order does not change digest, even when dependencies are renamed', () => {
+    const template1 = {
+      Resources: {
+        Alpha: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-alpha' },
+        },
+        Zeta: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-zeta' },
+        },
+        Topic: {
+          Type: 'AWS::SNS::Topic',
+          DependsOn: ['Alpha', 'Zeta'],
+          Properties: { DisplayName: 'topic' },
+        },
+      },
+    };
+    const template2 = {
+      Resources: {
+        // Renamed in opposite alphabetical order to verify sort does not depend on logical IDs
+        Zulu: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-alpha' },
+        },
+        Aardvark: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-zeta' },
+        },
+        Topic: {
+          Type: 'AWS::SNS::Topic',
+          DependsOn: ['Aardvark', 'Zulu'],
+          Properties: { DisplayName: 'topic' },
+        },
+      },
+    };
+
+    const d1 = computeResourceDigests(makeStacks([template1]));
+    const d2 = computeResourceDigests(makeStacks([template2]));
+    expect(d1['Stack1.Topic']).toEqual(d2['Stack1.Topic']);
+  });
+
+  test('DependsOn does not mask swapped dependency Refs in properties and matches redundant Refs', () => {
+    const template = {
+      Resources: {
+        Bucket1: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-one' },
+        },
+        Bucket2: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: 'bucket-two' },
+        },
+        ConsumerPropsOnly: {
+          Type: 'AWS::SNS::Topic',
+          Properties: {
+            Primary: { Ref: 'Bucket1' },
+            Secondary: { Ref: 'Bucket2' },
+          },
+        },
+        ConsumerWithRedundantDependsOn: {
+          Type: 'AWS::SNS::Topic',
+          DependsOn: 'Bucket2',
+          Properties: {
+            Primary: { Ref: 'Bucket1' },
+            Secondary: { Ref: 'Bucket2' },
+          },
+        },
+        ConsumerSwappedWithDependsOn: {
+          Type: 'AWS::SNS::Topic',
+          DependsOn: 'Bucket2',
+          Properties: {
+            Primary: { Ref: 'Bucket2' },
+            Secondary: { Ref: 'Bucket1' },
+          },
+        },
+      },
+    };
+
+    const digests = computeResourceDigests(makeStacks([template]));
+    expect(digests['Stack1.ConsumerPropsOnly']).toEqual(digests['Stack1.ConsumerWithRedundantDependsOn']);
+    expect(digests['Stack1.ConsumerWithRedundantDependsOn']).not.toEqual(digests['Stack1.ConsumerSwappedWithDependsOn']);
+  });
+
+  test('opposite direction digests do not depend on stack array order', () => {
+    const stackA = {
+      Outputs: {
+        Out1: { Value: { Ref: 'B1' }, Export: { Name: 'Exp1' } },
+      },
+      Resources: {
+        B1: { Type: 'AWS::S3::Bucket' },
+        DepInA: {
+          Type: 'AWS::SNS::Topic',
+          Properties: { DisplayName: 'dep-a', Target: { Ref: 'B1' } },
+        },
+      },
+    };
+    const stackB = {
+      Resources: {
+        DepInB: {
+          Type: 'AWS::SNS::Topic',
+          Properties: { DisplayName: 'dep-b', Target: { 'Fn::ImportValue': 'Exp1' } },
+        },
+      },
+    };
+
+    const forward = computeResourceDigests([
+      { environment: { account: '123456789012', region: 'us-east-1', name: '' }, stackName: 'StackA', template: stackA },
+      { environment: { account: '123456789012', region: 'us-east-1', name: '' }, stackName: 'StackB', template: stackB },
+    ], 'opposite');
+    const reversed = computeResourceDigests([
+      { environment: { account: '123456789012', region: 'us-east-1', name: '' }, stackName: 'StackB', template: stackB },
+      { environment: { account: '123456789012', region: 'us-east-1', name: '' }, stackName: 'StackA', template: stackA },
+    ], 'opposite');
+
+    expect(forward['StackA.B1']).toEqual(reversed['StackA.B1']);
+  });
 });
 
 describe(usePrescribedMappings, () => {
