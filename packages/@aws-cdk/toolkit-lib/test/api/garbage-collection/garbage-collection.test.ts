@@ -688,6 +688,157 @@ describe('ECR Garbage Collection', () => {
       ],
     });
   });
+
+  test('deduplicates an ECR image digest spanning multiple listImages pages', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({
+      imageIds: [
+        { imageDigest: 'digest1', imageTag: 'abcde' },
+        { imageDigest: 'digest2', imageTag: 'fghij' },
+      ],
+      nextToken: 'nextToken',
+    }).on(ListImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      nextToken: 'nextToken',
+    }).resolves({
+      imageIds: [
+        { imageDigest: 'digest2', imageTag: 'fghij-extra' },
+        { imageDigest: 'digest3', imageTag: 'klmno' },
+      ],
+    });
+    ecrClient.on(BatchGetImageCommand).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest1' } },
+        { imageId: { imageDigest: 'digest2' } },
+      ],
+    }).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest3' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest1', imageTags: ['abcde'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 1_000_000_000 },
+        { imageDigest: 'digest2', imageTags: ['fghij', 'fghij-extra'], imagePushedAt: daysInThePast(10), imageSizeInBytes: 300_000_000 },
+      ],
+    }).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest3', imageTags: ['klmno'], imagePushedAt: daysInThePast(2), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchGetImageCommand, 2);
+    expect(ecrClient.commandCalls(DescribeImagesCommand)[0].args[0].input).toEqual({
+      repositoryName: 'REPO_NAME',
+      imageIds: [
+        { imageDigest: 'digest1' },
+        { imageDigest: 'digest2' },
+      ],
+    });
+    expect(ecrClient.commandCalls(DescribeImagesCommand)[1].args[0].input).toEqual({
+      repositoryName: 'REPO_NAME',
+      imageIds: [{ imageDigest: 'digest3' }],
+    });
+    expect(ecrClient.commandCalls(BatchGetImageCommand)[1].args[0].input).toEqual({
+      repositoryName: 'REPO_NAME',
+      imageIds: [{ imageDigest: 'digest3' }],
+    });
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [
+        { imageDigest: 'digest2' },
+        { imageDigest: 'digest3' },
+      ],
+    });
+  });
+
+  test('skips describeImages and batchGetImage when a page contains only already-seen digests', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({
+      imageIds: [
+        { imageDigest: 'digest2', imageTag: 'fghij' },
+      ],
+      nextToken: 'page2',
+    }).on(ListImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      nextToken: 'page2',
+    }).resolves({
+      imageIds: [
+        { imageDigest: 'digest2', imageTag: 'fghij-extra' },
+      ],
+      nextToken: 'page3',
+    }).on(ListImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      nextToken: 'page3',
+    }).resolves({
+      imageIds: [
+        { imageDigest: 'digest3', imageTag: 'klmno' },
+      ],
+    });
+    ecrClient.on(BatchGetImageCommand).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest2' } },
+      ],
+    }).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest3' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest2', imageTags: ['fghij', 'fghij-extra'], imagePushedAt: daysInThePast(10), imageSizeInBytes: 300_000_000 },
+      ],
+    }).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest3', imageTags: ['klmno'], imagePushedAt: daysInThePast(2), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchGetImageCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [
+        { imageDigest: 'digest2' },
+        { imageDigest: 'digest3' },
+      ],
+    });
+  });
 });
 
 describe('CloudFormation API calls', () => {

@@ -658,6 +658,7 @@ export class GarbageCollector {
 
   private async *readRepoInBatches(ecr: IECRClient, repo: string, batchSize: number = 1000, currentTime: number): AsyncGenerator<ImageAsset[]> {
     let continuationToken: string | undefined;
+    const seenDigests = new Set<string>();
 
     do {
       const batch: ImageAsset[] = [];
@@ -676,36 +677,43 @@ export class GarbageCollector {
         // map unique image digest to (possibly multiple) tags
         const images = imageMap(response.imageIds ?? []);
 
-        const imageIds = Object.keys(images).map(key => ({
-          imageDigest: key,
-        }));
+        const unseenDigests = Object.keys(images).filter(digest => !seenDigests.has(digest));
+        for (const digest of unseenDigests) {
+          seenDigests.add(digest);
+        }
 
-        const describeImageInfo = await ecr.describeImages({
-          repositoryName: repo,
-          imageIds: imageIds,
-        });
+        if (unseenDigests.length > 0) {
+          const imageIds = unseenDigests.map(key => ({
+            imageDigest: key,
+          }));
 
-        const getImageInfo = await ecr.batchGetImage({
-          repositoryName: repo,
-          imageIds: imageIds,
-        });
+          const describeImageInfo = await ecr.describeImages({
+            repositoryName: repo,
+            imageIds: imageIds,
+          });
 
-        const combinedImageInfo = describeImageInfo.imageDetails?.map(imageDetail => {
-          const matchingImage = getImageInfo.images?.find(
-            img => img.imageId?.imageDigest === imageDetail.imageDigest,
-          );
+          const getImageInfo = await ecr.batchGetImage({
+            repositoryName: repo,
+            imageIds: imageIds,
+          });
 
-          return {
-            ...imageDetail,
-            manifest: matchingImage?.imageManifest,
-          };
-        });
+          const combinedImageInfo = describeImageInfo.imageDetails?.map(imageDetail => {
+            const matchingImage = getImageInfo.images?.find(
+              img => img.imageId?.imageDigest === imageDetail.imageDigest,
+            );
 
-        for (const image of combinedImageInfo ?? []) {
-          const lastModified = image.imagePushedAt ?? new Date(currentTime);
-          // Store the image if it was pushed earlier than today - createdBufferDays
-          if (image.imageDigest && lastModified < new Date(currentTime - (this.props.createdBufferDays * DAY))) {
-            batch.push(new ImageAsset(image.imageDigest, image.imageSizeInBytes ?? 0, image.imageTags ?? [], image.manifest ?? ''));
+            return {
+              ...imageDetail,
+              manifest: matchingImage?.imageManifest,
+            };
+          });
+
+          for (const image of combinedImageInfo ?? []) {
+            const lastModified = image.imagePushedAt ?? new Date(currentTime);
+            // Store the image if it was pushed earlier than today - createdBufferDays
+            if (image.imageDigest && lastModified < new Date(currentTime - (this.props.createdBufferDays * DAY))) {
+              batch.push(new ImageAsset(image.imageDigest, image.imageSizeInBytes ?? 0, image.imageTags ?? [], image.manifest ?? ''));
+            }
           }
         }
 
