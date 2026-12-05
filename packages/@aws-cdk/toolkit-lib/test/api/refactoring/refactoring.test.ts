@@ -691,6 +691,62 @@ describe(computeResourceDigests, () => {
     expect(result['Stack2.AnotherBucket']).toBeDefined();
     expect(result['Stack1.Bucket']).not.toEqual(result['Stack2.AnotherBucket']);
   });
+
+  const s3 = (BucketName: string) => ({ Type: 'AWS::S3::Bucket', Properties: { BucketName } });
+  const topic = (Properties: Record<string, unknown>, DependsOn?: string | string[]) => ({
+    Type: 'AWS::SNS::Topic',
+    ...(DependsOn ? { DependsOn } : {}),
+    Properties,
+  });
+
+  test('order of properties and DependsOn array do not change digest while keeping swapped slots distinct', () => {
+    const t1 = {
+      Resources: {
+        B1: s3('b1'),
+        B2: s3('b2'),
+        Consumer: topic({ ZProp: { Ref: 'B2' }, AProp: { Ref: 'B1' } }),
+        ConsumerRedundantDep: topic({ Primary: { Ref: 'B1' }, Secondary: { Ref: 'B2' } }, 'B2'),
+        ConsumerPropsOnly: topic({ Primary: { Ref: 'B1' }, Secondary: { Ref: 'B2' } }),
+        ConsumerSwapped: topic({ Primary: { Ref: 'B2' }, Secondary: { Ref: 'B1' } }, 'B2'),
+        T: topic({ DisplayName: 'topic' }, ['B1', 'B2']),
+      },
+    };
+    const t2 = {
+      Resources: {
+        Zulu: s3('b1'),
+        Aardvark: s3('b2'),
+        ConsumerReordered: topic({ AProp: { Ref: 'Zulu' }, ZProp: { Ref: 'Aardvark' } }),
+        ConsumerSwappedProp: topic({ AProp: { Ref: 'Aardvark' }, ZProp: { Ref: 'Zulu' } }),
+        T: topic({ DisplayName: 'topic' }, ['Aardvark', 'Zulu']),
+      },
+    };
+    const [d1, d2] = [computeResourceDigests(makeStacks([t1])), computeResourceDigests(makeStacks([t2]))];
+    expect(d1['Stack1.Consumer']).toEqual(d2['Stack1.ConsumerReordered']);
+    expect(d1['Stack1.Consumer']).not.toEqual(d2['Stack1.ConsumerSwappedProp']);
+    expect(d1['Stack1.T']).toEqual(d2['Stack1.T']);
+    expect(d1['Stack1.ConsumerPropsOnly']).toEqual(d1['Stack1.ConsumerRedundantDep']);
+    expect(d1['Stack1.ConsumerRedundantDep']).not.toEqual(d1['Stack1.ConsumerSwapped']);
+  });
+
+  test('opposite direction digests do not depend on stack array order', () => {
+    const env = { account: '123456789012', region: 'us-east-1', name: '' };
+    const stackA = {
+      environment: env,
+      stackName: 'StackA',
+      template: {
+        Outputs: { Out1: { Value: { Ref: 'B1' }, Export: { Name: 'Exp1' } } },
+        Resources: { B1: { Type: 'AWS::S3::Bucket' }, DepA: topic({ DisplayName: 'a', Target: { Ref: 'B1' } }) },
+      },
+    };
+    const stackB = {
+      environment: env,
+      stackName: 'StackB',
+      template: { Resources: { DepB: topic({ DisplayName: 'b', Target: { 'Fn::ImportValue': 'Exp1' } }) } },
+    };
+    const fwd = computeResourceDigests([stackA, stackB], 'opposite');
+    const rev = computeResourceDigests([stackB, stackA], 'opposite');
+    expect(fwd['StackA.B1']).toEqual(rev['StackA.B1']);
+  });
 });
 
 describe(usePrescribedMappings, () => {
