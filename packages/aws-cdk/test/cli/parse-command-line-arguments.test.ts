@@ -84,6 +84,31 @@ test('cdk orphan accepts positional construct paths with --unstable=orphan', asy
   expect(argv.unstable).toEqual(['orphan']);
 });
 
+describe('cdk validate --hide-online-warnings', () => {
+  test('defaults to false', async () => {
+    const argv = await parseCommandLineArguments(['validate']);
+    expect(argv['hide-online-warnings']).toBe(false);
+    expect(argv.hideOnlineWarnings).toBe(false);
+  });
+
+  test('is set by the flag', async () => {
+    const argv = await parseCommandLineArguments(['validate', '--hide-online-warnings']);
+    expect(argv['hide-online-warnings']).toBe(true);
+    expect(argv.hideOnlineWarnings).toBe(true);
+  });
+
+  test('can be negated', async () => {
+    const argv = await parseCommandLineArguments(['validate', '--no-hide-online-warnings']);
+    expect(argv['hide-online-warnings']).toBe(false);
+  });
+
+  test('does not consume the following stack argument', async () => {
+    const argv = await parseCommandLineArguments(['validate', '--hide-online-warnings', 'MyStack']);
+    expect(argv['hide-online-warnings']).toBe(true);
+    expect(argv.STACKS).toEqual(['MyStack']);
+  });
+});
+
 describe('repeated single value options', () => {
   function parseInFreshYargs(args: string[]) {
     let parse!: typeof parseCommandLineArguments;

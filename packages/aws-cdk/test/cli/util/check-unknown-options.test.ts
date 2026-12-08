@@ -21,6 +21,16 @@ describe('findUnknownOptions', () => {
     expect(findUnknownOptions(argv)).toEqual([]);
   });
 
+  test("recognizes validate's --hide-online-warnings in both casings", () => {
+    const argv = {
+      '_': ['validate'],
+      '$0': 'cdk',
+      'hide-online-warnings': true,
+      'hideOnlineWarnings': true,
+    };
+    expect(findUnknownOptions(argv)).toEqual([]);
+  });
+
   test('detects unknown options', () => {
     const argv = {
       _: ['bootstrap'],

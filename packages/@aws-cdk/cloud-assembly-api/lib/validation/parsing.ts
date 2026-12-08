@@ -1,7 +1,7 @@
 /**
  * Report whether it is possible to suppress this violation.
  *
- * Violations that are reported as "fatal", or that have been converted from annocations cannot be suppressed.
+ * Violations that are reported as "fatal", or that have been converted from annotations cannot be suppressed.
  */
 export function isSuppressibleViolation(violation: { severity?: string; ruleMetadata?: { [key: string]: string } }): boolean {
   const isFatal = violation.severity?.toLowerCase() === 'fatal';
