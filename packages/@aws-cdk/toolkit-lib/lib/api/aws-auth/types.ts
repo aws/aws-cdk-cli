@@ -16,6 +16,36 @@ export interface SdkConfig {
    * HTTP options for SDK
    */
   readonly httpOptions?: SdkHttpOptions;
+
+  /**
+   * Retry settings for SDK calls
+   *
+   * @default - the toolkit's per-client defaults
+   */
+  readonly retry?: SdkRetrySettings;
+}
+
+/**
+ * Retry settings for SDK calls
+ *
+ * The backoff schedule between attempts is not configurable.
+ */
+export interface SdkRetrySettings {
+  /**
+   * Total number of attempts, including the initial call
+   *
+   * Must be a whole number of at least 1. A value of 1 disables retries.
+   *
+   * @default - a per-client default chosen by the toolkit
+   */
+  readonly maxAttempts?: number;
+
+  /**
+   * The retry mode
+   *
+   * @default 'standard'
+   */
+  readonly mode?: 'standard' | 'adaptive';
 }
 
 /**

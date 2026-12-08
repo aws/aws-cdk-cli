@@ -153,6 +153,7 @@ export class MockSdkProvider extends SdkProvider {
   constructor() {
     super(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', {
       ioHelper: new TestIoHost().asHelper('sdk'),
+      retry: {},
     });
   }
 
@@ -176,7 +177,7 @@ export class MockSdkProvider extends SdkProvider {
  */
 export class MockSdk extends SDK {
   constructor() {
-    super(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', {}, new TestIoHost().asHelper('sdk'));
+    super(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', {}, new TestIoHost().asHelper('sdk'), {});
   }
 }
 

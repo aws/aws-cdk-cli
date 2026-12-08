@@ -221,12 +221,12 @@
     },
     {
       "name": "@smithy/types",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/util-retry",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {

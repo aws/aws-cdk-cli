@@ -255,7 +255,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generateCdkApp generates the expected cdk app when called for typescript', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript', 'lib', 'good_type_script-stack.ts'));
 
     // Packages exist in the correct spot
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeTruthy();
@@ -402,7 +403,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generatedCdkApp generates a zip file when --compress is used', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript.zip'));
 
     // Packages not in outDir
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeFalsy();

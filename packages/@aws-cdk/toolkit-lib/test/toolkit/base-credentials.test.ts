@@ -72,3 +72,20 @@ test.each([
 
   delete process.env.AWS_REGION;
 });
+
+test('sdkConfig.retry is used for SDK calls', async () => {
+  makeSdk.mockRestore();
+  const toolkit = new Toolkit({ ioHost, sdkConfig: { baseCredentials: BaseCredentials.none(), retry: { mode: 'adaptive' } } });
+
+  // Use object hackery to reach the SdkProvider and the SDK client config
+  const sdkProvider: SdkProvider = await (toolkit as any).sdkProvider('synth');
+  const sdk = sdkProvider._makeSdk(jest.fn(), 'rgn');
+
+  expect((sdk as any).config.retryStrategy.mode).toBe('adaptive');
+});
+
+test('invalid sdkConfig.retry is rejected when the Toolkit is created', () => {
+  expect(() => new Toolkit({ ioHost, sdkConfig: { retry: { maxAttempts: 0 } } })).toThrow(
+    "invalid value provided for max attempts: '0', must be a whole number of at least 1",
+  );
+});
