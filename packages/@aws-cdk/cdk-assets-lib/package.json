@@ -77,7 +77,7 @@
     "@aws-sdk/lib-storage": "^3",
     "@smithy/config-resolver": "^4.3.0",
     "@smithy/node-config-provider": "^4.3.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.1",
     "fast-glob": "^3.3.3",
     "mime": "^2",
     "picomatch": "^4.0.7",
