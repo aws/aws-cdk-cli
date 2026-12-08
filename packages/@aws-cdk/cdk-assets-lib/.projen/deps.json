@@ -181,12 +181,12 @@
     },
     {
       "name": "@smithy/config-resolver",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/node-config-provider",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
