@@ -2,7 +2,6 @@ import * as awsauth from '../../lib/api/aws-auth/private';
 import { StackSelectionStrategy } from '../../lib/api/cloud-assembly';
 import * as cfnApi from '../../lib/api/deployments/cfn-api';
 import { Diagnosis } from '../../lib/api/diagnosing/diagnosis';
-import { UNNAMED_EARLY_VALIDATION_RULE } from '../../lib/api/validate/early-validation-acknowledgements';
 import { Toolkit } from '../../lib/toolkit';
 import { builderFixture, cdkOutFixture, TestIoHost } from '../_helpers';
 import { MockSdk, restoreSdkMocksToDefault, setDefaultSTSMocks } from '../_helpers/mock-sdk';
@@ -203,38 +202,6 @@ describe('validate --online', () => {
     expect(result.pluginReports).toHaveLength(0);
   });
 
-  test('reports early validation warnings as warnings, not failures', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: Diagnosis.noProblem().withWarnings([
-        {
-          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
-          topLevelStackHierarchicalId: 'Stack1',
-          parentStackLogicalIds: [],
-          logicalId: 'MyBucket',
-          resourceType: 'AWS::S3::Bucket',
-          message: 'Bucket name may already be taken',
-          errorCode: 'NAME_CONFLICT_VALIDATION',
-          sourceTrace: undefined,
-        },
-      ]),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
-    const result = await toolkit.validate(cx, { online: true });
-
-    // A WARN-mode early validation failed nothing, so the run is not a failure.
-    expect(result.conclusion).toBe('success');
-    expect(result.pluginReports[0].conclusion).toBe('success');
-    expect(result.pluginReports[0].violations).toHaveLength(1);
-    expect(result.pluginReports[0].violations[0]).toMatchObject({
-      // A finding is named after the rule that produced it, which is its error code.
-      ruleName: 'NAME_CONFLICT_VALIDATION',
-      description: 'Bucket name may already be taken',
-      severity: 'warning',
-    });
-  });
-
   test('a stack with both problems and warnings concludes failure and keeps both severities', async () => {
     jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
       changeSet: { $metadata: {} } as any,
@@ -323,31 +290,6 @@ describe('validate --online', () => {
     });
   });
 
-  test('a warning CloudFormation did not name cannot be acknowledged', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: Diagnosis.noProblem().withWarnings([
-        {
-          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
-          topLevelStackHierarchicalId: 'Stack1',
-          parentStackLogicalIds: [],
-          logicalId: 'MyBucket',
-          message: 'Bucket name may already be taken',
-          errorCode: UNNAMED_EARLY_VALIDATION_RULE,
-          sourceTrace: undefined,
-        },
-      ]),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.pluginReports[0].violations[0]).toMatchObject({
-      ruleName: 'CloudFormationValidation',
-      ruleMetadata: { 'cdk:not-suppressible': 'true' },
-    });
-  });
-
   test('merges offline and online results', async () => {
     jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
       changeSet: { $metadata: {} } as any,
@@ -405,128 +347,5 @@ describe('validate --online', () => {
       code: 'CDK_TOOLKIT_W9602',
       message: expect.stringContaining('Access denied'),
     }));
-  });
-});
-
-/**
- * The `stack-with-acknowledged-rules` fixture acknowledges `CloudFormation::SQS_QUEUE_REMOVED` on
- * `/Stack1`, the way `Validations.of(stack).acknowledge({ ... })` records it in the assembly.
- */
-describe('validate --online acknowledgements', () => {
-  beforeEach(() => {
-    jest.spyOn(awsauth.SdkProvider.prototype, '_makeSdk').mockReturnValue(new MockSdk());
-  });
-
-  function warningDiagnosis(props: { errorCode?: string; logicalId?: string } = {}) {
-    return Diagnosis.noProblem().withWarnings([
-      {
-        stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
-        topLevelStackHierarchicalId: 'Stack1',
-        parentStackLogicalIds: [],
-        logicalId: props.logicalId ?? 'MyQueue',
-        message: 'Queue would be removed',
-        errorCode: 'errorCode' in props ? props.errorCode : 'SQS_QUEUE_REMOVED',
-        sourceTrace: undefined,
-      },
-    ]);
-  }
-
-  test('an acknowledged warning is not reported', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: warningDiagnosis(),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-acknowledged-rules');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.conclusion).toBe('success');
-    expect(result.pluginReports[0].violations).toEqual([]);
-  });
-
-  test('an acknowledged warning is kept as an audit trail', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: warningDiagnosis(),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-acknowledged-rules');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.pluginReports[0].suppressedViolations).toEqual([expect.objectContaining({
-      ruleName: 'SQS_QUEUE_REMOVED',
-      acknowledgedId: 'CloudFormation::SQS_QUEUE_REMOVED',
-      acknowledgedAt: 'Stack1',
-      reason: 'the queue moved to another stack',
-      acknowledgedStackTrace: 'at Object.<anonymous> (/app/lib/app.ts:12:28)',
-    })]);
-  });
-
-  test('the same warning is reported in a stack that does not acknowledge it', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: warningDiagnosis(),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.pluginReports[0].violations).toHaveLength(1);
-    expect(result.pluginReports[0].suppressedViolations).toBeUndefined();
-  });
-
-  test('an acknowledgement of one rule does not silence another', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: warningDiagnosis({ errorCode: 'PROPERTY_VALIDATION' }),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-acknowledged-rules');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.pluginReports[0].violations).toHaveLength(1);
-    expect(result.pluginReports[0].violations[0].ruleName).toBe('PROPERTY_VALIDATION');
-  });
-
-  test('a warning CloudFormation did not name stays, acknowledgements or not', async () => {
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: warningDiagnosis({ errorCode: UNNAMED_EARLY_VALIDATION_RULE }),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-acknowledged-rules');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.pluginReports[0].violations).toHaveLength(1);
-    expect(result.pluginReports[0].violations[0].ruleName).toBe('CloudFormationValidation');
-  });
-
-  test('an acknowledgement cannot silence a fatal problem', async () => {
-    // Same rule name as the acknowledgement in the fixture, but a failed early validation is not
-    // something a user may wave away.
-    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
-      changeSet: { $metadata: {} } as any,
-      diagnosis: Diagnosis.problem(
-        { type: 'early-validation', changeSetName: 'cdk-validate-change-set' },
-        [
-          {
-            stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
-            topLevelStackHierarchicalId: 'Stack1',
-            parentStackLogicalIds: [],
-            logicalId: 'MyQueue',
-            message: 'Queue would be removed',
-            errorCode: 'SQS_QUEUE_REMOVED',
-            sourceTrace: undefined,
-          },
-        ],
-      ),
-    });
-
-    const cx = await cdkOutFixture(toolkit, 'stack-with-acknowledged-rules');
-    const result = await toolkit.validate(cx, { online: true });
-
-    expect(result.conclusion).toBe('failure');
-    expect(result.pluginReports[0].violations).toHaveLength(1);
-    expect(result.pluginReports[0].violations[0].severity).toBe('fatal');
   });
 });

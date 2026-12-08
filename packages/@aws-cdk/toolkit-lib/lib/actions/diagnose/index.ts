@@ -93,9 +93,6 @@ export interface TracedResourceError {
 
   /**
    * Error code of the resource
-   *
-   * For an early-validation finding this is the ID of the rule that produced it, which
-   * is also the ID a user names to acknowledge the finding.
    */
   readonly errorCode?: string;
 
