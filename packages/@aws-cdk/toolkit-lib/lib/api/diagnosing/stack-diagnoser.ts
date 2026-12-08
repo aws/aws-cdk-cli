@@ -307,9 +307,8 @@ export class CloudFormationStackDiagnoser {
   /**
    * Fetch the early validation warnings of a change set that was created successfully.
    *
-   * An early validation whose failure mode is `WARN` does not fail the change set: CloudFormation
-   * records the finding, reports the change set as `CREATE_COMPLETE`, and gives no other sign that
-   * anything is wrong with it. `DescribeEvents` is the only way to see them.
+   * An early validation whose failure mode is `WARN` will not cause changeset creation to fail. The only
+   * way to tell a changeset has warnings is to check `DescribeEvents` for any WARN level issues.
    *
    * Best-effort: if we fail to get access to the warnings, will report the issue at debug level since
    * missing warnings should not cause an otherwise health stack to fail.

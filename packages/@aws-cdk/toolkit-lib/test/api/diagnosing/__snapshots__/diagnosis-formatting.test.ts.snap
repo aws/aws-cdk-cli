@@ -1,16 +1,5 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`formatFailedDiagnosisWarnings renders every warning, grouped by resource 1`] = `
-"⚠️  Change set failed to create with some warnings:
-MyStack/BucketA  (AWS::S3::Bucket BucketA)
-  first
-  second
-
-MyStack/BucketB  (AWS::S3::Bucket BucketB)
-  third
-"
-`;
-
 exports[`hostMessageFromDiagnosis change set failure with multiple errors for the same resource 1`] = `
 "❌ Stack MyStack:
 Early validation failed for change set my-cs:

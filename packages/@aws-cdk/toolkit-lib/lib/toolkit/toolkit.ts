@@ -813,9 +813,6 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       stacks: [],
     };
 
-    // Number of early validation warnings in a stack
-    let earlyValidationWarnings = 0;
-
     if (stackCollection.stackCount === 0) {
       await ioHelper.notify(IO.CDK_TOOLKIT_E5001.msg('This app contains no stacks'));
       return ret;
@@ -1083,8 +1080,6 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         await ioHelper.notify(IO.CDK_TOOLKIT_I5900.msg(chalk.green('\n' + message), deployResult));
         deployDuration = await deploySpan.timing(IO.CDK_TOOLKIT_I5000);
 
-        earlyValidationWarnings += deployResult.earlyValidationWarnings ?? 0;
-
         if (options.express) {
           const warning = formatExpressStabilizationWarning(deployResult.stabilizingResources, 'deploy');
           if (warning) {
@@ -1179,12 +1174,6 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // Markers are only used for telemetry, and the toolkit-lib isn't currently collecting any, so NOOP is fine.
       marker: WorkGraph.NOOP,
     });
-
-    if (earlyValidationWarnings > 0) {
-      await ioHelper.notify(IO.CDK_TOOLKIT_W5903.msg(
-        `⚠️  Completed with ${earlyValidationWarnings} ${earlyValidationWarnings === 1 ? 'warning' : 'warnings'} from change set creation.\n`,
-      ));
-    }
 
     return ret;
   }

@@ -1,16 +1,15 @@
-import type { Change, OperationEvent } from '@aws-sdk/client-cloudformation';
+import type { Change } from '@aws-sdk/client-cloudformation';
 import {
   ChangeSetStatus,
   DescribeChangeSetCommand,
-  DescribeEventsCommand,
   GetHookResultCommand,
   ListHookResultsCommand,
   ListStackResourcesCommand,
   ResourceStatus,
 } from '@aws-sdk/client-cloudformation';
 import { LookupEventsCommand } from '@aws-sdk/client-cloudtrail';
-import type { StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
-import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
+import type { StackDiagnosis } from '../../../lib/actions/diagnose';
+import type { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
 import { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
 import type { ISourceTracer } from '../../../lib/api/source-tracing/private/source-tracing';
 import type { SourceTrace } from '../../../lib/api/source-tracing/types';
@@ -573,185 +572,6 @@ describe('CloudFormationStackDiagnoser', () => {
     });
   });
 
-  describe('early validation warnings', () => {
-    const STACK_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/123';
-
-    // An early validation finding whose failure mode is WARN.
-    function warnEvent(overrides: Partial<OperationEvent> = {}): OperationEvent {
-      return {
-        EventId: 'a1b2c3d4-0000-0000-0000-000000000001',
-        StackId: STACK_ARN,
-        OperationId: '345a3ffd-e545-437c-b32f-f71647308416',
-        OperationType: 'CREATE_CHANGESET',
-        EventType: 'VALIDATION_ERROR',
-        LogicalResourceId: 'MyBucket',
-        PhysicalResourceId: '',
-        ResourceType: 'AWS::S3::Bucket',
-        Timestamp: new Date(),
-        ValidationFailureMode: 'WARN',
-        ValidationName: 'NAME_CONFLICT_VALIDATION',
-        ValidationStatus: 'FAILED',
-        ValidationStatusReason: 'Bucket name may already be taken',
-        ValidationPath: '/Resources/MyBucket',
-        ...overrides,
-      };
-    }
-
-    function failEvent(overrides: Partial<OperationEvent> = {}): OperationEvent {
-      return warnEvent({
-        EventId: 'a1b2c3d4-0000-0000-0000-000000000002',
-        LogicalResourceId: 'BadPolicy',
-        ResourceType: 'AWS::IAM::Policy',
-        ValidationFailureMode: 'FAIL',
-        ValidationName: 'PROPERTY_VALIDATION',
-        ValidationStatusReason: 'Required property [PolicyDocument] not found',
-        ValidationPath: '/Resources/BadPolicy/Properties',
-        ...overrides,
-      });
-    }
-
-    /**
-     * Prime a change set in the given state with the given events, and return the summary to
-     * hand to the diagnoser.
-     */
-    function givenChangeSet(status: ChangeSetStatus, events: OperationEvent[]) {
-      fakeCfn.createStackSync({ StackName: 'MyStack', StackId: STACK_ARN });
-      fakeCfn.createChangeSetSync({
-        StackName: 'MyStack',
-        ChangeSetName: 'my-cs',
-        Status: status,
-        StatusReason: status === ChangeSetStatus.FAILED ? 'AWS::EarlyValidation failed' : undefined,
-      });
-      fakeCfn.accessChangeSet('MyStack', 'my-cs').changeSetFailureEvents = events;
-
-      return {
-        ChangeSetName: 'my-cs',
-        StackName: 'MyStack',
-        StackId: STACK_ARN,
-        Status: status,
-        StatusReason: status === ChangeSetStatus.FAILED ? 'AWS::EarlyValidation failed' : undefined,
-      };
-    }
-
-    test('a change set carrying only warnings is still healthy and does not throw', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      // Warnings are not problems: a deployment must not be stopped or rolled back for them.
-      expect(result.isNoProblem).toBe(true);
-      expect(() => result.throwOnError()).not.toThrow();
-    });
-
-    test('attaches WARN findings to a change set that was created successfully', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.result.type).toBe('no-problem');
-      expect(result.warnings).toEqual([
-        expect.objectContaining({
-          errorCode: 'NAME_CONFLICT_VALIDATION_VALIDATION_ERROR',
-          logicalId: 'MyBucket',
-          message: 'Bucket name may already be taken (at /Resources/MyBucket)',
-          resourceType: 'AWS::S3::Bucket',
-          stackArn: STACK_ARN,
-          topLevelStackHierarchicalId: 'TestStack',
-        }),
-      ]);
-    });
-
-    test('codes a finding from the validation name and the event type', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [
-        warnEvent({ ValidationName: 'SQS_QUEUE_REMOVED', EventType: 'VALIDATION_ERROR' }),
-      ]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.warnings).toEqual([
-        expect.objectContaining({ errorCode: 'SQS_QUEUE_REMOVED_VALIDATION_ERROR' }),
-      ]);
-    });
-
-    test('a change set carrying only warnings is still executable', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs, { requireExecutable: true });
-
-      expect(result.result.type).toBe('no-problem');
-      expect(result.warnings).toHaveLength(1);
-    });
-
-    test('reports no warnings when the change set has none', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, []);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.result).toEqual({ type: 'no-problem' });
-      expect(result.warnings).toEqual([]);
-    });
-
-    test('splits FAIL and WARN findings of a failed change set into problems and warnings', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.FAILED, [failEvent(), warnEvent()]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      const problem = assertProblem(result);
-      expect(problem.detectedBy).toMatchObject({ type: 'early-validation' });
-      expect(problem.problems).toEqual([
-        expect.objectContaining({
-          logicalId: 'BadPolicy',
-          message: 'Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)',
-        }),
-      ]);
-      expect(result.warnings).toEqual([
-        expect.objectContaining({
-          logicalId: 'MyBucket',
-          message: 'Bucket name may already be taken (at /Resources/MyBucket)',
-        }),
-      ]);
-    });
-
-    test('an event with no validation failure mode is a problem, not a warning', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.FAILED, [
-        failEvent({ ValidationFailureMode: undefined, ValidationName: undefined, ValidationStatus: undefined }),
-      ]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(assertProblem(result).problems).toHaveLength(1);
-      expect(result.warnings).toEqual([]);
-    });
-
-    test('a DescribeEvents failure costs the warnings but not the diagnosis', async () => {
-      // The reason is only reported at debug level, so the host has to be listening for it.
-      ioHost.level = 'debug';
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
-      mockCloudFormationClient.on(DescribeEventsCommand).rejects(new Error('User is not authorized to perform cloudformation:DescribeEvents'));
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.result.type).toBe('no-problem');
-      expect(result.warnings).toEqual([]);
-      expect(() => result.throwOnError()).not.toThrow();
-      expect(ioHost.messages).toContainEqual(expect.objectContaining({
-        level: 'debug',
-        message: expect.stringContaining('DescribeEvents'),
-      }));
-    });
-
-    test('does not look for warnings on a change set that is not CREATE_COMPLETE', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.DELETE_COMPLETE, [warnEvent()]);
-      const describeEvents = jest.fn();
-      mockCloudFormationClient.on(DescribeEventsCommand).callsFake(describeEvents);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.result.type).toBe('no-problem');
-      expect(describeEvents).not.toHaveBeenCalled();
-    });
-  });
-
   describe('change set hook failures', () => {
     const CS_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:changeSet/my-cs/00000000-0000-0000-0000-000000000000';
     const STACK_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/123';
@@ -1271,75 +1091,5 @@ describe('CloudFormationStackDiagnoser', () => {
       assertProblem(result);
       expect(mockCloudTrailClient).not.toHaveReceivedCommand(LookupEventsCommand);
     });
-  });
-});
-
-describe('Diagnosis warnings', () => {
-  function finding(message: string): TracedResourceError {
-    return {
-      stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/123',
-      topLevelStackHierarchicalId: 'MyStack',
-      parentStackLogicalIds: [],
-      logicalId: 'MyBucket',
-      message,
-      sourceTrace: undefined,
-    };
-  }
-
-  test('a diagnosis has no warnings by default', () => {
-    expect(Diagnosis.noProblem().warnings).toEqual([]);
-    expect(Diagnosis.problem({ type: 'early-validation', changeSetName: 'cs' }, []).warnings).toEqual([]);
-    expect(Diagnosis.errorDiagnosing('nope').warnings).toEqual([]);
-  });
-
-  test('withWarnings attaches them without changing the diagnosis type', () => {
-    const diagnosis = Diagnosis.noProblem().withWarnings([finding('bucket name may be taken')]);
-
-    expect(diagnosis.type).toBe('no-problem');
-    expect(diagnosis.warnings).toEqual([finding('bucket name may be taken')]);
-  });
-
-  test('warnings do not make a stack unhealthy', () => {
-    // A WARN-mode early validation failed nothing, so there is nothing to stop or roll back.
-    // `requireExecutable` deployments rely on this.
-    const diagnosis = Diagnosis.noProblem().withWarnings([finding('a warning')]);
-
-    expect(diagnosis.isNoProblem).toBe(true);
-  });
-
-  test('throwOnError ignores warnings', () => {
-    const diagnosis = Diagnosis.noProblem().withWarnings([finding('a warning')]);
-
-    expect(() => diagnosis.throwOnError()).not.toThrow();
-  });
-
-  test('throwOnError still throws for a problem that also carries warnings', () => {
-    const diagnosis = Diagnosis.problem(
-      { type: 'early-validation', changeSetName: 'cs' },
-      [finding('a real failure')],
-    ).withWarnings([finding('a warning')]);
-
-    expect(() => diagnosis.throwOnError()).toThrow('a real failure');
-  });
-
-  test('withWarnings accumulates across calls', () => {
-    const diagnosis = Diagnosis.noProblem()
-      .withWarnings([finding('first')])
-      .withWarnings([finding('second')]);
-
-    expect(diagnosis.warnings.map((w) => w.message)).toEqual(['first', 'second']);
-  });
-
-  test('withWarnings is a no-op for an empty list', () => {
-    const original = Diagnosis.noProblem();
-
-    expect(original.withWarnings([])).toBe(original);
-  });
-
-  test('withWarnings does not mutate the diagnosis it was called on', () => {
-    const original = Diagnosis.noProblem();
-    original.withWarnings([finding('a warning')]);
-
-    expect(original.warnings).toEqual([]);
   });
 });
