@@ -547,7 +547,7 @@ describe('CloudFormationStackDiagnoser', () => {
         },
         problems: [
           {
-            errorCode: 'PROPERTY_VALIDATION',
+            errorCode: 'PROPERTY_VALIDATION_VALIDATION_ERROR',
             logicalId: 'BadPolicy',
             message: 'Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)',
             parentStackLogicalIds: [],
@@ -558,7 +558,7 @@ describe('CloudFormationStackDiagnoser', () => {
             topLevelStackHierarchicalId: 'TestStack',
           },
           {
-            errorCode: 'PROPERTY_VALIDATION',
+            errorCode: 'PROPERTY_VALIDATION_VALIDATION_ERROR',
             logicalId: 'BadPolicy',
             message: 'Required property [PolicyName] not found (at /Resources/BadPolicy/Properties)',
             parentStackLogicalIds: [],
@@ -632,45 +632,6 @@ describe('CloudFormationStackDiagnoser', () => {
         StatusReason: status === ChangeSetStatus.FAILED ? 'AWS::EarlyValidation failed' : undefined,
       };
     }
-
-    test('attaches WARN findings to a change set that was created successfully', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.result.type).toBe('no-problem');
-      expect(result.warnings).toEqual([
-        expect.objectContaining({
-          errorCode: 'NAME_CONFLICT_VALIDATION',
-          logicalId: 'MyBucket',
-          message: 'Bucket name may already be taken (at /Resources/MyBucket)',
-          resourceType: 'AWS::S3::Bucket',
-          stackArn: STACK_ARN,
-          topLevelStackHierarchicalId: 'TestStack',
-        }),
-      ]);
-    });
-
-    test('codes a control finding after its control ID, so it can be acknowledged', async () => {
-      // CloudFormation names a control validation '<CONTROL_ID> | <ControlType>'. The error code is
-      // the ID a user names in an acknowledgement, so only the control ID belongs in it: the type
-      // half is redundant and its `::` is reserved for separating a namespace from a rule name.
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [
-        warnEvent({ ValidationName: 'SQS_QUEUE_REMOVED | AWS::Controls::SQSQueueRemoved' }),
-      ]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.warnings).toEqual([expect.objectContaining({ errorCode: 'SQS_QUEUE_REMOVED' })]);
-    });
-
-    test('codes a finding CloudFormation did not name so that it cannot be acknowledged', async () => {
-      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent({ ValidationName: undefined })]);
-
-      const result = await makeDiagnoser().diagnoseChangeSet(cs);
-
-      expect(result.warnings).toEqual([expect.objectContaining({ errorCode: 'CloudFormationValidation' })]);
-    });
 
     test('a change set carrying only warnings is still healthy and does not throw', async () => {
       const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);

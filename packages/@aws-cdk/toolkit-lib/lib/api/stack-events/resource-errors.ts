@@ -66,8 +66,6 @@ export interface ResourceError {
 
   /**
    * Error code of the resource
-   *
-   * For an early-validation finding this is the ID of the rule that produced it.
    */
   readonly errorCode?: string;
 

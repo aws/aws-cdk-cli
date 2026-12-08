@@ -2,7 +2,7 @@ import '../private/dispose-polyfill';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
-import type { FeatureFlagReportProperties, PluginReportJson, PolicyViolationJson, PolicyViolationSeverity, SuppressedViolationJson } from '@aws-cdk/cloud-assembly-schema';
+import type { FeatureFlagReportProperties, PluginReportJson, PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
 import { ArtifactType } from '@aws-cdk/cloud-assembly-schema';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
@@ -107,12 +107,6 @@ import { ResourceMigrator } from '../api/resource-import';
 import { StackArtifactSourceTracer } from '../api/source-tracing/private/stack-source-tracing';
 import { tagsForStack } from '../api/tags/private';
 import { DEFAULT_TOOLKIT_STACK_NAME } from '../api/toolkit-info';
-import {
-  EARLY_VALIDATION_PLUGIN_NAME,
-  partitionAcknowledged,
-  readAcknowledgements,
-  violationRuleFields,
-} from '../api/validate/early-validation-acknowledgements';
 import { hostMessageFromValidation } from '../api/validate/validate-formatting';
 import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode } from '../api/work-graph';
 import { WorkGraph, WorkGraphBuilder, buildDestroyWorkGraph } from '../api/work-graph';
@@ -714,7 +708,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     if (options.online ?? true) {
       const deployments = await this.deploymentsForAction('validate');
 
-      const onlineReport = await this.validateOnline(ioHelper, stacks, deployments);
+      const onlineReport = await this.validateOnline(ioHelper, stacks, deployments, options);
       if (onlineReport) {
         reports.push(onlineReport);
       }
@@ -741,9 +735,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     ioHelper: IoHelper,
     stacks: StackCollection,
     deployments: Deployments,
+    validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
-    const violations: PolicyViolationJson[] = [];
-    const suppressedViolations: SuppressedViolationJson[] = [];
+    const violations: PluginReportJson['violations'] = [];
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -756,13 +750,11 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         });
 
         const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
-          // A finding's error code is the ID of the rule that produced it, which is the ID a user
-          // names to acknowledge it.
-          ...violationRuleFields(finding.errorCode),
+          ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
           description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
           severity,
           violatingConstructs: [{
-            constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : stack.hierarchicalId),
+            constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : `${stack.hierarchicalId}`),
             cloudFormationResource: finding.logicalId ? {
               templatePath: `${stack.stackName}.template.json`,
               logicalId: finding.logicalId,
@@ -771,38 +763,26 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           }],
         });
 
-        const stackViolations: PolicyViolationJson[] = [];
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
-          stackViolations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
+          violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
         }
-        stackViolations.push(...report.diagnosis.warnings.map((w) => violation(w, 'warning')));
-
-        // Acknowledgements are declared per construct, so they can only be applied per stack.
-        // `partitionAcknowledged` leaves anything unsuppressible where it is, which is what keeps
-        // the fatal problems above from being acknowledged away.
-        const partitioned = partitionAcknowledged(
-          stackViolations,
-          stackViolations.length > 0 ? readAcknowledgements(stack) : [],
-        );
-        violations.push(...partitioned.violations);
-        suppressedViolations.push(...partitioned.suppressedViolations);
+        if (!validateOptions.hideOnlineWarnings) {
+          violations.push(...report.diagnosis.warnings.map((w) => violation(w, 'warning')));
+        }
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }
     }
 
-    // A report with nothing but suppressed violations still goes out: it reports nothing to the
-    // user, but it is the audit trail of what their acknowledgements hid.
-    if (violations.length === 0 && suppressedViolations.length === 0) {
+    if (violations.length === 0) {
       return undefined;
     }
 
     return {
-      pluginName: EARLY_VALIDATION_PLUGIN_NAME,
-      conclusion: violations.some((v) => v.severity === 'fatal') ? 'failure' : 'success',
+      pluginName: 'CloudFormation',
+      conclusion: 'failure',
       violations,
-      ...(suppressedViolations.length > 0 ? { suppressedViolations } : {}),
     };
   }
 

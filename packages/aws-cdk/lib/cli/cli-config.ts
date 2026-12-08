@@ -241,6 +241,7 @@ export async function makeConfig(): Promise<CliConfig> {
         description: 'Validate synthesized CloudFormation templates against policy rules',
         options: {
           online: { type: 'boolean', desc: 'Submit templates to CloudFormation for early validation (requires AWS credentials)', default: true },
+          'hide-online-warnings': { type: 'boolean', desc: 'Hide all warnings from CloudFormation early validation from the output of `cdk validate`', default: false},
           watch: {
             type: 'boolean',
             desc: 'Continuously observe the project files, ' +

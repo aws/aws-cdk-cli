@@ -517,6 +517,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
         return cli.validate({
           stacks: specificStacksOrAllRecursively(args.STACKS),
           online: args.online,
+          hideOnlineWarnings: args['hide-online-warnings'],
           watch: args.watch,
         });
 

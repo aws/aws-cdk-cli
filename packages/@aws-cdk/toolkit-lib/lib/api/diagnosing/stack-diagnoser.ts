@@ -15,7 +15,6 @@ import { PollRange, StackEventPoller } from '../stack-events';
 import { fetchHookResultDetails, formatHookResultDetails, isFailedHookStatus, normalizeHookMessage } from '../stack-events/hook-result-details';
 import type { ResourceError, ResourceErrors } from '../stack-events/resource-errors';
 import { StackStatus } from '../stack-events/stack-status';
-import { earlyValidationErrorCode } from '../validate/early-validation-acknowledgements';
 
 export interface CloudFormationStackDiagnoserProps {
   readonly sdk: SDK;
@@ -721,7 +720,7 @@ function resourceErrorFromEarlyValidationError(stackId: string, parentStackLogic
     physicalId: ev.physicalId,
     resourceType: ev.resourceType,
     message: `${ev.message} (at ${ev.documentPath})`,
-    errorCode: earlyValidationErrorCode(ev.validationName),
+    errorCode: `${ev.validationName}_${ev.eventType}`,
     parentStackLogicalIds,
     stackArn: stackId,
   };
