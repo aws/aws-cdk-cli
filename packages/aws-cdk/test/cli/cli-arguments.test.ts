@@ -198,6 +198,26 @@ describe('yargs', () => {
   });
 });
 
+describe('validate --hide-online-warnings', () => {
+  test('is carried into the validate UserInput', async () => {
+    const input = await parseCommandLineArguments(['validate', '--hide-online-warnings']);
+
+    expect(convertYargsToUserInput(input).validate).toMatchObject({ hideOnlineWarnings: true });
+  });
+
+  test('defaults to false in the validate UserInput', async () => {
+    const input = await parseCommandLineArguments(['validate']);
+
+    expect(convertYargsToUserInput(input).validate).toMatchObject({ hideOnlineWarnings: false });
+  });
+
+  test('can be set from cdk.json', () => {
+    const result = convertConfigToUserInput({ validate: { hideOnlineWarnings: true } });
+
+    expect(result.validate?.hideOnlineWarnings).toBe(true);
+  });
+});
+
 describe('config', () => {
   test('command-scoped json from cdk.json is converted to UserInput', () => {
     const result = convertConfigToUserInput({

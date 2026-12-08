@@ -80,6 +80,37 @@ ERROR Test violation (test-plugin)
 `);
 });
 
+test('CloudFormation warnings are acknowledged with a flag instead of a rule name', () => {
+  const output = defaultFormatValidateReports([
+    {
+      conclusion: 'failure',
+      pluginName: 'CloudFormation',
+      violations: [
+        {
+          severity: 'warning',
+          description: 'Test violation',
+          ruleName: 'NAME_CONFLICT_VALIDATION_ERROR',
+          violatingConstructs: [
+            {
+              constructPath: 'Stack/MyConstruct',
+              stackTraces: [
+                mkStackTrace('/root/src/file1.ts:10:20'),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  expect(stripAnsi(output)).toMatchInlineSnapshot(`
+"src/file1.ts:10:20
+WARNING Test violation (CloudFormation)
+   Stack/MyConstruct
+   Acknowledge all CloudFormation warnings with '--hide-online-warnings'"
+`);
+});
+
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {
   return new ValidationReportFormatter({
     fileLocationRenderer: relativeFileLocationRenderer('/root'),
