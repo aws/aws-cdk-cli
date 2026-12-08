@@ -357,6 +357,64 @@ describe('validate --online', () => {
     expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['warning', 'fatal']);
   });
 
+  test('a warning is attributed to the construct it was traced back to', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken',
+          errorCode: 'NameConflictValidation',
+          sourceTrace: {
+            constructPath: 'Stack1/MyBucket/Resource',
+            creationStackTrace: ['at new Bucket (lib/bucket.ts:42)', 'at new Stack1 (lib/stack.ts:10)'],
+          },
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0].violatingConstructs).toEqual([{
+      constructPath: 'Stack1/MyBucket/Resource',
+      cloudFormationResource: {
+        templatePath: 'Stack1.template.json',
+        logicalId: 'MyBucket',
+      },
+      stackTraces: ['at new Bucket (lib/bucket.ts:42)\nat new Stack1 (lib/stack.ts:10)'],
+    }]);
+  });
+
+  test('a warning without a logical ID is attributed to the stack itself', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: '',
+          message: 'Stack is approaching the resource limit',
+          errorCode: 'StackLimitValidation',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0].violatingConstructs).toEqual([{
+      constructPath: 'Stack1',
+      cloudFormationResource: undefined,
+      stackTraces: undefined,
+    }]);
+  });
+
   describe('hideOnlineWarnings', () => {
     /**
      * An online diagnosis with one fatal problem and one warning on the same stack.
