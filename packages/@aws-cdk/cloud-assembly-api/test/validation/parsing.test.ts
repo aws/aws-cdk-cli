@@ -91,7 +91,7 @@ describe('isSuppressibleViolation', () => {
     ['a warning', { severity: 'warning' }, true],
     ['no severity at all', {}, true],
     ['a warning annotation', { severity: 'warning', ruleMetadata: { 'cdk:annotation': 'true' } }, true],
-    // Fatal findings= and error-level annotations are the two things a user may not wave away.
+    // Fatal findings and error-level annotations are the two things a user may not wave away.
     ['a fatal violation', { severity: 'fatal' }, false],
     ['a fatal violation in any casing', { severity: 'FATAL' }, false],
     ['an error annotation', { severity: 'error', ruleMetadata: { 'cdk:annotation': 'true' } }, false],
