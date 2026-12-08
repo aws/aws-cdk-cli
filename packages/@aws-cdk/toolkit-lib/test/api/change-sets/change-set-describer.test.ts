@@ -1,10 +1,8 @@
 import type { DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
 import { DescribeChangeSetCommand } from '@aws-sdk/client-cloudformation';
-import type { TracedResourceError } from '../../../lib/actions/diagnose';
 import type { ICloudFormationClient } from '../../../lib/api/aws-auth/private';
 import type { ChangeSetDescriberProps } from '../../../lib/api/change-sets';
 import { ChangeSetDescriber } from '../../../lib/api/change-sets';
-import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
 import type { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
 import { jsonWithStackName, parameterValueChange } from '../../_helpers/json-parameter';
 import { MockSdk, mockCloudFormationClient, restoreSdkMocksToDefault } from '../../_helpers/mock-sdk';
@@ -13,26 +11,6 @@ import { TestIoHost } from '../../_helpers/test-io-host';
 const ioHost = new TestIoHost();
 const ioHelper = ioHost.asHelper('diff');
 const diagnoser = { diagnoseChangeSet: async () => ({ type: 'no-problem' }) } as unknown as CloudFormationStackDiagnoser;
-
-/**
- * A diagnoser that always returns the given diagnosis, whatever the change set looks like.
- */
-function diagnoserReturning(diagnosis: Diagnosis): CloudFormationStackDiagnoser {
-  return { diagnoseChangeSet: async () => diagnosis } as unknown as CloudFormationStackDiagnoser;
-}
-
-function tracedError(overrides: Partial<TracedResourceError> = {}): TracedResourceError {
-  return {
-    stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/my-stack/guid',
-    topLevelStackHierarchicalId: 'MyStack',
-    parentStackLogicalIds: [],
-    logicalId: 'MyBucket',
-    resourceType: 'AWS::S3::Bucket',
-    message: 'bucket name may be taken',
-    sourceTrace: undefined,
-    ...overrides,
-  };
-}
 
 /**
  * The warning CloudFormation adds to `StatusReason` when it dropped data from a response that was
@@ -44,7 +22,6 @@ let cfn: ICloudFormationClient;
 
 beforeEach(() => {
   restoreSdkMocksToDefault();
-  ioHost.clear();
   cfn = new MockSdk().cloudFormation();
 });
 
@@ -407,101 +384,6 @@ describe('ChangeSetDescriber', () => {
 
     // THEN - changes from both pages are present
     expect(description.Changes?.map((c) => c.ResourceChange?.LogicalResourceId).sort()).toEqual(['First', 'Second']);
-  });
-
-  describe('waitAndThrowOnProblem', () => {
-    const failedChangeSet: Partial<DescribeChangeSetCommandOutput> = {
-      Status: 'FAILED',
-      StatusReason: '(AWS::EarlyValidation::SomeError). Blah blah blah.',
-      ChangeSetName: 'my-change-set',
-      Changes: [],
-    };
-
-    const problem = Diagnosis.problem(
-      { type: 'early-validation', changeSetName: 'my-change-set' },
-      [tracedError({ logicalId: 'MyQueue', resourceType: 'AWS::SQS::Queue', message: 'Required property [QueueName] not found' })],
-    );
-
-    beforeEach(() => {
-      mockCloudFormationClient.on(DescribeChangeSetCommand).resolves(failedChangeSet);
-    });
-
-    test('reports the early validation warnings of a change set that failed to create', async () => {
-      // GIVEN - a change set that failed, whose events also carried a WARN-level finding
-      const diagnosis = problem.withWarnings([tracedError({ logicalId: 'MyBucket', message: 'bucket name may be taken' })]);
-
-      // WHEN
-      await expect(describer().waitAndThrowOnProblem({ diagnoser: diagnoserReturning(diagnosis) })).rejects.toThrow();
-
-      // THEN
-      expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
-        code: 'CDK_TOOLKIT_W5023',
-        level: 'warn',
-        message: expect.stringContaining('bucket name may be taken'),
-      }));
-    });
-
-    test('says the change set failed to create, rather than that it succeeded with warnings', async () => {
-      // GIVEN
-      const diagnosis = problem.withWarnings([tracedError()]);
-
-      // WHEN
-      await expect(describer().waitAndThrowOnProblem({ diagnoser: diagnoserReturning(diagnosis) })).rejects.toThrow();
-
-      // THEN
-      const warning = ioHost.messages.find((m) => m.code === 'CDK_TOOLKIT_W5023');
-      expect(warning?.message).toContain('failed to create');
-      expect(warning?.message).not.toContain('successfully created');
-    });
-
-    test('still throws the problem itself after reporting the warnings', async () => {
-      // GIVEN - the warnings are extra context for the failure, they must not swallow it
-      const diagnosis = problem.withWarnings([tracedError()]);
-
-      // WHEN / THEN
-      await expect(describer().waitAndThrowOnProblem({ diagnoser: diagnoserReturning(diagnosis) })).rejects.toThrow(
-        expect.objectContaining({
-          message: expect.stringContaining('Required property [QueueName] not found'),
-          deploymentErrorCode: 'EarlyValidationFailure',
-        }),
-      );
-    });
-
-    test('reports the warnings before throwing', async () => {
-      // GIVEN - a caller that only renders messages as they arrive sees nothing if we throw first
-      const diagnosis = problem.withWarnings([tracedError()]);
-      let notifiedBeforeThrow = false;
-
-      // WHEN
-      await describer().waitAndThrowOnProblem({ diagnoser: diagnoserReturning(diagnosis) }).catch(() => {
-        notifiedBeforeThrow = ioHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_W5023');
-      });
-
-      // THEN
-      expect(notifiedBeforeThrow).toBe(true);
-    });
-
-    test('does not report a warning when the failure produced none', async () => {
-      // WHEN - the common case: a change set failed and there are no WARN-level findings
-      await expect(describer().waitAndThrowOnProblem({ diagnoser: diagnoserReturning(problem) })).rejects.toThrow();
-
-      // THEN
-      expect(ioHost.notifySpy).not.toHaveBeenCalledWith(expect.objectContaining({
-        code: 'CDK_TOOLKIT_W5023',
-      }));
-    });
-
-    test('does not report warnings when the diagnosis itself failed', async () => {
-      // WHEN
-      await expect(describer().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(Diagnosis.errorDiagnosing('could not reach DescribeEvents')),
-      })).rejects.toThrow('could not reach DescribeEvents');
-
-      // THEN
-      expect(ioHost.notifySpy).not.toHaveBeenCalledWith(expect.objectContaining({
-        code: 'CDK_TOOLKIT_W5023',
-      }));
-    });
   });
 });
 

@@ -8,9 +8,8 @@ import { waitFor } from '../../util/promises';
 import type { ICloudFormationClient } from '../aws-auth/private';
 import type { Template } from '../cloudformation';
 import type { Diagnosis } from '../diagnosing/diagnosis';
-import { formatFailedDiagnosisWarnings } from '../diagnosing/diagnosis-formatting';
 import type { CloudFormationStackDiagnoser } from '../diagnosing/stack-diagnoser';
-import { IO, type IoHelper } from '../io/private';
+import type { IoHelper } from '../io/private';
 
 export interface ChangeSetReport {
   readonly changeSet: DescribeChangeSetCommandOutput;
@@ -152,10 +151,6 @@ export class ChangeSetDescriber {
    */
   public async waitAndThrowOnProblem(options: WaitForChangeSetOptions): Promise<ChangeSetReport> {
     const report = await this.waitForReport(options);
-    // report early validation warnings on problem changesets before we throw
-    if (report.diagnosis.result.type === 'problem' && report.diagnosis.warnings.length > 0) {
-      await this.ioHelper.notify(IO.CDK_TOOLKIT_W5023.msg(formatFailedDiagnosisWarnings(report.diagnosis.warnings)));
-    }
     report.diagnosis.throwOnError();
     return report;
   }

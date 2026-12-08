@@ -264,9 +264,7 @@ describe('validate --online', () => {
   });
 
   test('an error code containing `::` is escaped so the rule ID stays parseable', async () => {
-    // `::` separates a namespace from a rule name in a validation ID, so an error code that
-    // contains it used to make the ID unparseable and threw 'Invalid validation rule ID' out of
-    // `validate()` instead of reporting the finding.
+    // `::` separates a namespace from a rule name in a validation ID, needs to be stripped out
     jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
       changeSet: { $metadata: {} } as any,
       diagnosis: Diagnosis.noProblem().withWarnings([

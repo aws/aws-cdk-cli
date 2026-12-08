@@ -33,14 +33,6 @@ export interface SuccessfulDeployStackResult {
    * resources as complete with a stabilization status reason.
    */
   readonly stabilizingResources: StabilizingResource[];
-
-  /**
-   * How many early validation warnings CloudFormation reported while creating this stack's
-   * change set.
-   *
-   * @default - not a change-set deployment, or no warnings
-   */
-  readonly earlyValidationWarnings?: number;
 }
 
 /** The stack is currently in a failpaused state, and needs to be rolled back before the deployment */
