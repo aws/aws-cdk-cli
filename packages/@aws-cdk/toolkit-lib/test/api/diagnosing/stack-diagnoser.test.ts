@@ -643,6 +643,36 @@ describe('CloudFormationStackDiagnoser', () => {
       expect(() => result.throwOnError()).not.toThrow();
     });
 
+    test('attaches WARN findings to a change set that was created successfully', async () => {
+      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
+
+      const result = await makeDiagnoser().diagnoseChangeSet(cs);
+
+      expect(result.result.type).toBe('no-problem');
+      expect(result.warnings).toEqual([
+        expect.objectContaining({
+          errorCode: 'NAME_CONFLICT_VALIDATION_VALIDATION_ERROR',
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken (at /Resources/MyBucket)',
+          resourceType: 'AWS::S3::Bucket',
+          stackArn: STACK_ARN,
+          topLevelStackHierarchicalId: 'TestStack',
+        }),
+      ]);
+    });
+
+    test('codes a finding from the validation name and the event type', async () => {
+      const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [
+        warnEvent({ ValidationName: 'SQS_QUEUE_REMOVED', EventType: 'VALIDATION_ERROR' }),
+      ]);
+
+      const result = await makeDiagnoser().diagnoseChangeSet(cs);
+
+      expect(result.warnings).toEqual([
+        expect.objectContaining({ errorCode: 'SQS_QUEUE_REMOVED_VALIDATION_ERROR' }),
+      ]);
+    });
+
     test('a change set carrying only warnings is still executable', async () => {
       const cs = givenChangeSet(ChangeSetStatus.CREATE_COMPLETE, [warnEvent()]);
 

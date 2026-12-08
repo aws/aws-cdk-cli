@@ -738,6 +738,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
     const violations: PluginReportJson['violations'] = [];
+    let fatalViolations = false;
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -765,6 +766,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
+          fatalViolations = true;
           violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
         }
         if (!validateOptions.hideOnlineWarnings) {
@@ -781,7 +783,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
     return {
       pluginName: 'CloudFormation',
-      conclusion: 'failure',
+      conclusion: fatalViolations ? 'failure' : 'success',
       violations,
     };
   }
