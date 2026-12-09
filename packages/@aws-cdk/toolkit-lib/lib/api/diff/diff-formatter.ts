@@ -231,6 +231,11 @@ export class DiffFormatter {
    */
   private readonly paths = new Map<string, Record<string, string>>();
 
+  /**
+   * The change sets that the diffs were made with, indexed by stack name.
+   */
+  private readonly changeSets = new Map<string, DescribeChangeSetOutput>();
+
   private readonly allowChange?: ChangeAllowance;
 
   /**
@@ -320,7 +325,7 @@ export class DiffFormatter {
       return cached.diff;
     }
 
-    const result = this.allowChange.apply(diff, stackName, constructPaths, check);
+    const result = this.allowChange.apply(diff, stackName, constructPaths, check, this.changeSets.get(stackName));
     cache.set(check, { from, diff: result.diff });
     const key = `${check}\0${stackName}`;
     if (!this.reported.has(key)) {
@@ -348,6 +353,9 @@ export class DiffFormatter {
   ): TemplateDiff {
     if (!this.cache.has(stackName)) {
       const templateDiff = fullDiff(oldTemplate, newTemplate, changeSet, this.isImport);
+      if (changeSet) {
+        this.changeSets.set(stackName, changeSet);
+      }
       annotateMoves(templateDiff, stackName, mappings);
       this.cache.set(stackName, templateDiff);
     }

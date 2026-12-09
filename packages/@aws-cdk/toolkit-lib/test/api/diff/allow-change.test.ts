@@ -436,6 +436,84 @@ describe('DiffFormatter with allowChange', () => {
   });
 });
 
+describe('property rules with a change set', () => {
+  // The template diff does not show a change that comes from a parameter under a property that also changes in
+  // the template, so the change set paths are checked too
+  const changeSet = (logicalId: string, ...paths: string[]) => ({
+    Changes: [{
+      Type: 'Resource',
+      ResourceChange: {
+        Action: 'Modify',
+        LogicalResourceId: logicalId,
+        Details: paths.map(p => ({ Target: { Attribute: 'Properties', Name: p.split('/')[2], Path: p } })),
+      },
+    }],
+  }) as any;
+
+  test('any-change: a change from a parameter next to an allowed property is not allowed', () => {
+    const fn = (s3Key: string) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: { S3Bucket: { Ref: 'Bucket' }, S3Key: s3Key } } });
+    const diff = fullDiff({ Resources: { Fn: fn('old.zip') } }, { Resources: { Fn: fn('new.zip') } });
+    const allowance = new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']);
+
+    expect(allowance.apply(diff, 'S', {}, 'any-change', changeSet('Fn', '/Properties/Code/S3Key')).diff.isEmpty).toBe(true);
+    expect(allowance.apply(diff, 'S', {}, 'any-change', changeSet('Fn', '/Properties/Code/S3Key', '/Properties/Code/S3Bucket')).diff.isEmpty).toBe(false);
+  });
+
+  test('destructive: a replacement from a parameter next to an allowed property stays destructive', () => {
+    const table = (keyType: string) => ({
+      Type: 'AWS::DynamoDB::Table',
+      Properties: { KeySchema: [{ AttributeName: { Ref: 'Key' }, KeyType: keyType }] },
+    });
+    const diff = fullDiff({ Resources: { T: table('HASH') } }, { Resources: { T: table('RANGE') } });
+    const allowance = new ChangeAllowance(['AWS::DynamoDB::Table#KeySchema.*.KeyType']);
+
+    expect(findDestructiveChanges({ S: allowance.apply(diff, 'S', {}, 'destructive', changeSet('T', '/Properties/KeySchema/0/KeyType')).diff }))
+      .toEqual([]);
+    expect(findDestructiveChanges({
+      S: allowance.apply(diff, 'S', {}, 'destructive', changeSet('T', '/Properties/KeySchema/0/KeyType', '/Properties/KeySchema/0/AttributeName')).diff,
+    })).toHaveLength(1);
+  });
+
+  test('broadening: a change from a parameter next to an allowed property keeps the security changes', () => {
+    const role = (name: string) => ({
+      Type: 'AWS::IAM::Role',
+      Properties: {
+        AssumeRolePolicyDocument: policy(['sts:AssumeRole']),
+        Policies: [{ PolicyName: name, PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: { Ref: 'Action' }, Resource: '*' }] } }],
+      },
+    });
+    const diff = fullDiff({ Resources: { Role: role('old') } }, { Resources: { Role: role('new') } });
+    const allowance = new ChangeAllowance(['AWS::IAM::Role#Policies.*.PolicyName']);
+
+    expect(allowance.apply(diff, 'S', {}, 'broadening', changeSet('Role', '/Properties/Policies/0/PolicyName')).allowed).toHaveLength(0);
+    const result = allowance.apply(diff, 'S', {}, 'any-change', changeSet('Role', '/Properties/Policies/0/PolicyName', '/Properties/Policies/0/PolicyDocument'));
+    expect(result.diff.resources.get('Role').propertyUpdates).toHaveProperty('Policies');
+  });
+
+  test('a change set detail without a path needs a rule for the whole property', () => {
+    const fn = (s3Key: string) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: { S3Bucket: 'b', S3Key: s3Key } } });
+    const diff = fullDiff({ Resources: { Fn: fn('old.zip') } }, { Resources: { Fn: fn('new.zip') } });
+    const withoutPath = { Changes: [{ Type: 'Resource', ResourceChange: { Action: 'Modify', LogicalResourceId: 'Fn', Details: [{ Target: { Attribute: 'Properties', Name: 'Code' } }] } }] } as any;
+
+    expect(new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(false);
+    expect(new ChangeAllowance(['AWS::Lambda::Function#Code']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(true);
+  });
+
+  test('DiffFormatter passes the change set of the stack', () => {
+    const fn = (s3Key: string) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: { S3Bucket: { Ref: 'Bucket' }, S3Key: s3Key } } });
+    const f = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: { Fn: fn('old.zip') } },
+        newTemplate: { template: { Resources: { Fn: fn('new.zip') } }, templateFile: 't.json', stackName: 'S', findMetadataByType: () => [] } as any,
+        changeSet: changeSet('Fn', '/Properties/Code/S3Key', '/Properties/Code/S3Bucket'),
+      },
+      allowChange: new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']),
+    });
+
+    expect(f.formatStackDiff().numStacksWithCheckedChanges).toBe(1);
+  });
+});
+
 describe('ChangeAllowance.isChangeSetAllowed', () => {
   const allowance = new ChangeAllowance([
     'AWS::ApiGateway::Deployment',

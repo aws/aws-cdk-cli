@@ -291,12 +291,15 @@ export class ChangeAllowance {
    * @param constructPaths - construct paths of the resources, indexed by logical ID.
    *   Resources without an entry fall back to their `aws:cdk:path` metadata.
    * @param check - the check to leave allowed changes out for
+   * @param changeSet - the change set the diff was made with, if any. The paths of its changes are checked too,
+   *   because the diff does not show every change of a change set, such as a property value that comes from a parameter.
    */
   public apply(
     diff: TemplateDiff,
     stackName: string,
     constructPaths: Record<string, string>,
     check: ChangeCheck,
+    changeSet?: DescribeChangeSetOutput,
   ): { diff: TemplateDiff; allowed: AllowedChange[] } {
     const rules = this.rules.filter(r => r.checks.includes(check));
     if (rules.length === 0) {
@@ -336,7 +339,7 @@ export class ChangeAllowance {
 
       const propertyRules = matching.filter(r => r.property !== undefined);
       const filtered = propertyRules.length > 0 && change.isUpdate && !change.resourceTypeChanged
-        ? withoutAllowedProperties(change, propertyRules)
+        ? withoutAllowedProperties(change, propertyRules, changeSetPaths(changeSet, logicalId))
         : undefined;
       if (filtered) {
         for (const { property, rule } of filtered.allowed) {
@@ -445,6 +448,7 @@ function securityChanges(change: ResourceDifference): string | undefined {
 function withoutAllowedProperties(
   change: ResourceDifference,
   rules: AllowChangeRule[],
+  pathsFromChangeSet: string[][],
 ): { change: ResourceDifference; allowed: Array<{ property: string; rule: AllowChangeRule }> } | undefined {
   const oldProperties = change.oldProperties ?? {};
   const newProperties: Record<string, any> = { ...(change.newProperties ?? {}) };
@@ -457,7 +461,10 @@ function withoutAllowedProperties(
       otherDiffs[name] = value;
       return;
     }
-    let differences = differingPaths(oldProperties[name], newProperties[name], [name]);
+    let differences = [
+      ...differingPaths(oldProperties[name], newProperties[name], [name]),
+      ...pathsFromChangeSet.filter(path => path[0] === name),
+    ];
     if (differences.length === 0) {
       // A change set can report a property change that the templates do not show, such as a resolved parameter
       differences = [[name]];
@@ -552,4 +559,17 @@ function detailPath(target: { Attribute?: string; Name?: string; Path?: string }
     return path.slice(1);
   }
   return target.Name ? [target.Name] : undefined;
+}
+
+/**
+ * The property paths that a change set changes for a resource
+ *
+ * A detail that does not change a property, such as a change to the metadata, gives no path.
+ */
+function changeSetPaths(changeSet: DescribeChangeSetOutput | undefined, logicalId: string): string[][] {
+  return (changeSet?.Changes ?? [])
+    .filter(change => change.ResourceChange?.LogicalResourceId === logicalId)
+    .flatMap(change => change.ResourceChange?.Details ?? [])
+    .map(detail => detailPath(detail.Target))
+    .filter((path): path is string[] => path !== undefined);
 }

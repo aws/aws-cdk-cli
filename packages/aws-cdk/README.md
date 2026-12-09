@@ -388,7 +388,9 @@ Each value has the form `[CHECKS=]RESOURCE[#PROPERTY]`:
   `Default` component.
 - `PROPERTY` is a property path, with `.` between property names, as in `Code.S3Key`. A property change is
   only allowed when all of its differences are allowed: `Code.S3Key` allows a change to `Code` that only
-  changes `S3Key`.
+  changes `S3Key`. A property rule never allows adding or removing the resource, nor changes to its
+  attributes such as `Metadata` or `DeletionPolicy`, so `MyStack/MyBucket#*` allows every property change
+  of the bucket, including a replacement, but not its deletion.
 
 `RESOURCE` and `PROPERTY` are glob patterns, so characters such as `*`, `?`, `[` and `{` have a special
 meaning. They cannot be escaped yet.
@@ -441,8 +443,11 @@ $ cdk diff --fail-on=destructive --allow-change AWS::ApiGateway::Deployment
 stacks, which are likely mistakes, such as a construct path without the stack.
 
 With `--require-approval=any-change`, approval is only skipped when the deployment creates a change set
-(the default) and the diff shows changes that are all allowed. Without a change set, the CLI cannot see
-changes that the templates do not show, such as new parameter values, so it still asks for approval.
+(the default) and every change in it is allowed. The template diff does not show every change, such as a
+property value that comes from a parameter, so the change set decides. Approval is still required when there
+is no change set (`--method=direct`), when the stack has nested stacks (their changes are in separate change
+sets), and when the diff shows other changes, such as changed outputs. Stack settings that change sets do not
+report, such as notification ARNs and termination protection, are not checked.
 `--allow-change` values for the `--require-approval` check cannot be used with `--method=execute-change-set`.
 
 #### Disabling Rollback
