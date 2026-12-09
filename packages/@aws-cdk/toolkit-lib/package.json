@@ -50,7 +50,7 @@
     "@types/fs-extra": "^11",
     "@types/jest": "^29.5.14",
     "@types/jest-when": "^3.5.5",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/picomatch": "^4",
     "@typescript-eslint/eslint-plugin": "^8",
     "@typescript-eslint/parser": "^8",
@@ -137,7 +137,7 @@
     "cdk"
   ],
   "engines": {
-    "node": ">= 18.0.0"
+    "node": ">= 22.0.0"
   },
   "devEngines": {
     "packageManager": {
