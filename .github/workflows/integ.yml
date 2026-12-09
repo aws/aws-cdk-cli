@@ -348,9 +348,9 @@ jobs:
           - toolkit-lib-integ-tests
         node:
           - "24.19"
-          - "20"
           - "22"
           - "24"
+          - "26"
   integ_telemetry:
     needs: prepare
     runs-on: aws-cdk_ubuntu-latest_16-core
@@ -587,11 +587,11 @@ jobs:
       matrix:
         include:
           - suite: init-typescript-app
-            node: "20"
-          - suite: init-typescript-app
             node: "22"
           - suite: init-typescript-app
             node: "24"
+          - suite: init-typescript-app
+            node: "26"
         suite:
           - init-csharp
           - init-fsharp
@@ -721,7 +721,7 @@ jobs:
         suite:
           - tool-integrations
         node:
-          - "20"
+          - "22"
   integ_cli_windows:
     needs: prepare
     runs-on: windows-latest
@@ -1057,9 +1057,9 @@ jobs:
           - toolkit-lib-integ-tests
         node:
           - "24.19"
-          - "20"
           - "22"
           - "24"
+          - "26"
   integ_telemetry_windows:
     needs: prepare
     runs-on: windows-latest
@@ -1380,11 +1380,11 @@ jobs:
       matrix:
         include:
           - suite: init-typescript-app
-            node: "20"
-          - suite: init-typescript-app
             node: "22"
           - suite: init-typescript-app
             node: "24"
+          - suite: init-typescript-app
+            node: "26"
         suite:
           - init-csharp
           - init-fsharp
@@ -1556,7 +1556,7 @@ jobs:
         suite:
           - tool-integrations
         node:
-          - "20"
+          - "22"
   integ:
     needs:
       - integ_cli

@@ -584,11 +584,10 @@ export class CdkCliIntegTestsWorkflow extends Component {
         })),
       }],
 
-      // We are finding that Amplify works on Node 20, but fails on Node >=22.10. Remove the 'lts/*' test and use a Node 20 for now.
       ['tool-integrations', {
         domain: {
           suite: ['tool-integrations'],
-          node: ['20'],
+          node: ['22'],
         },
       }],
     ];

@@ -42,7 +42,7 @@
     "@cdklabs/eslint-plugin": "^2.0.30",
     "@stylistic/eslint-plugin": "^3",
     "@types/jest": "^29.5.14",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/yargs": "^17.0.35",
     "@typescript-eslint/eslint-plugin": "^8",
     "@typescript-eslint/parser": "^8",
@@ -75,7 +75,7 @@
     "cdk"
   ],
   "engines": {
-    "node": ">= 18.0.0"
+    "node": ">= 22.0.0"
   },
   "devEngines": {
     "packageManager": {
