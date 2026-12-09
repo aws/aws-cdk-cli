@@ -79,21 +79,24 @@ export class ExecutionEnvironment implements AsyncDisposable {
   }
 
   /**
+   * Should the outdir be disposed of.
+   */
+  public get shouldDisposeOutDir(): boolean {
+    return this.shouldClean;
+  }
+
+  /**
    * The directory the cloud assembly will be written to.
    */
   public readonly outdir: string;
-
-  /**
-   * Whether `outdir` was created as a temporary directory for this execution.
-   */
-  public readonly outDirIsTemporary: boolean;
 
   private readonly options: Required<ExecutionEnvironmentOptions>;
   private readonly ioHelper: IoHelper;
   private readonly sdkProvider: SdkProvider;
   private readonly debugFn: (msg: string) => Promise<void>;
   private lock: IWriteLock | undefined;
-  private shouldClean: boolean;
+  private readonly shouldClean: boolean;
+  private successful = false;
 
   private constructor(
     services: ToolkitServices,
@@ -107,7 +110,6 @@ export class ExecutionEnvironment implements AsyncDisposable {
     this.sdkProvider = services.sdkProvider;
     this.debugFn = (msg: string) => this.ioHelper.defaults.debug(msg);
     this.lock = lock;
-    this.outDirIsTemporary = outDirIsTemporary;
     this.shouldClean = outDirIsTemporary;
     this.outdir = options.outdir;
     this.options = options;
@@ -116,7 +118,8 @@ export class ExecutionEnvironment implements AsyncDisposable {
   public async [Symbol.asyncDispose]() {
     await this.lock?.release();
 
-    if (this.shouldClean) {
+    // After a successful execution, the returned assembly owns the outdir
+    if (this.shouldDisposeOutDir && !this.successful) {
       await fs.rm(this.outdir, { recursive: true, force: true });
     }
   }
@@ -130,7 +133,7 @@ export class ExecutionEnvironment implements AsyncDisposable {
     }
     const readLock = await this.lock.convertToReaderLock();
     this.lock = undefined;
-    this.shouldClean = false;
+    this.successful = true;
     return { readLock };
   }
 
