@@ -456,19 +456,25 @@ function withoutAllowedProperties(
   const otherDiffs: { [key: string]: Difference<any> } = {};
   const allowed: Array<{ property: string; rule: AllowChangeRule }> = [];
 
+  // A change set can report changes to properties that the diff does not have, for example for a resource that
+  // CloudFormation transforms. Those cannot be left out, so nothing of the resource is allowed then.
+  const propertyNames = new Set(Object.keys(change.propertyUpdates));
+  if (pathsFromChangeSet.some(path => !propertyNames.has(path[0]))) {
+    return undefined;
+  }
+
   change.forEachDifference((type, name, value) => {
     if (type === 'Other') {
       otherDiffs[name] = value;
       return;
     }
-    let differences = [
-      ...differingPaths(oldProperties[name], newProperties[name], [name]),
+    const templateDifferences = differingPaths(oldProperties[name], newProperties[name], [name]);
+    const differences = [
+      // A change set can report a property change that the templates do not show, such as a resolved parameter.
+      // Then it is only known that the property changed, not where.
+      ...(templateDifferences.length > 0 ? templateDifferences : [[name]]),
       ...pathsFromChangeSet.filter(path => path[0] === name),
     ];
-    if (differences.length === 0) {
-      // A change set can report a property change that the templates do not show, such as a resolved parameter
-      differences = [[name]];
-    }
     const rulesForDifferences = differences.map(path => rules.find(rule => matchesProperty(rule.property!, path)));
     if (rulesForDifferences.every(rule => rule !== undefined)) {
       allowed.push({ property: name, rule: rulesForDifferences[0]! });
@@ -554,7 +560,8 @@ function detailPath(target: { Attribute?: string; Name?: string; Path?: string }
     return undefined;
   }
   // `Path` is only set when the change set was described with property values, as in `/Properties/Code/S3Key`
-  const path = target.Path?.split('/').filter(Boolean);
+  // The path is a JSON pointer, so `~1` stands for `/` and `~0` for `~` in a property name
+  const path = target.Path?.split('/').filter(Boolean).map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'));
   if (path && path[0] === 'Properties' && path.length > 1) {
     return path.slice(1);
   }

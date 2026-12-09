@@ -424,6 +424,10 @@ on what is left:
 
 - A resource whose only changes are allowed property changes counts as unchanged.
 - A resource that is replaced only because of allowed property changes is not destructive.
+- When the diff is made with a change set, the property paths that the change set reports are checked too,
+  because the template diff does not show every change, such as a value that comes from a parameter. For a
+  nested stack whose change set is not available, such as in the `cdk deploy` checks, only the templates are
+  compared.
 - Security changes (IAM statements, managed policies, security group rules) are derived from the resources
   that define them, so allowing a resource for `broadening` removes the security changes it defines. CDK
   often defines a role and its policy as separate resources, for example `MyStack/MyFunction/ServiceRole`

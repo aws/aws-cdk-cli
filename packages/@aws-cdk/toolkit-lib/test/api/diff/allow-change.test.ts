@@ -475,19 +475,40 @@ describe('property rules with a change set', () => {
   });
 
   test('broadening: a change from a parameter next to an allowed property keeps the security changes', () => {
-    const role = (name: string) => ({
+    const role = (actions: string[]) => ({
       Type: 'AWS::IAM::Role',
       Properties: {
         AssumeRolePolicyDocument: policy(['sts:AssumeRole']),
-        Policies: [{ PolicyName: name, PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: { Ref: 'Action' }, Resource: '*' }] } }],
+        Policies: [{ PolicyName: 'Inline', PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: { Ref: 'Resource' } }] } }],
       },
     });
-    const diff = fullDiff({ Resources: { Role: role('old') } }, { Resources: { Role: role('new') } });
-    const allowance = new ChangeAllowance(['AWS::IAM::Role#Policies.*.PolicyName']);
+    const diff = fullDiff({ Resources: { Role: role(['s3:GetObject']) } }, { Resources: { Role: role(['s3:*']) } });
+    const allowance = new ChangeAllowance(['AWS::IAM::Role#Policies.*.PolicyDocument.Statement.*.Action']);
+    const actionPath = '/Properties/Policies/0/PolicyDocument/Statement/0/Action';
+    const resourcePath = '/Properties/Policies/0/PolicyDocument/Statement/0/Resource';
 
-    expect(allowance.apply(diff, 'S', {}, 'broadening', changeSet('Role', '/Properties/Policies/0/PolicyName')).allowed).toHaveLength(0);
-    const result = allowance.apply(diff, 'S', {}, 'any-change', changeSet('Role', '/Properties/Policies/0/PolicyName', '/Properties/Policies/0/PolicyDocument'));
-    expect(result.diff.resources.get('Role').propertyUpdates).toHaveProperty('Policies');
+    expect(allowance.apply(diff, 'S', {}, 'broadening', changeSet('Role', actionPath)).diff.permissionsAnyChanges).toBe(false);
+    const result = allowance.apply(diff, 'S', {}, 'broadening', changeSet('Role', actionPath, resourcePath));
+    expect(result.diff.permissionsBroadened).toBe(true);
+    expect(result.allowed).toEqual([]);
+  });
+
+  test('a change set change to a property that the diff does not have keeps the whole resource', () => {
+    const fn = (codeUri: string) => ({ Type: 'AWS::Serverless::Function', Properties: { CodeUri: codeUri } });
+    const diff = fullDiff({ Resources: { Fn: fn('old') } }, { Resources: { Fn: fn('new') } });
+    const allowance = new ChangeAllowance(['AWS::Serverless::Function#CodeUri']);
+
+    expect(allowance.apply(diff, 'S', {}, 'any-change', changeSet('Fn', '/Properties/CodeUri')).diff.isEmpty).toBe(true);
+    expect(allowance.apply(diff, 'S', {}, 'any-change', changeSet('Fn', '/Properties/CodeUri', '/Properties/Environment/Variables/A')).diff.isEmpty)
+      .toBe(false);
+  });
+
+  test('change set paths are JSON pointers', () => {
+    const method = (template: string) => ({ Type: 'AWS::ApiGateway::Method', Properties: { RequestTemplates: { 'application/json': template } } });
+    const diff = fullDiff({ Resources: { M: method('a') } }, { Resources: { M: method('b') } });
+    const allowance = new ChangeAllowance(['AWS::ApiGateway::Method#RequestTemplates.application/json']);
+
+    expect(allowance.apply(diff, 'S', {}, 'any-change', changeSet('M', '/Properties/RequestTemplates/application~1json')).diff.isEmpty).toBe(true);
   });
 
   test('a change set detail without a path needs a rule for the whole property', () => {
@@ -497,6 +518,28 @@ describe('property rules with a change set', () => {
 
     expect(new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(false);
     expect(new ChangeAllowance(['AWS::Lambda::Function#Code']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(true);
+  });
+
+  test('DiffFormatter passes the change set of a nested stack', () => {
+    const fn = (s3Key: string) => ({ Type: 'AWS::Lambda::Function', Properties: { Code: { S3Bucket: { Ref: 'Bucket' }, S3Key: s3Key } } });
+    const f = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: {} },
+        newTemplate: { template: { Resources: {} }, templateFile: 't.json', stackName: 'S', findMetadataByType: () => [] } as any,
+        nestedStacks: {
+          Nested: {
+            physicalName: 'Nested',
+            deployedTemplate: { Resources: { Fn: fn('old.zip') } },
+            generatedTemplate: { Resources: { Fn: fn('new.zip') } },
+            nestedStackTemplates: {},
+            changeSet: changeSet('Fn', '/Properties/Code/S3Key', '/Properties/Code/S3Bucket'),
+          },
+        },
+      },
+      allowChange: new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']),
+    });
+
+    expect(f.formatStackDiff().numStacksWithCheckedChanges).toBe(1);
   });
 
   test('DiffFormatter passes the change set of the stack', () => {
