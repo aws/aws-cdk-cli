@@ -250,7 +250,7 @@ changed after it was moved to another construct.
 $ cdk diff --fail-on=destructive MyStackName
 ...
 ❌  Found 1 destructive change(s) (--fail-on=destructive):
-  MyStackName: AWS::DynamoDB::Table MyTable MyTable794EDED1 will be orphaned
+  MyStackName: AWS::DynamoDB::Table MyStackName/MyTable MyTable794EDED1 will be orphaned
 ```
 
 Whether a property change replaces the resource is determined by the change set, so use the default
@@ -270,7 +270,7 @@ omitted when diffing against a local template with `--template`, which does not 
 $ cdk diff --app='node bin/main.js' MyStackName
 Stack MyStackName (aws://123456789012/us-east-1)
 Resources
-[~] AWS::S3::Bucket MyBucket
+[~] AWS::S3::Bucket MyStackName/MyBucket
 ```
 
 The `quiet` flag can also be passed to the `cdk diff` command. Assuming there are no differences detected the output to the console will **not** contain strings such as the *Stack* `MyStackName` and `There were no differences`.
@@ -297,10 +297,10 @@ ensure and validate the changes are correctly reflected by showing 'import'.
 
 ```console
 $ cdk diff
-[+] AWS::DynamoDB::GlobalTable MyGlobalTable MyGlobalTable5DC12DB4
+[+] AWS::DynamoDB::GlobalTable MyStack/MyGlobalTable MyGlobalTable5DC12DB4
 
 $ cdk diff --import-existing-resources
-[←] AWS::DynamoDB::GlobalTable MyGlobalTable MyGlobalTable5DC12DB4 import
+[←] AWS::DynamoDB::GlobalTable MyStack/MyGlobalTable MyGlobalTable5DC12DB4 import
 ```
 
 In the output above:

@@ -2019,8 +2019,8 @@ describe('--fail-on=destructive', () => {
 
     const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
 
-    expect(output()).toContain('[-] AWS::SNS::Topic MyConstruct/Topic Topic destroy');
-    expect(output()).toContain('A: AWS::SNS::Topic MyConstruct/Topic Topic will be destroyed');
+    expect(output()).toContain('[-] AWS::SNS::Topic A/MyConstruct/Topic Topic destroy');
+    expect(output()).toContain('A: AWS::SNS::Topic A/MyConstruct/Topic Topic will be destroyed');
     expect(exitCode).toBe(1);
   });
 
@@ -2034,8 +2034,8 @@ describe('--fail-on=destructive', () => {
 
     const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
 
-    expect(output()).toContain('[~] AWS::S3::Bucket MyConstruct/Bucket Bucket replace');
-    expect(output()).toContain('A: AWS::S3::Bucket MyConstruct/Bucket Bucket will be replaced');
+    expect(output()).toContain('[~] AWS::S3::Bucket A/MyConstruct/Bucket Bucket replace');
+    expect(output()).toContain('A: AWS::S3::Bucket A/MyConstruct/Bucket Bucket will be replaced');
     expect(exitCode).toBe(1);
   });
 
@@ -2209,7 +2209,7 @@ describe('--allow-change', () => {
     const exitCode = await diff(cxschema.RequireApproval.DESTRUCTIVE, ['A/MyBucket', 'AWS::SNS::Topic']);
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain('[~] AWS::S3::Bucket MyBucket Bucket replace');
+    expect(plainTextOutput).toContain('[~] AWS::S3::Bucket A/MyBucket Bucket replace');
     expect(plainTextOutput).toContain('2 change(s) allowed by --allow-change (--fail-on=destructive):');
     expect(plainTextOutput).toContain("A/MyBucket (allowed by 'A/MyBucket')");
     expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
@@ -2225,7 +2225,7 @@ describe('--allow-change', () => {
 
     const plainTextOutput = output();
     expect(plainTextOutput).toContain('❌  Found 1 destructive change(s) (--fail-on=destructive):');
-    expect(plainTextOutput).toContain('A: AWS::S3::Bucket MyBucket Bucket will be replaced');
+    expect(plainTextOutput).toContain('A: AWS::S3::Bucket A/MyBucket Bucket will be replaced');
     expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
     expect(exitCode).toBe(1);
   });
@@ -2236,7 +2236,7 @@ describe('--allow-change', () => {
     const exitCode = await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain('[~] AWS::Lambda::Function MyFunction Function');
+    expect(plainTextOutput).toContain('[~] AWS::Lambda::Function A/MyFunction Function');
     expect(plainTextOutput).toContain('Number of stacks with differences: 1');
     expect(plainTextOutput).toContain("A/MyFunction#Code (allowed by 'AWS::Lambda::Function#Code')");
     expect(exitCode).toBe(0);

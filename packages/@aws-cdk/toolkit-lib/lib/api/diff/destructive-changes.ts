@@ -69,17 +69,15 @@ export function formatDestructiveChange(change: DestructiveChange): string {
 }
 
 /**
- * Shorten a construct path the same way the `cdk diff` output does
+ * Show a construct path the same way the `cdk diff` output does
  *
- * The stack is left out (it is shown separately), as is a trailing `Resource` or `Default` component.
+ * The path starts with the stack and leaves out a trailing `Resource` or `Default` component,
+ * so that it can be copied as a resource selector of `--allow-change`.
  */
 function displayPath(constructPath: string): string {
   let parts = constructPath.replace(/^\//, '').split('/');
-  if (parts.length > 1) {
-    parts = parts.slice(1);
-    if (parts.length > 1 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
-      parts = parts.slice(0, -1);
-    }
+  if (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
+    parts = parts.slice(0, -1);
   }
   return parts.join('/');
 }

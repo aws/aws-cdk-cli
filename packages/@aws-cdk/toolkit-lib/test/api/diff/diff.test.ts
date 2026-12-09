@@ -827,7 +827,7 @@ describe('duplicate logical ids in nested stacks', () => {
     const sanitized = stripAnsi(result.formattedDiff!);
 
     // The parent stack diff should show the parent resource's path, not the nested stack's path
-    expect(sanitized).toContain(`AWS::S3::Bucket TestBucket ${sharedLogicalId}`);
+    expect(sanitized).toContain(`AWS::S3::Bucket TestStack/TestBucket ${sharedLogicalId}`);
     expect(sanitized).not.toContain('TestNestedStack/TestBucket');
   });
 });

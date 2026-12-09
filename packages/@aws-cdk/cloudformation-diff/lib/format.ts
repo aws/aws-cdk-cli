@@ -180,7 +180,7 @@ export class Formatter {
     const message = [
       this.formatResourcePrefix(diff),
       this.formatValue(resourceType, chalk.cyan),
-      this.formatLogicalId(logicalId),
+      this.formatResourceReference(logicalId),
       this.formatImpact(diff.changeImpact),
       this.formatMove(diff.move),
     ].filter(Boolean).join(' ');
@@ -378,6 +378,26 @@ export class Formatter {
     }
 
     return logicalId;
+  }
+
+  /**
+   * Format a resource as its construct path, starting with the stack, followed by its logical ID
+   *
+   * The path leaves out a trailing `Resource` or `Default` component, so that it can be copied
+   * as a resource selector of `--allow-change`.
+   */
+  public formatResourceReference(logicalId: string) {
+    const path = this.logicalToPathMap[logicalId];
+    if (!path) {
+      return logicalId;
+    }
+
+    let parts = path.replace(/^\//, '').split('/');
+    // remove the last component if it's "Resource" or "Default", unless it is directly under the stack
+    if (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
+      parts = parts.slice(0, -1);
+    }
+    return `${parts.join('/')} ${chalk.gray(logicalId)}`;
   }
 
   public normalizedLogicalIdPath(logicalId: string): string | undefined {

@@ -276,7 +276,7 @@ describe('require-approval destructive', () => {
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
     const messages = recorder.entries().map((e) => stripAnsi(e.message));
-    expect(messages).toContainEqual(expect.stringContaining('Test-Stack-A-Display-Name: AWS::SNS::Topic OldTopic OldTopic will be destroyed'));
+    expect(messages).toContainEqual(expect.stringContaining('Test-Stack-A-Display-Name: AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
     const question = recorder.entries().find((e) => e.code === 'CDK_TOOLKIT_I5060');
     expect(stripAnsi(question!.message)).toBe(
       'Stack includes destructive updates and "--require-approval" is set to \'destructive\'.\nDo you wish to deploy these changes?',
@@ -364,7 +364,7 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.DESTRUCTIVE, ['any-change,broadening=AWS::SNS::Topic']);
 
     expect(question()).toBeDefined();
-    expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic OldTopic OldTopic will be destroyed'));
+    expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
   });
 
   test('--require-approval any-change does not prompt when all changes are allowed', async () => {

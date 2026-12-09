@@ -101,14 +101,14 @@ describe('formatDestructiveChange', () => {
     })).toEqual('MyStack: AWS::S3::Bucket MyBucket will be replaced');
   });
 
-  test('shows the construct path like the diff does, without the stack and a trailing Resource', () => {
+  test('shows the construct path like the diff does, with the stack and without a trailing Resource', () => {
     expect(formatDestructiveChange({
       stackName: 'MyStack',
       logicalId: 'MyConstructBucketF68F3FF0',
       resourceType: 'AWS::S3::Bucket',
       constructPath: '/MyStack/MyConstruct/Bucket/Resource',
       impact: ResourceImpact.WILL_REPLACE,
-    })).toEqual('MyStack: AWS::S3::Bucket MyConstruct/Bucket MyConstructBucketF68F3FF0 will be replaced');
+    })).toEqual('MyStack: AWS::S3::Bucket MyStack/MyConstruct/Bucket MyConstructBucketF68F3FF0 will be replaced');
   });
 
   test('keeps a single-component construct path as is', () => {

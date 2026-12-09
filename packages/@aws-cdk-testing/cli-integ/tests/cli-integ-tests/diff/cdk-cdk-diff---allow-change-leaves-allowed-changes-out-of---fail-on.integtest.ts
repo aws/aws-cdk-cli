@@ -23,7 +23,7 @@ integTest(
 
     // THEN - the replacement still fails the diff, and the deletion is listed as allowed
     expect(partlyAllowed).toContain('Found 1 destructive change(s) (--fail-on=destructive)');
-    expect(partlyAllowed).toMatch(/: AWS::SQS::Queue ReplacedQueue ReplacedQueue\w+ will be replaced/);
+    expect(partlyAllowed).toMatch(/: AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ will be replaced/);
     expect(partlyAllowed).toContain(`${stackName}/RemovedQueue (allowed by '${stackName}/RemovedQueue')`);
 
     // WHEN - the replacement is allowed too, by the property that causes it. Whether the property
@@ -41,8 +41,8 @@ integTest(
     expect(allAllowed).not.toContain('Found');
 
     // ...but the diff itself still shows both changes (`[~] ... replace`, `[-] ... destroy`)
-    expect(allAllowed).toMatch(/AWS::SQS::Queue ReplacedQueue ReplacedQueue\w+ replace/);
-    expect(allAllowed).toMatch(/AWS::SQS::Queue RemovedQueue RemovedQueue\w+ destroy/);
+    expect(allAllowed).toMatch(/AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ replace/);
+    expect(allAllowed).toMatch(/AWS::SQS::Queue \S+\/RemovedQueue RemovedQueue\w+ destroy/);
 
     // WHEN - only a property that is allowed changes, with --fail-on=any-change
     const onlyAllowedProperty = await fixture.cdk([
