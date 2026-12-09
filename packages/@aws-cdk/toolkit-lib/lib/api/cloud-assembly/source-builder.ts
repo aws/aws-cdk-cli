@@ -630,6 +630,7 @@ export abstract class CloudAssemblySourceBuilder {
           await using execution = await ExecutionEnvironment.create(services, {
             outdir,
             resolveDefaultAppEnv: options.resolveDefaultEnvironment ?? true,
+            keepTemporaryOutdir: options.disposeOutdir === false,
           });
 
           const fullContext = {
