@@ -92,7 +92,7 @@ export class ExecutionEnvironment implements AsyncDisposable {
    *
    * After a successful execution, this object no longer disposes the outdir.
    */
-  public get shouldDisposeOutDir(): boolean {
+  private get shouldDisposeOutDir(): boolean {
     return this.shouldClean && !this.successful;
   }
 

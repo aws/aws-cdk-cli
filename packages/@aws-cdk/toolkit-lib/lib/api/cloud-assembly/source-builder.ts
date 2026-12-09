@@ -659,7 +659,7 @@ export abstract class CloudAssemblySourceBuilder {
             });
 
             const success = await execution.markSuccessful();
-            const deleteOnDispose = options.disposeOutdir ?? execution.shouldDisposeOutDir;
+            const deleteOnDispose = options.disposeOutdir ?? false;
             return new ReadableCloudAssembly(asm, success.readLock, { deleteOnDispose });
           } finally {
             await cleanupContextOverflow();
