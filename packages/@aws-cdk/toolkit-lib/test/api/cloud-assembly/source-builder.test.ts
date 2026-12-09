@@ -1,6 +1,6 @@
 import * as os from 'os';
 import * as path from 'path';
-import { App } from 'aws-cdk-lib/core';
+import { App, Stack } from 'aws-cdk-lib/core';
 import * as fs from 'fs-extra';
 import { MemoryContext } from '../../../lib';
 import * as environment from '../../../lib/api/cloud-assembly/environment';
@@ -180,6 +180,30 @@ describe('fromAssemblyBuilder', () => {
 
     // THEN
     expect(await fs.pathExists(explicitDir)).toBeTruthy();
+  });
+
+  test('only disposes temporary outdir when builder writes the assembly elsewhere', async () => {
+    // GIVEN
+    await using synthDir = autoCleanOutDir();
+    const builderDir = path.join(synthDir.dir, 'builder.dir');
+    let tempOutdir: string | undefined;
+    const cx = await toolkit.fromAssemblyBuilder(async (props) => {
+      tempOutdir = props.outdir;
+      const app = new App({ outdir: builderDir });
+      new Stack(app, 'Stack1');
+      return app.synth();
+    }, {
+      resolveDefaultEnvironment: false,
+    });
+
+    // WHEN
+    const asm = await toolkit.synth(cx);
+    await asm.dispose();
+
+    // THEN
+    expect(asm.cloudAssembly.directory).toEqual(builderDir);
+    expect(await fs.pathExists(builderDir)).toBeTruthy();
+    expect(tempOutdir && await fs.pathExists(tempOutdir)).toBe(false);
   });
 
   test('cleans up temporary outdir when builder fails', async () => {
