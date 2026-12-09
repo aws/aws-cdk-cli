@@ -43,7 +43,7 @@ __metadata:
     chalk: "npm:^4"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.1.1"
+    cross-spawn: "npm:^7.1.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
     eslint-import-resolver-typescript: "npm:^4.4.5"
@@ -133,7 +133,7 @@ __metadata:
     aws-sdk-client-mock-jest: "npm:^4.1.0"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.1.1"
+    cross-spawn: "npm:^7.1.2"
     esbuild: "npm:^0.28.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
@@ -471,7 +471,7 @@ __metadata:
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.1.1"
+    cross-spawn: "npm:^7.1.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
     eslint-import-resolver-typescript: "npm:^4.4.5"
@@ -564,7 +564,7 @@ __metadata:
     chokidar: "npm:^4"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.1.1"
+    cross-spawn: "npm:^7.1.2"
     esbuild: "npm:^0.28.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
@@ -6026,7 +6026,7 @@ __metadata:
     chokidar: "npm:^4"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.1.1"
+    cross-spawn: "npm:^7.1.2"
     decamelize: "npm:^5"
     enquirer: "npm:^2.4.1"
     esbuild: "npm:^0.28.2"
@@ -7230,14 +7230,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cross-spawn@npm:^7.1.1":
-  version: 7.1.1
-  resolution: "cross-spawn@npm:7.1.1"
+"cross-spawn@npm:^7.1.2":
+  version: 7.1.2
+  resolution: "cross-spawn@npm:7.1.2"
   dependencies:
     path-key: "npm:^3.1.0"
     shebang-command: "npm:^2.0.0"
     which: "npm:^2.0.1"
-  checksum: 10c0/00f2f11c442b7e921e84f1a0948c93fd5fab5d6d4578bf380fa42241c7e9d4fd4ed94596ef2e4dd9175478acff6ea3d5a2689d2a1ce763637b931952da934ad7
+  checksum: 10c0/cecdc14aceff68436dd7472d0a64dc26c7e60bdd976089380c0ec2fccb8fe6ac31a9c4832f573f28b4b6e4c8c091baae8ea93ce4254ad26934b590cad26680d1
   languageName: node
   linkType: hard
 

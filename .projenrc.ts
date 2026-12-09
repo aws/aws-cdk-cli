@@ -752,7 +752,7 @@ const tools = defineTools({
   parent: repo,
   tools: {
     'subprocess': {
-      deps: ['cross-spawn@^7.1.1'],
+      deps: ['cross-spawn'],
       devDeps: ['@types/cross-spawn'],
     },
     'zip': {
