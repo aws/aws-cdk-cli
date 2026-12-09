@@ -7,7 +7,7 @@ The project uses [Projen](https://github.com/projen/projen) for project configur
 ## Tech Stack
 
 - **Language**: TypeScript (version 5.8)
-- **Runtime**: Node.js (minimum version 18.0.0)
+- **Runtime**: Node.js (minimum version 22.0.0)
 - **Package Manager**: Yarn with workspaces
 - **Monorepo Management**: NX for task orchestration and caching
 - **Testing**: Jest for unit tests
