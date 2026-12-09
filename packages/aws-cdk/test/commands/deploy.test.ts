@@ -414,6 +414,18 @@ describe('--allow-change', () => {
     expect(question()).toBeDefined();
   });
 
+  test('--require-approval any-change prompts when the outputs change too', async () => {
+    toolkit = await makeToolkit([{ ...STACK_A, template: { ...STACK_A.template, Outputs: { Out: { Value: 'new' } } } }]);
+    recorder = IoHostRecorder.create(ioHost);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+    prepareWithChanges(addTemplateName);
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(question()).toBeDefined();
+  });
+
   describe('--require-approval any-change with allowed properties', () => {
     const fn = (s3Key: string) => ({
       Type: 'AWS::Lambda::Function',

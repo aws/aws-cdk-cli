@@ -240,6 +240,47 @@ export class ChangeAllowance {
   }
 
   /**
+   * Whether every change of a change set is allowed for a check
+   *
+   * The template diff does not show every change of a change set, for example a property value that CloudFormation
+   * only finds when it resolves a parameter. So this looks at the change set itself: every change must be to a
+   * resource that is allowed as a whole, or every detail of the change must be at a property path that is allowed.
+   * Anything else, such as a change to a nested stack's contents, is not allowed.
+   *
+   * @param changeSet - the change set of a single stack, without the change sets of its nested stacks
+   * @param check - the check to look at the rules for
+   * @param constructPaths - construct paths of the resources of the stack, indexed by logical ID
+   */
+  public isChangeSetAllowed(changeSet: DescribeChangeSetOutput, check: ChangeCheck, constructPaths: Record<string, string>): boolean {
+    const rules = this.rules.filter(r => r.checks.includes(check));
+    const changes = changeSet.Changes ?? [];
+    return changes.length > 0 && changes.every((change) => {
+      const resourceChange = change.ResourceChange;
+      const logicalId = resourceChange?.LogicalResourceId;
+      if (change.Type !== 'Resource' || !logicalId) {
+        return false;
+      }
+      if (resourceChange.ResourceType === 'AWS::CDK::Metadata') {
+        // Left out of the diff and of the any-change check, as it only records how the stack was made
+        return true;
+      }
+
+      const matching = rules.filter(r => matchesResource(r, [resourceChange.ResourceType], constructPaths[logicalId]));
+      if (matching.some(r => r.property === undefined)) {
+        return true;
+      }
+      const details = resourceChange.Details ?? [];
+      if (resourceChange.ResourceType === 'AWS::CloudFormation::Stack' || resourceChange.Action !== 'Modify' || details.length === 0) {
+        return false;
+      }
+      return details.every((detail) => {
+        const path = detailPath(detail.Target);
+        return path !== undefined && matching.some(r => matchesProperty(r.property!, path));
+      });
+    });
+  }
+
+  /**
    * Return the diff without the changes that are allowed for the given check
    *
    * The original diff is not modified. If a property change is allowed, the new template value of that property is
@@ -496,41 +537,19 @@ export function formatAllowedChange(change: AllowedChange): string {
 }
 
 /**
- * Whether every change of a change set was allowed for a check
- *
- * The template diff does not show every change of a change set, for example changes that CloudFormation only
- * finds when it resolves the template. So the changes are taken from the change set itself: each one must be a
- * resource change that was allowed as a whole, or whose changed properties were all allowed.
- *
- * @param changeSet - the change set of a single stack, without nested stacks
- * @param allowed - the changes that were allowed for the check in that stack
+ * The property path that a change set detail changes, or `undefined` if it does not change a property
  */
-export function isChangeSetAllowed(changeSet: DescribeChangeSetOutput, allowed: AllowedChange[]): boolean {
-  const allowedResources = new Set(allowed.filter(c => c.property === undefined).map(c => c.logicalId));
-  const allowedProperties = new Map<string, Set<string>>();
-  for (const c of allowed.filter(a => a.property !== undefined)) {
-    allowedProperties.set(c.logicalId, (allowedProperties.get(c.logicalId) ?? new Set()).add(c.property!));
+function detailPath(target: { Attribute?: string; Name?: string; Path?: string } | undefined): string[] | undefined {
+  if (target?.Attribute === 'Tags') {
+    return ['Tags'];
   }
-
-  const changes = changeSet.Changes ?? [];
-  return changes.length > 0 && changes.every((change) => {
-    const resourceChange = change.ResourceChange;
-    const logicalId = resourceChange?.LogicalResourceId;
-    if (change.Type !== 'Resource' || !logicalId) {
-      return false;
-    }
-    if (resourceChange.ResourceType === 'AWS::CDK::Metadata') {
-      // Left out of the diff and of the any-change check, as it only records how the stack was made
-      return true;
-    }
-    if (allowedResources.has(logicalId)) {
-      return true;
-    }
-    const properties = allowedProperties.get(logicalId);
-    const details = resourceChange.Details ?? [];
-    return properties !== undefined && details.length > 0 && details.every((detail) => {
-      const name = detail.Target?.Attribute === 'Tags' ? 'Tags' : detail.Target?.Attribute === 'Properties' ? detail.Target.Name : undefined;
-      return name !== undefined && properties.has(name);
-    });
-  });
+  if (target?.Attribute !== 'Properties') {
+    return undefined;
+  }
+  // `Path` is only set when the change set was described with property values, as in `/Properties/Code/S3Key`
+  const path = target.Path?.split('/').filter(Boolean);
+  if (path && path[0] === 'Properties' && path.length > 1) {
+    return path.slice(1);
+  }
+  return target.Name ? [target.Name] : undefined;
 }

@@ -1,5 +1,5 @@
 import { fullDiff, ResourceImpact } from '@aws-cdk/cloudformation-diff';
-import { ChangeAllowance, formatAllowedChange, isChangeSetAllowed, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
+import { ChangeAllowance, formatAllowedChange, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
 import { findDestructiveChanges } from '../../../lib/api/diff/destructive-changes';
 import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
 import { PermissionChangeType } from '../../../lib/payloads';
@@ -436,32 +436,58 @@ describe('DiffFormatter with allowChange', () => {
   });
 });
 
-describe('isChangeSetAllowed', () => {
-  const allowed = [
-    { stackName: 'S', logicalId: 'Deployment', rule: 'AWS::ApiGateway::Deployment' },
-    { stackName: 'S', logicalId: 'Fn', property: 'Code', rule: 'AWS::Lambda::Function#Code' },
-    { stackName: 'S', logicalId: 'Fn', property: 'Tags', rule: 'AWS::Lambda::Function#Tags' },
-  ];
-  const change = (logicalId: string, resourceType: string, details?: Array<{ Attribute: any; Name?: string }>) => ({
-    Type: 'Resource' as const,
-    ResourceChange: { LogicalResourceId: logicalId, ResourceType: resourceType, Details: details?.map(target => ({ Target: target })) },
+describe('ChangeAllowance.isChangeSetAllowed', () => {
+  const allowance = new ChangeAllowance([
+    'AWS::ApiGateway::Deployment',
+    'MyStack/MyFunction#Code',
+    'MyStack/MyFunction#Environment.Variables.B',
+    '**#Tags',
+    'AWS::CloudFormation::Stack#Parameters',
+    'destructive=AWS::SNS::Topic',
+  ]);
+  const paths = { Fn: '/MyStack/MyFunction/Resource' };
+  type Target = { Attribute: any; Name?: string; Path?: string };
+  const change = (logicalId: string, resourceType: string, targets?: Target[], action = 'Modify') => ({
+    Type: 'Resource',
+    ResourceChange: {
+      Action: action,
+      LogicalResourceId: logicalId,
+      ResourceType: resourceType,
+      Details: targets?.map(target => ({ Target: target })),
+    },
   });
+  const fnChange = (...targets: Target[]) => change('Fn', 'AWS::Lambda::Function', targets);
 
-  test.each([
-    ['a resource allowed as a whole', [change('Deployment', 'AWS::ApiGateway::Deployment')], true],
-    ['allowed properties and tags', [change('Fn', 'AWS::Lambda::Function', [{ Attribute: 'Properties', Name: 'Code' }, { Attribute: 'Tags' }])], true],
+  const cases: Array<[string, unknown[], boolean]> = [
+    ['a resource allowed as a whole, whatever changed', [change('Deployment', 'AWS::ApiGateway::Deployment', [], 'Remove')], true],
+    ['an allowed top-level property', [fnChange({ Attribute: 'Properties', Name: 'Code', Path: '/Properties/Code/S3Key' })], true],
+    ['an allowed top-level property without a path', [fnChange({ Attribute: 'Properties', Name: 'Code' })], true],
+    ['an allowed nested property', [fnChange({ Attribute: 'Properties', Name: 'Environment', Path: '/Properties/Environment/Variables/B' })], true],
+    ['tags allowed on any resource', [fnChange({ Attribute: 'Tags' })], true],
     ['the CDK metadata resource', [change('Deployment', 'AWS::ApiGateway::Deployment'), change('CDKMetadata', 'AWS::CDK::Metadata')], true],
-    ['another property', [change('Fn', 'AWS::Lambda::Function', [{ Attribute: 'Properties', Name: 'Timeout' }])], false],
-    ['a resource change without details', [change('Fn', 'AWS::Lambda::Function')], false],
-    ['a change that was not allowed', [change('Deployment', 'AWS::ApiGateway::Deployment'), change('Other', 'AWS::SNS::Topic')], false],
-    ['a nested stack', [change('Deployment', 'AWS::CloudFormation::Stack')], true],
+    // A nested rule does not allow other changes under the same top-level property, such as one from a parameter
+    ['another nested property', [fnChange(
+      { Attribute: 'Properties', Name: 'Environment', Path: '/Properties/Environment/Variables/B' },
+      { Attribute: 'Properties', Name: 'Environment', Path: '/Properties/Environment/Variables/A' },
+    )], false],
+    ['a nested rule without a path to compare', [fnChange({ Attribute: 'Properties', Name: 'Environment' })], false],
+    ['another property', [fnChange({ Attribute: 'Properties', Name: 'Timeout', Path: '/Properties/Timeout' })], false],
+    ...['Metadata', 'CreationPolicy', 'UpdatePolicy', 'DeletionPolicy', 'UpdateReplacePolicy', 'Condition'].map(attribute =>
+      [`a change to ${attribute}`, [fnChange({ Attribute: attribute })], false] as [string, unknown[], boolean]),
+    ['a resource change without details', [fnChange()], false],
+    ['adding a resource that is only allowed by property', [change('Fn', 'AWS::Lambda::Function', [], 'Add')], false],
+    // The contents of a nested stack are in its own change set
+    ['a nested stack only allowed by property', [change('Nested', 'AWS::CloudFormation::Stack', [{ Attribute: 'Properties', Name: 'Parameters' }])], false],
+    ['a resource only allowed for another check', [change('Topic', 'AWS::SNS::Topic', [], 'Remove')], false],
+    ['a change that was not allowed', [change('Deployment', 'AWS::ApiGateway::Deployment'), change('Other', 'AWS::SQS::Queue')], false],
     ['no changes', [], false],
-  ])('%s', (_, changes, expected) => {
-    expect(isChangeSetAllowed({ Changes: changes } as any, allowed)).toBe(expected);
+  ];
+  test.each(cases)('%s', (_, changes, expected) => {
+    expect(allowance.isChangeSetAllowed({ Changes: changes } as any, 'any-change', paths)).toBe(expected);
   });
 
   test('a change that is not a resource change', () => {
-    expect(isChangeSetAllowed({ Changes: [{ Type: 'Other' }] } as any, allowed)).toBe(false);
+    expect(allowance.isChangeSetAllowed({ Changes: [{ Type: 'Other' }] } as any, 'any-change', paths)).toBe(false);
   });
 });
 
