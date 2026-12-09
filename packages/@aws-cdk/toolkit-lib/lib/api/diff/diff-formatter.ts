@@ -14,6 +14,7 @@ import { PermissionChangeType } from '../../payloads';
 import type { NestedStackTemplates, Template } from '../cloudformation';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
+import type { AllowedChange, ChangeAllowance, ChangeCheck } from './allow-change';
 
 /**
  * Output of formatSecurityDiff
@@ -46,6 +47,13 @@ interface FormatStackDiffOutput {
   readonly numStacksWithChanges: number;
 
   /**
+   * Number of stacks with diff changes that are not allowed for the any-change check by `allowChange`
+   *
+   * The same as `numStacksWithChanges` if no changes are allowed.
+   */
+  readonly numStacksWithCheckedChanges: number;
+
+  /**
    * Complete formatted diff
    */
   readonly formattedDiff: string;
@@ -60,6 +68,16 @@ interface DiffFormatterProps {
    * Includes the old/current state of the stack as well as the new state.
    */
   readonly templateInfo: TemplateInfo;
+
+  /**
+   * Changes to leave out of the checks: `numStacksWithChanges` of `formatStackDiff()` (any-change),
+   * `formatSecurityDiff()` (broadening) and `diffsForCheck('destructive')`
+   *
+   * The same instance can be shared between formatters, to find the rules that do not match any change.
+   *
+   * @default - no changes are allowed
+   */
+  readonly allowChange?: ChangeAllowance;
 }
 
 /**
@@ -187,8 +205,21 @@ export class DiffFormatter {
    */
   private readonly paths = new Map<string, Record<string, string>>();
 
+  private readonly allowChange?: ChangeAllowance;
+
+  /**
+   * Diffs without the changes allowed for a check, indexed by check and stack name.
+   */
+  private readonly checked = new Map<ChangeCheck, Map<string, TemplateDiff>>();
+
+  /**
+   * Changes that were left out of each check.
+   */
+  private readonly allowed = new Map<ChangeCheck, AllowedChange[]>();
+
   constructor(props: DiffFormatterProps) {
     this.templateInfo = props.templateInfo;
+    this.allowChange = props.allowChange;
     this.stackName = props.templateInfo.newTemplate.displayName ?? props.templateInfo.newTemplate.stackName;
     this.isImport = props.templateInfo.isImport ?? false;
     this.mappings = props.templateInfo.mappings ?? {};
@@ -218,6 +249,40 @@ export class DiffFormatter {
    */
   public get constructPaths(): Record<string, Record<string, string>> {
     return Object.fromEntries(this.paths);
+  }
+
+  /**
+   * The diffs as shown to the user by `formatStackDiff()`, without the changes that are allowed for the given check.
+   *
+   * Call `formatStackDiff()` first, which decides what is shown.
+   */
+  public diffsForCheck(check: ChangeCheck): Record<string, TemplateDiff> {
+    return Object.fromEntries(Object.entries(this.displayedDiffs).map(([stackName, diff]) =>
+      [stackName, this.checkedDiff(diff, stackName, this.paths.get(stackName) ?? {}, check)]));
+  }
+
+  /**
+   * The changes that were left out of the given check because of `allowChange`, in the order they were found.
+   */
+  public allowedChanges(check: ChangeCheck): AllowedChange[] {
+    return this.allowed.get(check) ?? [];
+  }
+
+  /**
+   * Leave the changes that are allowed for a check out of a stack diff. Results are cached by check and stack name.
+   */
+  private checkedDiff(diff: TemplateDiff, stackName: string, constructPaths: Record<string, string>, check: ChangeCheck): TemplateDiff {
+    if (!this.allowChange || this.allowChange.isEmpty) {
+      return diff;
+    }
+    const cache = this.checked.get(check) ?? new Map<string, TemplateDiff>();
+    this.checked.set(check, cache);
+    if (!cache.has(stackName)) {
+      const result = this.allowChange.apply(diff, stackName, constructPaths, check);
+      cache.set(stackName, result.diff);
+      this.allowed.set(check, [...this.allowedChanges(check), ...result.allowed]);
+    }
+    return cache.get(stackName)!;
   }
 
   /**
@@ -254,6 +319,7 @@ export class DiffFormatter {
       ...logicalIdMap,
     };
     this.paths.set(stackName, pathMap);
+    this.allowChange?.recordResources([oldTemplate, newTemplate], pathMap);
     return pathMap;
   }
 
@@ -291,6 +357,7 @@ export class DiffFormatter {
 
     const stream = new StringWriteStream();
     let numStacksWithChanges = 0;
+    let numStacksWithCheckedChanges = 0;
     let formattedDiff = '';
     let filteredChangesCount = 0;
 
@@ -327,6 +394,9 @@ export class DiffFormatter {
 
       if (!activeDiff.isEmpty) {
         numStacksWithChanges++;
+        if (!this.checkedDiff(activeDiff, stackName, pathMap, 'any-change').isEmpty) {
+          numStacksWithCheckedChanges++;
+        }
 
         formatDifferences(stream, activeDiff, pathMap, options.contextLines);
       } else if (!options.quiet) {
@@ -354,10 +424,11 @@ export class DiffFormatter {
         logicalIdMap: {},
       }, options);
       numStacksWithChanges += nextDiff.numStacksWithChanges;
+      numStacksWithCheckedChanges += nextDiff.numStacksWithCheckedChanges;
       formattedDiff += nextDiff.formattedDiff;
     }
 
-    return { numStacksWithChanges, formattedDiff };
+    return { numStacksWithChanges, numStacksWithCheckedChanges, formattedDiff };
   }
 
   /**
@@ -389,8 +460,10 @@ export class DiffFormatter {
   }, options: FormatSecurityDiffOptions = {}): FormatSecurityDiffOutput {
     const { oldTemplate, newTemplate, stackName, nestedStacks, changeSet, logicalIdMap, environmentString } = params;
 
-    const diff = this.computeDiff(stackName, oldTemplate, newTemplate, changeSet, this.mappings);
-    this.recordPaths(stackName, oldTemplate, newTemplate, logicalIdMap ?? {});
+    const pathMap = this.recordPaths(stackName, oldTemplate, newTemplate, logicalIdMap ?? {});
+    // Changes allowed for the broadening check are left out of the security diff, as they need no approval
+    const diff = this.checkedDiff(
+      this.computeDiff(stackName, oldTemplate, newTemplate, changeSet, this.mappings), stackName, pathMap, 'broadening');
     const permissionChangeType = permissionTypeFromDiff(diff);
 
     const stream = new StringWriteStream();

@@ -1,0 +1,394 @@
+import { fullDiff, ResourceImpact } from '@aws-cdk/cloudformation-diff';
+import { ChangeAllowance, formatAllowedChange, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
+import { findDestructiveChanges } from '../../../lib/api/diff/destructive-changes';
+import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
+import { PermissionChangeType } from '../../../lib/payloads';
+
+const path = (p: string) => ({ 'aws:cdk:path': p });
+
+function policy(actions: string[]) {
+  return {
+    Version: '2012-10-17',
+    Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }],
+  };
+}
+
+describe('parseAllowChange', () => {
+  test('a selector without checks is allowed for all checks', () => {
+    expect(parseAllowChange('AWS::ApiGateway::Deployment')).toEqual({
+      text: 'AWS::ApiGateway::Deployment',
+      checks: ['any-change', 'broadening', 'destructive'],
+      matchesType: true,
+      resource: 'AWS::ApiGateway::Deployment',
+    });
+  });
+
+  test('checks, construct path and property', () => {
+    expect(parseAllowChange('destructive,broadening=MyStack/MyFunction/**#Code.S3Key')).toEqual({
+      text: 'destructive,broadening=MyStack/MyFunction/**#Code.S3Key',
+      checks: ['destructive', 'broadening'],
+      matchesType: false,
+      resource: 'MyStack/MyFunction/**',
+      property: 'Code.S3Key',
+    });
+  });
+
+  test('leading and trailing slashes of a construct path are ignored', () => {
+    expect(parseAllowChange('/MyStack/MyApi/').resource).toEqual('MyStack/MyApi');
+  });
+
+  test('text before "=" that is not a list of lowercase words is part of the selector', () => {
+    expect(parseAllowChange('MyStack/a=b')).toEqual(expect.objectContaining({
+      checks: ['any-change', 'broadening', 'destructive'],
+      resource: 'MyStack/a=b',
+    }));
+  });
+
+  test.each([
+    ['', 'the value is empty'],
+    [' AWS::S3::Bucket', 'whitespace'],
+    ['destrucitve=AWS::S3::Bucket', "unknown check 'destrucitve'"],
+    ['destructive=', 'it must select a resource type or a construct path'],
+    ['/', 'it must select a resource type or a construct path'],
+    ['#Tags', 'it must select a resource type or a construct path'],
+    ['!MyStack/**', 'negated selectors are not supported'],
+    ['MyStack/MyFunction#', 'the property after "#"'],
+    ['MyStack/MyFunction#.Code', 'the property after "#"'],
+    ['MyStack/MyFunction#!Code', 'the property after "#"'],
+  ])('rejects %j', (text, message) => {
+    expect(() => parseAllowChange(text)).toThrow(message);
+  });
+});
+
+describe('validateAllowChange', () => {
+  test('undefined means no values', () => {
+    expect(validateAllowChange(undefined)).toBeUndefined();
+  });
+
+  test('numbers are turned into strings', () => {
+    expect(validateAllowChange(['AWS::S3::Bucket', 123])).toEqual(['AWS::S3::Bucket', '123']);
+  });
+
+  test.each([
+    ['AWS::S3::Bucket', 'must be a list of values'],
+    [[{}], 'must be a string'],
+    [['destrucitve=AWS::S3::Bucket'], "unknown check 'destrucitve'"],
+  ])('rejects %j', (values, message) => {
+    expect(() => validateAllowChange(values)).toThrow(message);
+  });
+});
+
+describe('ChangeAllowance', () => {
+  test('without rules, the diff is returned as is', () => {
+    const diff = fullDiff({ Resources: {} }, { Resources: { Topic: { Type: 'AWS::SNS::Topic' } } });
+    const allowance = new ChangeAllowance([]);
+
+    expect(allowance.isEmpty).toBe(true);
+    expect(allowance.apply(diff, 'MyStack', {}, 'any-change')).toEqual({ diff, allowed: [] });
+  });
+
+  test('a resource type rule leaves all changes to resources of that type out', () => {
+    const diff = fullDiff(
+      { Resources: { Deployment: { Type: 'AWS::ApiGateway::Deployment', Properties: { RestApiId: 'a' } } } },
+      {
+        Resources: {
+          Deployment2: { Type: 'AWS::ApiGateway::Deployment', Properties: { RestApiId: 'a' }, Metadata: path('MyStack/MyApi/Deployment/Resource') },
+          Topic: { Type: 'AWS::SNS::Topic' },
+        },
+      },
+    );
+
+    const result = new ChangeAllowance(['AWS::ApiGateway::*']).apply(diff, 'MyStack', {}, 'any-change');
+
+    expect(result.diff.resources.logicalIds).toEqual(['Topic']);
+    expect(result.allowed).toEqual([
+      { stackName: 'MyStack', logicalId: 'Deployment', resourceType: 'AWS::ApiGateway::Deployment', rule: 'AWS::ApiGateway::*' },
+      {
+        stackName: 'MyStack',
+        logicalId: 'Deployment2',
+        resourceType: 'AWS::ApiGateway::Deployment',
+        constructPath: 'MyStack/MyApi/Deployment/Resource',
+        rule: 'AWS::ApiGateway::*',
+      },
+    ]);
+    // The original diff is not modified
+    expect(diff.resources.logicalIds).toHaveLength(3);
+  });
+
+  test('a construct path rule matches the full path, with or without the default child, but not without the stack', () => {
+    const diff = fullDiff(
+      { Resources: {} },
+      {
+        Resources: {
+          Deployment: { Type: 'AWS::ApiGateway::Deployment', Metadata: path('/MyStack/MyApi/Deployment/Resource') },
+          Stage: { Type: 'AWS::ApiGateway::Stage', Metadata: path('/MyStack/MyApi/Stage/Resource') },
+        },
+      },
+    );
+
+    for (const rule of ['MyStack/MyApi/Deployment', 'MyStack/MyApi/Deployment/Resource', 'MyStack/*/Deployment']) {
+      expect(new ChangeAllowance([rule]).apply(diff, 'MyStack', {}, 'any-change').diff.resources.logicalIds).toEqual(['Stage']);
+    }
+    expect(new ChangeAllowance(['MyApi/Deployment']).apply(diff, 'MyStack', {}, 'any-change').diff.resources.logicalIds)
+      .toEqual(['Deployment', 'Stage']);
+    expect(new ChangeAllowance(['MyStack/MyApi/**']).apply(diff, 'MyStack', {}, 'any-change').diff.isEmpty).toBe(true);
+  });
+
+  test('construct paths passed in take precedence over the metadata', () => {
+    const diff = fullDiff({ Resources: {} }, { Resources: { Topic: { Type: 'AWS::SNS::Topic', Metadata: path('MyStack/Old') } } });
+
+    const result = new ChangeAllowance(['MyStack/New']).apply(diff, 'MyStack', { Topic: '/MyStack/New' }, 'any-change');
+
+    expect(result.diff.isEmpty).toBe(true);
+    expect(result.allowed).toEqual([expect.objectContaining({ constructPath: '/MyStack/New' })]);
+  });
+
+  test('a rule is only applied to the checks it lists', () => {
+    const diff = fullDiff({ Resources: {} }, { Resources: { Topic: { Type: 'AWS::SNS::Topic' } } });
+    const allowance = new ChangeAllowance(['destructive,broadening=AWS::SNS::Topic']);
+
+    expect(allowance.apply(diff, 'MyStack', {}, 'any-change').diff.isEmpty).toBe(false);
+    expect(allowance.apply(diff, 'MyStack', {}, 'destructive').diff.isEmpty).toBe(true);
+    expect(allowance.apply(diff, 'MyStack', {}, 'broadening').diff.isEmpty).toBe(true);
+  });
+
+  describe('property rules', () => {
+    const oldFunction = {
+      Type: 'AWS::Lambda::Function',
+      Properties: { Code: { S3Bucket: 'bucket', S3Key: 'old.zip' }, Timeout: 3 },
+      Metadata: path('MyStack/MyFunction/Resource'),
+    };
+
+    test('leave a property change out when all of its differences are allowed', () => {
+      const diff = fullDiff(
+        { Resources: { Fn: oldFunction } },
+        { Resources: { Fn: { ...oldFunction, Properties: { ...oldFunction.Properties, Code: { S3Bucket: 'bucket', S3Key: 'new.zip' } } } } },
+      );
+
+      for (const rule of ['AWS::Lambda::Function#Code', 'MyStack/MyFunction#Code.S3Key', 'MyStack/MyFunction#Code.*', '**#Code']) {
+        const result = new ChangeAllowance([rule]).apply(diff, 'MyStack', {}, 'any-change');
+        expect(result.diff.isEmpty).toBe(true);
+        expect(result.allowed).toEqual([expect.objectContaining({ logicalId: 'Fn', property: 'Code', rule })]);
+      }
+    });
+
+    test('keep a property change when some of its differences are not allowed', () => {
+      const diff = fullDiff(
+        { Resources: { Fn: oldFunction } },
+        { Resources: { Fn: { ...oldFunction, Properties: { ...oldFunction.Properties, Code: { S3Bucket: 'other', S3Key: 'new.zip' } } } } },
+      );
+
+      const result = new ChangeAllowance(['MyStack/MyFunction#Code.S3Key']).apply(diff, 'MyStack', {}, 'any-change');
+
+      expect(result.diff.resources.get('Fn').propertyUpdates).toHaveProperty('Code');
+      expect(result.allowed).toEqual([]);
+    });
+
+    test('keep the changes to other properties', () => {
+      const diff = fullDiff(
+        { Resources: { Fn: oldFunction } },
+        { Resources: { Fn: { ...oldFunction, Properties: { Code: { S3Bucket: 'bucket', S3Key: 'new.zip' }, Timeout: 10 } } } },
+      );
+
+      const result = new ChangeAllowance(['AWS::Lambda::Function#Code']).apply(diff, 'MyStack', {}, 'any-change');
+
+      expect(Object.keys(result.diff.resources.get('Fn').propertyUpdates)).toEqual(['Timeout']);
+    });
+
+    test('do not apply to added or removed resources', () => {
+      const diff = fullDiff({ Resources: {} }, { Resources: { Fn: oldFunction } });
+
+      const result = new ChangeAllowance(['AWS::Lambda::Function#Code']).apply(diff, 'MyStack', {}, 'any-change');
+
+      expect(result.diff.resources.logicalIds).toEqual(['Fn']);
+      expect(result.allowed).toEqual([]);
+    });
+
+    test('a replacement caused only by allowed properties is not destructive', () => {
+      const oldTable = { Type: 'AWS::DynamoDB::Table', Properties: { TableName: 'old', BillingMode: 'PROVISIONED' } };
+      const diff = fullDiff(
+        { Resources: { Table: oldTable } },
+        { Resources: { Table: { ...oldTable, Properties: { TableName: 'new', BillingMode: 'PAY_PER_REQUEST' } } } },
+      );
+      expect(diff.resources.get('Table').changeImpact).toEqual(ResourceImpact.WILL_REPLACE);
+
+      const result = new ChangeAllowance(['AWS::DynamoDB::Table#TableName']).apply(diff, 'MyStack', {}, 'destructive');
+
+      expect(result.diff.resources.get('Table').changeImpact).toEqual(ResourceImpact.WILL_UPDATE);
+      expect(findDestructiveChanges({ MyStack: result.diff })).toEqual([]);
+      expect(result.allowed).toEqual([expect.objectContaining({ logicalId: 'Table', property: 'TableName' })]);
+    });
+
+    test('a replacement that is not caused by an allowed property stays destructive and is not reported', () => {
+      const oldTable = { Type: 'AWS::DynamoDB::Table', Properties: { TableName: 'old', BillingMode: 'PROVISIONED' } };
+      const diff = fullDiff(
+        { Resources: { Table: oldTable } },
+        { Resources: { Table: { ...oldTable, Properties: { TableName: 'new', BillingMode: 'PAY_PER_REQUEST' } } } },
+      );
+
+      const result = new ChangeAllowance(['AWS::DynamoDB::Table#BillingMode']).apply(diff, 'MyStack', {}, 'destructive');
+
+      expect(result.diff.resources.get('Table').changeImpact).toEqual(ResourceImpact.WILL_REPLACE);
+      expect(result.allowed).toEqual([]);
+    });
+
+    test('allowed property changes are reset in the new template, so they are left out of security changes', () => {
+      const role = (actions: string[]) => ({
+        Type: 'AWS::IAM::Role',
+        Properties: {
+          AssumeRolePolicyDocument: policy(['sts:AssumeRole']),
+          Policies: [{ PolicyName: 'Inline', PolicyDocument: policy(actions) }],
+        },
+      });
+      const diff = fullDiff({ Resources: { Role: role(['s3:GetObject']) } }, { Resources: { Role: role(['s3:*']) } });
+      expect(diff.permissionsBroadened).toBe(true);
+
+      const result = new ChangeAllowance(['AWS::IAM::Role#Policies']).apply(diff, 'MyStack', {}, 'broadening');
+
+      expect(result.diff.permissionsAnyChanges).toBe(false);
+      expect(result.allowed).toEqual([expect.objectContaining({ logicalId: 'Role', property: 'Policies' })]);
+      expect(diff.permissionsBroadened).toBe(true);
+    });
+  });
+
+  describe('reporting', () => {
+    test('destructive: only changes that would have been destructive', () => {
+      const diff = fullDiff(
+        { Resources: { Replaced: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'a' } }, Updated: { Type: 'AWS::SQS::Queue', Properties: { DelaySeconds: 1 } } } },
+        { Resources: { Replaced: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'b' } }, Updated: { Type: 'AWS::SQS::Queue', Properties: { DelaySeconds: 2 } } } },
+      );
+
+      const result = new ChangeAllowance(['AWS::S3::Bucket', 'AWS::SQS::Queue']).apply(diff, 'MyStack', {}, 'destructive');
+
+      expect(result.diff.isEmpty).toBe(true);
+      expect(result.allowed.map(c => c.logicalId)).toEqual(['Replaced']);
+    });
+
+    test('broadening: only changes with security changes', () => {
+      const diff = fullDiff(
+        { Resources: { Policy: { Type: 'AWS::IAM::Policy', Properties: { PolicyName: 'p', Roles: ['MyRole'], PolicyDocument: policy(['s3:GetObject']) } } } },
+        {
+          Resources: {
+            Policy: { Type: 'AWS::IAM::Policy', Properties: { PolicyName: 'p', Roles: ['MyRole'], PolicyDocument: policy(['s3:*']) } },
+            Topic: { Type: 'AWS::SNS::Topic' },
+          },
+        },
+      );
+
+      expect(diff.permissionsBroadened).toBe(true);
+
+      const result = new ChangeAllowance(['AWS::IAM::Policy', 'AWS::SNS::Topic']).apply(diff, 'MyStack', {}, 'broadening');
+
+      expect(result.diff.permissionsAnyChanges).toBe(false);
+      expect(result.allowed.map(c => c.logicalId)).toEqual(['Policy']);
+    });
+  });
+
+  test('unmatchedRules lists the rules that select no resource of the recorded templates', () => {
+    const allowance = new ChangeAllowance(['AWS::SNS::Topic', 'MyStack/MyApi/**', 'MyApi/**', 'AWS::SQS::Queue#DelaySeconds']);
+    allowance.recordResources([
+      { Resources: { Topic: { Type: 'AWS::SNS::Topic' } } },
+      { Resources: { Deployment: { Type: 'AWS::ApiGateway::Deployment', Metadata: path('MyStack/MyApi/Deployment/Resource') } } },
+    ], {});
+
+    expect(allowance.unmatchedRules).toEqual(['MyApi/**', 'AWS::SQS::Queue#DelaySeconds']);
+  });
+});
+
+describe('formatAllowedChange', () => {
+  test('shows the change as a selector', () => {
+    expect(formatAllowedChange({
+      stackName: 'MyStack',
+      logicalId: 'Fn',
+      resourceType: 'AWS::Lambda::Function',
+      constructPath: '/MyStack/MyFunction/Resource',
+      property: 'Code',
+      rule: 'AWS::Lambda::Function#Code',
+    })).toEqual("MyStack/MyFunction#Code (allowed by 'AWS::Lambda::Function#Code')");
+  });
+
+  test('falls back to the stack, type and logical ID without a construct path', () => {
+    expect(formatAllowedChange({ stackName: 'MyStack', logicalId: 'Topic', resourceType: 'AWS::SNS::Topic', rule: 'AWS::SNS::Topic' }))
+      .toEqual("MyStack: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
+  });
+});
+
+describe('DiffFormatter with allowChange', () => {
+  const role = (actions: string[]) => ({
+    Type: 'AWS::IAM::Role',
+    Properties: {
+      AssumeRolePolicyDocument: policy(['sts:AssumeRole']),
+      Policies: [{ PolicyName: 'Inline', PolicyDocument: policy(actions) }],
+    },
+    Metadata: path('MyStack/MyRole/Resource'),
+  });
+  const oldTemplate = {
+    Resources: {
+      Role: role(['s3:GetObject']),
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'old' }, Metadata: path('MyStack/MyBucket/Resource') },
+    },
+  };
+  const newTemplate = {
+    Resources: {
+      Role: role(['s3:*']),
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'new' }, Metadata: path('MyStack/MyBucket/Resource') },
+    },
+  };
+  const formatter = (allowChange?: string[]) => new DiffFormatter({
+    templateInfo: {
+      oldTemplate,
+      newTemplate: { template: newTemplate, templateFile: 'template.json', stackName: 'MyStack', findMetadataByType: () => [] } as any,
+    },
+    allowChange: allowChange && new ChangeAllowance(allowChange),
+  });
+
+  test('without allowed changes, the checks see all changes', () => {
+    const f = formatter();
+    expect(f.formatStackDiff()).toEqual(expect.objectContaining({ numStacksWithChanges: 1, numStacksWithCheckedChanges: 1 }));
+    expect(f.formatSecurityDiff().permissionChangeType).toEqual(PermissionChangeType.BROADENING);
+    expect(findDestructiveChanges(f.diffsForCheck('destructive'))).toHaveLength(1);
+    expect(f.allowedChanges('any-change')).toEqual([]);
+  });
+
+  test('allowed changes are shown in the diff, but left out of the checks', () => {
+    const f = formatter(['MyStack/MyRole', 'MyStack/MyBucket']);
+
+    const stackDiff = f.formatStackDiff();
+    expect(stackDiff).toEqual(expect.objectContaining({ numStacksWithChanges: 1, numStacksWithCheckedChanges: 0 }));
+    expect(stackDiff.formattedDiff).toContain('MyBucket');
+
+    const securityDiff = f.formatSecurityDiff();
+    expect(securityDiff.permissionChangeType).toEqual(PermissionChangeType.NONE);
+    expect(securityDiff.formattedDiff).not.toContain('s3:*');
+
+    expect(findDestructiveChanges(f.diffsForCheck('destructive'))).toEqual([]);
+
+    expect(f.allowedChanges('any-change').map(c => c.logicalId)).toEqual(['Role', 'Bucket']);
+    expect(f.allowedChanges('broadening').map(c => c.logicalId)).toEqual(['Role']);
+    expect(f.allowedChanges('destructive').map(c => c.logicalId)).toEqual(['Bucket']);
+  });
+
+  test('allowed changes are only reported once, however often the diff is formatted', () => {
+    const f = formatter(['MyStack/MyBucket']);
+    f.formatStackDiff();
+    f.formatStackDiff();
+    f.diffsForCheck('destructive');
+    f.diffsForCheck('destructive');
+
+    expect(f.allowedChanges('any-change')).toHaveLength(1);
+    expect(f.allowedChanges('destructive')).toHaveLength(1);
+  });
+
+  test('records the resources of the stack for unmatchedRules', () => {
+    const allowance = new ChangeAllowance(['MyStack/MyBucket', 'MyStack/Missing']);
+    new DiffFormatter({
+      templateInfo: {
+        oldTemplate,
+        newTemplate: { template: newTemplate, templateFile: 'template.json', stackName: 'MyStack', findMetadataByType: () => [] } as any,
+      },
+      allowChange: allowance,
+    }).formatStackDiff();
+
+    expect(allowance.unmatchedRules).toEqual(['MyStack/Missing']);
+  });
+});

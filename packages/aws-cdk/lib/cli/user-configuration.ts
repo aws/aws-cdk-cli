@@ -341,6 +341,7 @@ export async function commandLineArgumentsToSettings(ioHelper: IoHelper, argv: A
     region: argv.region,
     plugin: argv.plugin,
     requireApproval: argv.requireApproval,
+    allowChange: argv.allowChange,
     toolkitStackName: argv.toolkitStackName,
     toolkitBucket: {
       bucketName: argv.bootstrapBucketName,

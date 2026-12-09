@@ -74,6 +74,8 @@ jest.mock('../../lib/cli/parse-command-line-arguments', () => ({
         _: ['deploy'],
         parameters: [],
       };
+    } else if (args.includes('diff')) {
+      result = { ...result, _: ['diff'], STACKS: [], parameters: [] };
     } else if (args.includes('publish-assets')) {
       result = { ...result, _: ['publish-assets'] };
 
@@ -807,5 +809,61 @@ describe('color output flag tests', () => {
   test('--no-color should take priority over --color', async () => {
     await exec(['--color', '--no-color', 'version']);
     expect(process.env.FORCE_COLOR).toBe('0');
+  });
+});
+
+describe('allowChange', () => {
+  let originalFromArgsAndFiles: typeof Configuration.fromArgsAndFiles;
+  let deploySpy: jest.SpyInstance;
+  let diffSpy: jest.SpyInstance;
+
+  // A Configuration mock whose settings hold the given `allowChange` value, as if read from cdk.json
+  function mockAllowChangeSetting(value: unknown) {
+    Configuration.fromArgsAndFiles = jest.fn().mockImplementation(() => ({
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockImplementation((key: string[]) => (key[0] === 'allowChange' ? value : undefined)),
+      },
+      context: {
+        get: jest.fn().mockReturnValue([]),
+      },
+    }));
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalFromArgsAndFiles = Configuration.fromArgsAndFiles;
+    deploySpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'deploy').mockResolvedValue();
+    diffSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'diff').mockResolvedValue(0);
+  });
+
+  afterEach(() => {
+    Configuration.fromArgsAndFiles = originalFromArgsAndFiles;
+    deploySpy.mockRestore();
+    diffSpy.mockRestore();
+  });
+
+  test('is passed to deploy', async () => {
+    mockAllowChangeSetting(['destructive=AWS::ApiGateway::Deployment']);
+
+    await exec(['deploy']);
+
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({ allowChange: ['destructive=AWS::ApiGateway::Deployment'] }));
+  });
+
+  test('is passed to diff', async () => {
+    mockAllowChangeSetting(['destructive=AWS::ApiGateway::Deployment']);
+
+    await exec(['diff']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({ allowChange: ['destructive=AWS::ApiGateway::Deployment'] }));
+  });
+
+  test.each([['deploy'], ['diff']])('rejects an invalid value before running %s', async (command) => {
+    mockAllowChangeSetting(['destrucitve=AWS::ApiGateway::Deployment']);
+
+    await expect(exec([command])).rejects.toThrow("unknown check 'destrucitve'");
+    expect(deploySpy).not.toHaveBeenCalled();
+    expect(diffSpy).not.toHaveBeenCalled();
   });
 });

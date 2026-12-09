@@ -260,6 +260,8 @@ that may require replacement is reported as "may be replaced", which also causes
 With `--security-only`, changes that are likely mangled non-ASCII characters are not filtered out,
 so they can also be reported as destructive.
 
+To leave changes that are expected out of `--fail-on`, see [Allowing expected changes](#allowing-expected-changes).
+
 The stack header shows the environment the stack will be deployed to. For environment-agnostic
 stacks this is the resolved account and region, not `unknown-account`/`unknown-region`. It is
 omitted when diffing against a local template with `--template`, which does not contact AWS.
@@ -341,6 +343,100 @@ Use `--yes` to confirm automatically.
 # Stop before anything is replaced or deleted, deploy everything else unattended
 $ cdk deploy --require-approval=destructive
 ```
+
+#### Allowing expected changes
+
+Some changes happen on every deployment by design, for example an `AWS::ApiGateway::Deployment` that is
+replaced whenever the API changes, or a Lambda code update. Use `--allow-change` (or `allowChange` in
+`cdk.json`) to tell the CLI that a change is expected. Allowed changes do not make `cdk diff --fail-on`
+fail and do not make `cdk deploy --require-approval` ask for approval.
+
+Allowing a change does **not** stop it from being deployed. It only affects these checks.
+
+```console
+# Fail on destructive changes, except the API Gateway deployment that is replaced on every API change
+$ cdk diff --fail-on=destructive --allow-change AWS::ApiGateway::Deployment
+
+# Only allow Lambda code updates: fail if anything else changes
+$ cdk diff --fail-on=any-change --allow-change 'AWS::Lambda::Function#Code'
+
+# Pre-approve the permissions of one function, but still ask for approval for every other security change
+$ cdk deploy --require-approval=broadening --allow-change 'MyStack/MyFunction/**'
+```
+
+`--allow-change` can be repeated. It can also be set in `cdk.json`:
+
+```json
+{
+  "allowChange": [
+    "destructive=AWS::ApiGateway::Deployment",
+    "broadening,destructive=MyStack/MyFunction/**",
+    "**#Tags"
+  ]
+}
+```
+
+Each value has the form `[CHECKS=]RESOURCE[#PROPERTY]`:
+
+- `CHECKS` is a comma-separated list of the checks the change is allowed for: `any-change`, `broadening`,
+  `destructive`. When it is omitted, the change is allowed for all checks. The checks are evaluated
+  independently: a change allowed only for `destructive` still counts for `any-change` and `broadening`.
+- `RESOURCE` is a resource type (anything containing `::`) or a construct path that starts with the stack,
+  as in `MyStack/MyApi/Deployment`. A construct path matches with or without its trailing `Resource` or
+  `Default` component.
+- `PROPERTY` is a property path, with `.` between property names, as in `Code.S3Key`. A property change is
+  only allowed when all of its differences are allowed: `Code.S3Key` allows a change to `Code` that only
+  changes `S3Key`.
+
+`RESOURCE` and `PROPERTY` are glob patterns:
+
+| Value | Selects |
+|---|---|
+| `AWS::ApiGateway::Deployment` | all changes to resources of this type |
+| `AWS::IAM::*` | all changes to IAM resources |
+| `MyStack/MyApi/Deployment` | all changes to the resource at this construct path |
+| `MyStack/MyApi/**` | all changes to resources under this construct |
+| `AWS::Lambda::Function#Code` | changes to the `Code` property of resources of this type |
+| `MyStack/MyFunction#Code.S3Key` | changes to this property of this resource |
+| `**#Tags` | changes to the `Tags` property of any resource |
+
+To select several properties of a resource, pass `--allow-change` once per property:
+
+```console
+$ cdk deploy --allow-change 'MyStack/MyFunction#Code' --allow-change 'MyStack/MyFunction#Environment'
+```
+
+Scoping a value to checks is mainly useful in `cdk.json`. On the command line only one check runs per
+command, so a scope makes no difference there. `cdk.json` settings, on the other hand, apply to every
+command. For example, a project runs `cdk diff --fail-on=destructive` in CI and wants role replacements
+to pass that check. If it adds `"AWS::IAM::Role"` to `allowChange`, the value also applies to `cdk deploy`,
+which uses `--require-approval=broadening` by default, so `cdk deploy` no longer asks for approval when a
+role's permissions are broadened. Writing `"destructive=AWS::IAM::Role"` instead limits the value to the
+`destructive` check, so `cdk deploy` still asks for approval.
+
+For each check, the changes allowed for that check are removed from the diff first, then the check runs
+on what is left:
+
+- A resource whose only changes are allowed property changes counts as unchanged.
+- A resource that is replaced only because of allowed property changes is not destructive.
+- Security changes (IAM statements, managed policies, security group rules) are derived from the resources
+  that define them, so allowing a resource for `broadening` removes the security changes it defines. CDK
+  often defines a role and its policy as separate resources, for example `MyStack/MyFunction/ServiceRole`
+  and `MyStack/MyFunction/ServiceRole/DefaultPolicy`, so `MyStack/MyFunction/**` covers both.
+
+Allowed changes are still shown in the diff. The changes that were allowed for the check are listed, in
+the same form that `--allow-change` accepts:
+
+```console
+$ cdk diff --fail-on=destructive --allow-change AWS::ApiGateway::Deployment
+...
+1 change(s) allowed by --allow-change (--fail-on=destructive):
+  MyStack/MyApi/Deployment (allowed by 'AWS::ApiGateway::Deployment')
+```
+
+`cdk diff` warns about values that do not select any resource of the selected stacks, which are likely
+mistakes, such as a construct path without the stack. `--allow-change` cannot be used with
+`--method=execute-change-set`.
 
 #### Disabling Rollback
 

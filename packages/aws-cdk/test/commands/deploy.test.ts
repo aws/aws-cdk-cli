@@ -1,4 +1,5 @@
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
+import type { DeploymentMethod } from '@aws-cdk/toolkit-lib';
 import { Toolkit } from '@aws-cdk/toolkit-lib';
 import { CreateChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, GetTemplateCommand, StackStatus } from '@aws-sdk/client-cloudformation';
 import { Deployments, selectAllTopLevel, selectExact, selectOnlySingle, selectWithUpstream } from '../../lib/api';
@@ -324,6 +325,93 @@ describe('require-approval destructive', () => {
       deploymentMethod: { method: 'change-set' },
       requireApproval: RequireApproval.DESTRUCTIVE,
     })).rejects.toThrow(/Deployment cancelled/);
+
+    expect(cloudFormation.deployStack).not.toHaveBeenCalled();
+  });
+});
+
+describe('--allow-change', () => {
+  const deploy = (requireApproval: RequireApproval, allowChange: string[], deploymentMethod: DeploymentMethod = { method: 'change-set' }) =>
+    toolkit.deploy({ selector: selectExact('Test-Stack-A-Display-Name'), deploymentMethod, requireApproval, allowChange });
+  const question = () => recorder.entries().find((e) => e.code === 'CDK_TOOLKIT_I5060');
+  const messages = () => recorder.entries().map((e) => stripAnsi(e.message));
+
+  beforeEach(() => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: {
+          TemplateName: { Type: 'AWS::CDK::Test' },
+          OldTopic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'Test-Stack-A/OldTopic/Resource' } },
+        },
+      },
+      nestedStacks: {},
+    });
+  });
+
+  test('--require-approval destructive does not prompt when all destructive changes are allowed, and lists them', async () => {
+    await deploy(RequireApproval.DESTRUCTIVE, ['Test-Stack-A/OldTopic']);
+
+    expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
+    expect(question()).toBeUndefined();
+    expect(messages()).toContainEqual(expect.stringContaining(
+      "Test-Stack-A-Display-Name: 1 change(s) allowed by --allow-change (--require-approval=destructive):\n  Test-Stack-A/OldTopic (allowed by 'Test-Stack-A/OldTopic')",
+    ));
+  });
+
+  test('--require-approval destructive prompts when a change is only allowed for other checks', async () => {
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.DESTRUCTIVE, ['any-change,broadening=AWS::SNS::Topic']);
+
+    expect(question()).toBeDefined();
+    expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic OldTopic OldTopic will be destroyed'));
+  });
+
+  test('--require-approval any-change does not prompt when all changes are allowed', async () => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
+    expect(question()).toBeUndefined();
+  });
+
+  test('--require-approval any-change prompts when some changes are not allowed', async () => {
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    // Removing the topic is not allowed
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
+    expect(question()).toBeDefined();
+  });
+
+  test('--require-approval broadening does not prompt when the security changes are allowed', async () => {
+    const role = (actions: string[]) => ({
+      Type: 'AWS::IAM::Role',
+      Properties: {
+        AssumeRolePolicyDocument: {
+          Version: '2012-10-17',
+          Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }],
+        },
+        Policies: [{ PolicyName: 'Inline', PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }] } }],
+      },
+      Metadata: { 'aws:cdk:path': 'Test-Stack-A/MyRole/Resource' },
+    });
+    toolkit = await makeToolkit([{ ...STACK_A, template: { Resources: { Role: role(['s3:*']) } } }]);
+    recorder = IoHostRecorder.create(ioHost);
+    cloudFormation.readCurrentTemplate.mockResolvedValue({ Resources: { Role: role(['s3:GetObject']) } });
+
+    await deploy(RequireApproval.BROADENING, ['broadening=Test-Stack-A/MyRole']);
+
+    expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
+    expect(question()).toBeUndefined();
+    expect(messages()).toContainEqual(expect.stringContaining("Test-Stack-A/MyRole (allowed by 'broadening=Test-Stack-A/MyRole')"));
+  });
+
+  test('cannot be used with --method=execute-change-set', async () => {
+    await expect(deploy(RequireApproval.DESTRUCTIVE, ['AWS::SNS::Topic'], { method: 'execute-change-set', changeSetName: 'my-change-set' }))
+      .rejects.toThrow('--allow-change cannot be used with --method=execute-change-set');
 
     expect(cloudFormation.deployStack).not.toHaveBeenCalled();
   });
