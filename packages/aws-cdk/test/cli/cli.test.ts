@@ -76,6 +76,10 @@ jest.mock('../../lib/cli/parse-command-line-arguments', () => ({
       };
     } else if (args.includes('diff')) {
       result = { ...result, _: ['diff'], STACKS: [], parameters: [] };
+      const allowChangeIndex = args.indexOf('--allow-change');
+      if (allowChangeIndex !== -1) {
+        result = { ...result, allowChange: [args[allowChangeIndex + 1]] };
+      }
     } else if (args.includes('publish-assets')) {
       result = { ...result, _: ['publish-assets'] };
 
@@ -857,6 +861,25 @@ describe('allowChange', () => {
     await exec(['diff']);
 
     expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({ allowChange: ['destructive=AWS::ApiGateway::Deployment'] }));
+  });
+
+  test('passes the values from the command line to diff, to warn about values that select nothing', async () => {
+    mockAllowChangeSetting(['AWS::ApiGateway::Deployment', 'MyStack/MyApi']);
+
+    await exec(['diff', '--allow-change', 'MyStack/MyApi']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({
+      allowChange: ['AWS::ApiGateway::Deployment', 'MyStack/MyApi'],
+      allowChangeFromCommandLine: ['MyStack/MyApi'],
+    }));
+  });
+
+  test('passes no values from the command line to diff when they only come from cdk.json', async () => {
+    mockAllowChangeSetting(['AWS::ApiGateway::Deployment']);
+
+    await exec(['diff']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({ allowChangeFromCommandLine: undefined }));
   });
 
   test.each([['deploy'], ['diff']])('rejects an invalid value before running %s', async (command) => {

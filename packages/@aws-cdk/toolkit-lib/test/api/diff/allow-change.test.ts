@@ -1,5 +1,5 @@
 import { fullDiff, ResourceImpact } from '@aws-cdk/cloudformation-diff';
-import { ChangeAllowance, formatAllowedChange, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
+import { ChangeAllowance, formatAllowedChange, isChangeSetAllowed, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
 import { findDestructiveChanges } from '../../../lib/api/diff/destructive-changes';
 import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
 import { PermissionChangeType } from '../../../lib/payloads';
@@ -434,4 +434,54 @@ describe('DiffFormatter with allowChange', () => {
 
     expect(allowance.unmatchedRules).toEqual(['MyStack/Missing']);
   });
+});
+
+describe('isChangeSetAllowed', () => {
+  const allowed = [
+    { stackName: 'S', logicalId: 'Deployment', rule: 'AWS::ApiGateway::Deployment' },
+    { stackName: 'S', logicalId: 'Fn', property: 'Code', rule: 'AWS::Lambda::Function#Code' },
+    { stackName: 'S', logicalId: 'Fn', property: 'Tags', rule: 'AWS::Lambda::Function#Tags' },
+  ];
+  const change = (logicalId: string, resourceType: string, details?: Array<{ Attribute: any; Name?: string }>) => ({
+    Type: 'Resource' as const,
+    ResourceChange: { LogicalResourceId: logicalId, ResourceType: resourceType, Details: details?.map(target => ({ Target: target })) },
+  });
+
+  test.each([
+    ['a resource allowed as a whole', [change('Deployment', 'AWS::ApiGateway::Deployment')], true],
+    ['allowed properties and tags', [change('Fn', 'AWS::Lambda::Function', [{ Attribute: 'Properties', Name: 'Code' }, { Attribute: 'Tags' }])], true],
+    ['the CDK metadata resource', [change('Deployment', 'AWS::ApiGateway::Deployment'), change('CDKMetadata', 'AWS::CDK::Metadata')], true],
+    ['another property', [change('Fn', 'AWS::Lambda::Function', [{ Attribute: 'Properties', Name: 'Timeout' }])], false],
+    ['a resource change without details', [change('Fn', 'AWS::Lambda::Function')], false],
+    ['a change that was not allowed', [change('Deployment', 'AWS::ApiGateway::Deployment'), change('Other', 'AWS::SNS::Topic')], false],
+    ['a nested stack', [change('Deployment', 'AWS::CloudFormation::Stack')], true],
+    ['no changes', [], false],
+  ])('%s', (_, changes, expected) => {
+    expect(isChangeSetAllowed({ Changes: changes } as any, allowed)).toBe(expected);
+  });
+
+  test('a change that is not a resource change', () => {
+    expect(isChangeSetAllowed({ Changes: [{ Type: 'Other' }] } as any, allowed)).toBe(false);
+  });
+});
+
+test('DiffFormatter checks each diff of a stack separately, but reports its allowed changes once', () => {
+  const metadata = (v: string) => ({ Type: 'AWS::CDK::Metadata', Properties: { Analytics: v } });
+  const f = new DiffFormatter({
+    templateInfo: {
+      oldTemplate: { Resources: { CDKMetadata: metadata('a'), Bucket: { Type: 'AWS::S3::Bucket', Metadata: path('MyStack/MyBucket/Resource') } } },
+      newTemplate: {
+        template: { Resources: { CDKMetadata: metadata('b'), Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'x' }, Metadata: path('MyStack/MyBucket/Resource') } } },
+        templateFile: 'template.json',
+        stackName: 'MyStack',
+        findMetadataByType: () => [],
+      } as any,
+    },
+    allowChange: new ChangeAllowance(['MyStack/MyBucket']),
+  });
+
+  // The security diff checks the diff before the CDK metadata is left out, the stack diff after
+  f.formatSecurityDiff({ check: 'any-change' });
+  expect(f.formatStackDiff().numStacksWithCheckedChanges).toBe(0);
+  expect(f.allowedChanges('any-change')).toHaveLength(1);
 });

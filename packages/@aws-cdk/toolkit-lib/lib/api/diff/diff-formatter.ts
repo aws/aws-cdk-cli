@@ -197,6 +197,14 @@ export interface TemplateInfo {
 }
 
 /**
+ * A diff without the changes allowed for a check, and the collections of the diff it was made from
+ */
+interface CheckedDiff {
+  readonly from: ReadonlyArray<TemplateDiff['resources'] | TemplateDiff['unknown']>;
+  readonly diff: TemplateDiff;
+}
+
+/**
  * Class for formatting the diff output
  */
 export class DiffFormatter {
@@ -226,9 +234,17 @@ export class DiffFormatter {
   private readonly allowChange?: ChangeAllowance;
 
   /**
-   * Diffs without the changes allowed for a check, indexed by check and stack name.
+   * Diffs without the changes allowed for a check, indexed by the diff they were made from and by check.
+   *
+   * `formatStackDiff()` leaves CDK metadata out of a diff by replacing its collections, so the collections
+   * a result was made from are kept, to make it again when they changed.
    */
-  private readonly checked = new Map<ChangeCheck, Map<string, TemplateDiff>>();
+  private readonly checked = new WeakMap<TemplateDiff, Map<ChangeCheck, CheckedDiff>>();
+
+  /**
+   * The checks and stacks whose allowed changes were reported, so that each change is only reported once.
+   */
+  private readonly reported = new Set<string>();
 
   /**
    * Changes that were left out of each check.
@@ -287,20 +303,31 @@ export class DiffFormatter {
   }
 
   /**
-   * Leave the changes that are allowed for a check out of a stack diff. Results are cached by check and stack name.
+   * Leave the changes that are allowed for a check out of a stack diff. Results are cached by diff and check.
+   *
+   * The same stack can be checked with different diffs, for example the security diff uses the diff before changes
+   * that are likely mangled characters are left out. The allowed changes of a stack are only reported once per check.
    */
   private checkedDiff(diff: TemplateDiff, stackName: string, constructPaths: Record<string, string>, check: ChangeCheck): TemplateDiff {
     if (!this.allowChange || this.allowChange.isEmpty) {
       return diff;
     }
-    const cache = this.checked.get(check) ?? new Map<string, TemplateDiff>();
-    this.checked.set(check, cache);
-    if (!cache.has(stackName)) {
-      const result = this.allowChange.apply(diff, stackName, constructPaths, check);
-      cache.set(stackName, result.diff);
+    const cache = this.checked.get(diff) ?? new Map<ChangeCheck, CheckedDiff>();
+    this.checked.set(diff, cache);
+    const from: CheckedDiff['from'] = [diff.resources, diff.unknown];
+    const cached = cache.get(check);
+    if (cached && cached.from.every((collection, i) => collection === from[i])) {
+      return cached.diff;
+    }
+
+    const result = this.allowChange.apply(diff, stackName, constructPaths, check);
+    cache.set(check, { from, diff: result.diff });
+    const key = `${check}\0${stackName}`;
+    if (!this.reported.has(key)) {
+      this.reported.add(key);
       this.allowed.set(check, [...this.allowedChanges(check), ...result.allowed]);
     }
-    return cache.get(stackName)!;
+    return result.diff;
   }
 
   /**

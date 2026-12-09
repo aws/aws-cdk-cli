@@ -1,6 +1,7 @@
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
 import type { DeploymentMethod } from '@aws-cdk/toolkit-lib';
 import { Toolkit } from '@aws-cdk/toolkit-lib';
+import type { Change, ResourceAttribute } from '@aws-sdk/client-cloudformation';
 import { CreateChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, GetTemplateCommand, StackStatus } from '@aws-sdk/client-cloudformation';
 import { Deployments, selectAllTopLevel, selectExact, selectOnlySingle, selectWithUpstream } from '../../lib/api';
 import { asIoHelper, IO } from '../../lib/api-private';
@@ -367,13 +368,89 @@ describe('--allow-change', () => {
     expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
   });
 
+  const prepareWithChanges = (...changes: Change[]) => cloudFormation.prepareStack.mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: false,
+    outputs: {},
+    stackArn: 'arn:aws:cloudformation:bermuda-triangle-1:123456789012:stack/Test-Stack-A/abcd',
+    deleteFailures: [],
+    stabilizingResources: [],
+    changeSet: { Status: 'CREATE_COMPLETE', Changes: changes, ChangeSetName: 'cdk-deploy-change-set', $metadata: {} },
+  });
+  const addTemplateName: Change = { Type: 'Resource', ResourceChange: { Action: 'Add', LogicalResourceId: 'TemplateName', ResourceType: 'AWS::CDK::Test' } };
+
   test('--require-approval any-change does not prompt when all changes are allowed', async () => {
     cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+    prepareWithChanges(addTemplateName);
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
     expect(question()).toBeUndefined();
+  });
+
+  test('--require-approval any-change prompts when the change set has a change that the diff does not show', async () => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+    prepareWithChanges(addTemplateName, { Type: 'Resource', ResourceChange: { Action: 'Modify', LogicalResourceId: 'Hidden', ResourceType: 'AWS::Serverless::Function' } });
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(question()).toBeDefined();
+  });
+
+  test('--require-approval any-change prompts when the stack has nested stacks, whose change sets are not read', async () => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: {},
+      nestedStacks: {
+        Nested: { physicalName: 'Nested', deployedTemplate: {}, generatedTemplate: {}, nestedStackTemplates: {} },
+      },
+    });
+    prepareWithChanges(addTemplateName);
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(question()).toBeDefined();
+  });
+
+  describe('--require-approval any-change with allowed properties', () => {
+    const fn = (s3Key: string) => ({
+      Type: 'AWS::Lambda::Function',
+      Properties: { Code: { S3Bucket: 'bucket', S3Key: s3Key } },
+    });
+    const modifyFunction = (...details: Array<{ Attribute: ResourceAttribute; Name?: string }>): Change => ({
+      Type: 'Resource',
+      ResourceChange: {
+        Action: 'Modify',
+        LogicalResourceId: 'Fn',
+        ResourceType: 'AWS::Lambda::Function',
+        Details: details.map(target => ({ Target: target })),
+      },
+    });
+
+    beforeEach(async () => {
+      toolkit = await makeToolkit([{ ...STACK_A, template: { Resources: { Fn: fn('new.zip') } } }]);
+      recorder = IoHostRecorder.create(ioHost);
+      cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: { Resources: { Fn: fn('old.zip') } }, nestedStacks: {} });
+    });
+
+    test('does not prompt when the change set only changes allowed properties', async () => {
+      prepareWithChanges(modifyFunction({ Attribute: 'Properties', Name: 'Code' }));
+
+      await deploy(RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+      expect(question()).toBeUndefined();
+    });
+
+    test('prompts when the change set changes something else on the same resource', async () => {
+      prepareWithChanges(modifyFunction({ Attribute: 'Properties', Name: 'Code' }, { Attribute: 'Tags' }));
+      ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+      await deploy(RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+      expect(question()).toBeDefined();
+    });
   });
 
   test('--require-approval any-change prompts when some changes are not allowed', async () => {

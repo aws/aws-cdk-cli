@@ -24,6 +24,7 @@ import {
   findCloudWatchLogGroups,
   findDestructiveChanges,
   formatAllowedChange,
+  isChangeSetAllowed,
   parseAllowChange,
   formatDestructiveChange,
   GarbageCollector,
@@ -2618,9 +2619,12 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
       const stackDiff = isDestructiveApproval || isAllowingAnyChange ? formatter.formatStackDiff() : undefined;
       const destructiveChanges = findDestructiveChanges(formatter.diffsForCheck('destructive'), formatter.constructPaths);
       // Without allowed changes, any update needs approval, even one that is hidden from the diff.
-      // So only skip the approval when the diff shows changes, and all of them are allowed.
+      // So only skip the approval when every change of the change set is allowed, and the diff has nothing else
+      // (such as changed outputs). Nested stacks have their own change sets, which are not read here.
       const hasChanges = isAllowingAnyChange
-        ? stackDiff!.numStacksWithChanges === 0 || stackDiff!.numStacksWithCheckedChanges > 0
+        ? Object.keys(nestedStacks ?? {}).length > 0
+          || stackDiff!.numStacksWithCheckedChanges > 0
+          || !isChangeSetAllowed(prepareResult!.changeSet!, formatter.allowedChanges('any-change'))
         : true;
 
       const allowedChanges = check ? formatter.allowedChanges(check) : [];
