@@ -111,7 +111,6 @@
     },
     {
       "name": "cross-spawn",
-      "version": "^7.0.6",
       "type": "runtime"
     },
     {
