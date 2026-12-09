@@ -48,7 +48,7 @@
     "@types/fs-extra": "^11",
     "@types/jest": "^29.5.14",
     "@types/mockery": "^1.4.33",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/picomatch": "^4.0.3",
     "@types/promptly": "^3.0.5",
     "@types/semver": "^7.8.0",
@@ -128,7 +128,7 @@
     "cdk-from-cfn": "^0.354.0",
     "chalk": "^4",
     "chokidar": "^4",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "decamelize": "^5",
     "enquirer": "^2.4.1",
     "fast-glob": "^3.3.3",
@@ -150,7 +150,7 @@
     "cdk"
   ],
   "engines": {
-    "node": ">= 18.0.0"
+    "node": ">= 22.0.0"
   },
   "devEngines": {
     "packageManager": {

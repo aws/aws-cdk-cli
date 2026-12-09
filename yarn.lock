@@ -35,7 +35,7 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/semver": "npm:^7"
     "@types/yargs": "npm:^16"
     "@typescript-eslint/eslint-plugin": "npm:^8"
@@ -125,7 +125,7 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
     "@types/mime": "npm:^2"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/picomatch": "npm:^4.0.3"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
@@ -133,7 +133,7 @@ __metadata:
     aws-sdk-client-mock-jest: "npm:^4.1.0"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.0.6"
+    cross-spawn: "npm:^7.1.2"
     esbuild: "npm:^0.28.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
@@ -175,7 +175,7 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/convert-source-map": "npm:^2"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/prismjs": "npm:^1"
     "@types/react": "npm:^18"
     "@types/react-dom": "npm:^18"
@@ -223,7 +223,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     commit-and-tag-version: "npm:^13"
@@ -254,7 +254,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     commit-and-tag-version: "npm:^13"
@@ -301,7 +301,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/semver": "npm:^7.8.0"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
@@ -353,7 +353,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     chalk: "npm:^4"
@@ -412,7 +412,7 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/workerpool": "npm:^6"
     "@types/yargs": "npm:^17.0.35"
     "@typescript-eslint/eslint-plugin": "npm:^8"
@@ -466,12 +466,12 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/cross-spawn": "npm:^6.0.6"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/yazl": "npm:^3.3.1"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.0.6"
+    cross-spawn: "npm:^7.1.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
     eslint-import-resolver-typescript: "npm:^4.4.5"
@@ -553,7 +553,7 @@ __metadata:
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
     "@types/jest-when": "npm:^3.5.5"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/picomatch": "npm:^4"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
@@ -565,7 +565,7 @@ __metadata:
     chokidar: "npm:^4"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.0.6"
+    cross-spawn: "npm:^7.1.2"
     esbuild: "npm:^0.28.2"
     eslint: "npm:^9"
     eslint-config-prettier: "npm:^10.1.9"
@@ -610,7 +610,7 @@ __metadata:
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
     "@types/lodash.clonedeep": "npm:^4.5.9"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/prettier": "npm:^2"
     "@types/semver": "npm:^7.8.0"
     "@types/yarnpkg__lockfile": "npm:^1.1.9"
@@ -642,7 +642,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/semver": "npm:^7.8.0"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
@@ -4566,12 +4566,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^20":
-  version: 20.19.39
-  resolution: "@types/node@npm:20.19.39"
+"@types/node@npm:^22":
+  version: 22.20.7
+  resolution: "@types/node@npm:22.20.7"
   dependencies:
     undici-types: "npm:~6.21.0"
-  checksum: 10c0/1d16da7b5f47a7415b827fcf3b94d279febf4c14671afec74a03e47856b5270023d9beb1b9aeab4d3b622fd97d61a60206cfc2cca588663181331bc592468289
+  checksum: 10c0/f8c37287f51bab167d2698cad9ddc0817d42f18daad60a5145b54d83bda14a6916b0cb6528df31b151546140d8982026f587be1efe73f54c7eec2bc92986c05b
   languageName: node
   linkType: hard
 
@@ -5906,7 +5906,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     "@yarnpkg/types": "npm:^4.0.1"
@@ -6010,7 +6010,7 @@ __metadata:
     "@types/fs-extra": "npm:^11"
     "@types/jest": "npm:^29.5.14"
     "@types/mockery": "npm:^1.4.33"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/picomatch": "npm:^4.0.3"
     "@types/promptly": "npm:^3.0.5"
     "@types/semver": "npm:^7.8.0"
@@ -6028,7 +6028,7 @@ __metadata:
     chokidar: "npm:^4"
     commit-and-tag-version: "npm:^13"
     constructs: "npm:^10.0.0"
-    cross-spawn: "npm:^7.0.6"
+    cross-spawn: "npm:^7.1.2"
     decamelize: "npm:^5"
     enquirer: "npm:^2.4.1"
     esbuild: "npm:^0.28.2"
@@ -6567,7 +6567,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@types/yargs": "npm:^17.0.35"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
@@ -6624,7 +6624,7 @@ __metadata:
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
     "@stylistic/eslint-plugin": "npm:^3"
     "@types/jest": "npm:^29.5.14"
-    "@types/node": "npm:^20"
+    "@types/node": "npm:^22"
     "@typescript-eslint/eslint-plugin": "npm:^8"
     "@typescript-eslint/parser": "npm:^8"
     aws-cdk: "npm:^0.0.0"
@@ -7221,18 +7221,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.6":
-  version: 7.0.6
-  resolution: "cross-spawn@npm:7.0.6"
-  dependencies:
-    path-key: "npm:^3.1.0"
-    shebang-command: "npm:^2.0.0"
-    which: "npm:^2.0.1"
-  checksum: 10c0/053ea8b2135caff68a9e81470e845613e374e7309a47731e81639de3eaeb90c3d01af0e0b44d2ab9d50b43467223b88567dfeb3262db942dc063b9976718ffc1
-  languageName: node
-  linkType: hard
-
-"cross-spawn@npm:^7.1.2":
+"cross-spawn@npm:^7.0.3, cross-spawn@npm:^7.0.6, cross-spawn@npm:^7.1.2":
   version: 7.1.2
   resolution: "cross-spawn@npm:7.1.2"
   dependencies:

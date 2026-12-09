@@ -100,7 +100,7 @@ const BUNDLED_LICENSES = [
  */
 function configureProject<A extends pj.typescript.TypeScriptProject>(x: A): A {
   // currently supported min node version
-  x.package.addEngine('node', '>= 18.0.0');
+  x.package.addEngine('node', '>= 22.0.0');
 
   x.addDevDeps(
     'jest-junit@^16',
@@ -456,7 +456,7 @@ function genericCdkProps(props: GenericProps = {}) {
       jestConfig: sharedJestConfig(),
       preserveDefaultReporters: false,
     },
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     prettierOptions: {
       settings: {
         printWidth: 120,
@@ -680,7 +680,7 @@ const yarnCling = configureProject(
     srcdir: 'lib',
     deps: ['@yarnpkg/parsers', 'semver'],
     devDeps: ['@types/semver', 'fast-check'],
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     jestOptions: jestOptionsForProject({
       jestConfig: {
         coverageThreshold: {
@@ -708,7 +708,7 @@ const yargsGen = configureProject(
     srcdir: 'lib',
     deps: ['@cdklabs/typewriter', 'prettier@^2.8', 'lodash.clonedeep'],
     devDeps: ['@types/semver', '@types/yarnpkg__lockfile', '@types/lodash.clonedeep', '@types/prettier@^2'],
-    minNodeVersion: '20', // Necessary for 'structuredClone'
+    minNodeVersion: '22', // Necessary for 'structuredClone'
   }),
 );
 
@@ -752,7 +752,7 @@ const tools = defineTools({
   parent: repo,
   tools: {
     'subprocess': {
-      deps: ['cross-spawn@^7.0.6'],
+      deps: ['cross-spawn'],
       devDeps: ['@types/cross-spawn'],
     },
     'zip': {
@@ -1945,7 +1945,7 @@ new CdkCliIntegTestsWorkflow(repo, {
     pool: '${{ vars.CDK_INTEG_ATMOSPHERE_POOL }}',
   },
   additionalNodeVersionsToTest: [
-    '20', '22', '24',
+    '22', '24', '26',
   ],
 });
 
@@ -1997,7 +1997,7 @@ repoProject.github?.tryFindWorkflow('pull-request-lint')?.file?.patch(
 );
 
 // enforce same node types everywhere
-[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^20'));
+[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^22'));
 
 (repo
   .with(new YarnVersion('4.17.1')) as yarn.Monorepo)

@@ -38,7 +38,7 @@
     "@stylistic/eslint-plugin": "^3",
     "@types/jest": "^29.5.14",
     "@types/mime": "^2",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/picomatch": "^4.0.3",
     "@typescript-eslint/eslint-plugin": "^8",
     "@typescript-eslint/parser": "^8",
@@ -77,7 +77,7 @@
     "@aws-sdk/lib-storage": "^3",
     "@smithy/config-resolver": "^4.3.0",
     "@smithy/node-config-provider": "^4.3.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "fast-glob": "^3.3.3",
     "mime": "^2",
     "picomatch": "^4.0.7",
@@ -88,7 +88,7 @@
     "cdk"
   ],
   "engines": {
-    "node": ">= 18.0.0"
+    "node": ">= 22.0.0"
   },
   "devEngines": {
     "packageManager": {

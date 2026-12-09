@@ -509,7 +509,7 @@ describe('generateTemplate', () => {
       })
       .on(ListResourceScanResourcesCommand)
       .resolves({
-        Resources: [sampleResource2],
+        Resources: [{ ...sampleResource2, ManagedByStack: false }],
       })
       .on(CreateGeneratedTemplateCommand)
       .resolves({
@@ -681,6 +681,28 @@ describe('generateTemplate', () => {
     expect(sentResources).toContainEqual(
       expect.objectContaining({ ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-two' } }),
     );
+  });
+
+  test('generateTemplate throws a clear error when every resource matching the filters is already managed by a stack', async () => {
+    mockCloudFormationClient
+      .on(ListResourceScanResourcesCommand)
+      .resolves({
+        Resources: [sampleResource, sampleResource2],
+      });
+
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: ['tag-key=user:Application,tag-value=my-app'],
+      fromScan: FromScan.MOST_RECENT,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await expect(generateTemplate(opts)).rejects.toThrow(
+      'All 2 resources matching filters tag-key=user:Application,tag-value=my-app are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.',
+    );
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(CreateGeneratedTemplateCommand);
   });
 
   test('generateTemplate shows the progress of a scan and a template when the output is not a terminal', async () => {
