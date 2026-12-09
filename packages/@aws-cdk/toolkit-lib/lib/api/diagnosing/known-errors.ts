@@ -15,8 +15,8 @@ export function explainKnownError(err: ResourceError): AdditionalDiagnosticConte
     return [{
       source: 'CloudFormation quota',
       messages: [
-        'A deployment of a stack with nested stacks can create, update or delete at most 2,500 resources, and this deployment changes more.',
-        'The quota applies to the whole stack hierarchy, not only to the nested stack named above.',
+        'This deployment creates, updates or deletes more than 2,500 resources, which is the most a single stack operation allows.',
+        'The quota counts the root stack and all of its nested stacks together, not only the nested stack named above.',
         'Split the change into several smaller deployments.',
       ],
       link: CLOUDFORMATION_QUOTAS_URL,
