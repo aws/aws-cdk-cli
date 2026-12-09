@@ -23,6 +23,7 @@ import { SdkProvider, AwsCliCompatible, defaultCliUserAgent } from '../../../lib
 import { PluginHost, Mode } from '../../../lib/api/plugin';
 import { withMocked } from '../../_helpers/as-mock';
 import bockfs from '../../_helpers/bockfs';
+import { withEnv } from '../../_helpers/env';
 import { undoAllSdkMocks } from '../../_helpers/mock-sdk';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
@@ -169,7 +170,7 @@ describe('with intercepted network calls', () => {
       const error = new Error('Expired Token');
       error.name = 'ExpiredToken';
       const identityProvider = () => Promise.reject(error);
-      const provider = new SdkProvider(identityProvider, 'rgn', { ioHelper, pluginHost: pluginHost });
+      const provider = new SdkProvider(identityProvider, 'rgn', { ioHelper, pluginHost: pluginHost, retry: {} });
       const creds = await provider.baseCredentialsPartition({ ...env(account), region: 'rgn' }, Mode.ForReading);
 
       expect(creds).toBeUndefined();
@@ -770,6 +771,7 @@ test('SDKs created by the provider get the userAgentMetadata', () => {
   // GIVEN
   const provider = new SdkProvider(jest.fn(), 'rgn', {
     ioHelper,
+    retry: {},
     userAgentMetadata: [{ key: 'agent', value: 'kiro' }, { key: 'ci', value: 'github-actions' }],
   });
 
@@ -778,6 +780,37 @@ test('SDKs created by the provider get the userAgentMetadata', () => {
 
   // THEN
   expect((sdk as any).userAgentMetadata).toEqual(new Map([['agent', 'kiro'], ['ci', 'github-actions']]));
+});
+
+test('SDKs created by the provider use the retry settings', () => {
+  // GIVEN
+  const provider = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { mode: 'adaptive' } });
+
+  // WHEN
+  const sdk = provider._makeSdk(jest.fn(), 'rgn');
+
+  // THEN
+  expect(sdkConfig(sdk).retryStrategy.mode).toBe('adaptive');
+});
+
+test('every SDK client gets its own retry strategy', () => {
+  // GIVEN
+  const sdk = new SdkProvider(jest.fn(), 'rgn', { ioHelper, retry: { mode: 'adaptive' } })._makeSdk(jest.fn(), 'rgn');
+
+  // THEN - clients are built from the `config` getter, so it must return a new retry strategy on
+  // every access: strategies hold per-client state (retry quota, adaptive rate limiter), and the SDK
+  // itself creates one per client
+  expect(sdkConfig(sdk).retryStrategy).not.toBe(sdkConfig(sdk).retryStrategy);
+});
+
+test('withAwsCliCompatibleDefaults reads retry settings from the given profile', () => {
+  bockfs({ '/home/me/.aws/config': '[profile ci]\nretry_mode = adaptive\n' });
+
+  return withEnv(async () => {
+    const provider = await SdkProvider.withAwsCliCompatibleDefaults({ ioHelper, pluginHost }, 'ci');
+
+    expect(sdkConfig(provider._makeSdk(jest.fn(), 'rgn')).retryStrategy.mode).toBe('adaptive');
+  }, { AWS_CONFIG_FILE: bockfs.path('/home/me/.aws/config') });
 });
 
 /**

@@ -67,12 +67,17 @@ function sdkDep(name: string) {
 
 /**
  * Same as `sdkDepForLib`, but for smithy
+ *
+ * The minimum is 4.3.0 because that's where AdaptiveRetryStrategy starts accepting the `maxAttempts`
+ * and `backoff` options we pass:
+ * https://github.com/smithy-lang/smithy-typescript/pull/1922/changes#diff-9fc896562a39cfba7f662ba86c13f140d4245ee45884b3fe9d79769e00a40ff7R14
+ * https://github.com/smithy-lang/smithy-typescript/blob/%40smithy/util-retry%404.3.0/packages/util-retry/CHANGELOG.md?plain=1#L3-L8
  */
 function smithyDep(name: string) {
   if (!name.startsWith('@smithy/')) {
     throw new Error('Must be a Smithy package');
   }
-  return `${name}@^4`;
+  return `${name}@^4.3.0`;
 }
 
 const BUNDLED_LICENSES = [
