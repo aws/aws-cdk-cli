@@ -256,7 +256,7 @@ If the destructive changes are expected (and required) then please indicate this
 
 ##### New tests
 
-If a test's snapshot does not exist at the merge-base with the default branch, the runner skips the update workflow for that test.
+If Git reports that the snapshot is missing at the merge-base and it is also absent from the default branch, the runner skips the update workflow for that test.
 You can also explicitly disable the update workflow for a new test with `--disable-update-workflow`.
 For example, if you are working on a new test `integ.new-test.js` then you would run:
 

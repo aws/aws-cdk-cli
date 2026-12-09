@@ -8,7 +8,7 @@ import * as fs from 'fs-extra';
 import * as workerpool from 'workerpool';
 import type * as cdk from '../engines/cdk-interface';
 import * as logger from '../logger';
-import { chunks, exec, promiseWithResolvers, renderCommand } from '../utils';
+import { chunks, exec, execWithSubShell, promiseWithResolvers, QuietExecError, renderCommand } from '../utils';
 import type { CdkTestAppOptions, LegacyEnableLookups } from './cdk-test-app';
 import { CdkTestApp, DEFAULT_ARGS } from './cdk-test-app';
 import { intersectTestCaseRegions } from './integ-test-suite';
@@ -359,7 +359,7 @@ export class IntegTestRunner {
    * This assumes that there is an 'origin'. `git remote show origin` returns a list of
    * all branches and we then search for one that starts with `HEAD branch: `
    *
-   * @returns false if the snapshot does not exist at the merge-base; true otherwise
+   * @returns false if checkout reports a missing snapshot and it is absent from the base branch; true otherwise
    */
   private checkoutSnapshot(actualApp: CdkTestApp): boolean {
     // We use the directory that contains the snapshot to run git commands in
@@ -397,22 +397,33 @@ export class IntegTestRunner {
 
       const checkoutCommand = [...git, 'checkout', [...git, 'merge-base', 'HEAD', baseBranch], '--', relativeSnapshotDir];
       try {
-        const mergeBase = exec([...git, 'merge-base', 'HEAD', baseBranch]);
-        // A new test has no upstream snapshot to deploy as the starting point of an update.
-        if (!exec([...git, 'ls-tree', '--name-only', mergeBase, '--', relativeSnapshotDir])) {
+        execWithSubShell(checkoutCommand, { quiet: true, env: { LC_ALL: 'C' } });
+      } catch (e) {
+        const failedCommand = e instanceof QuietExecError ? e.commandLine : checkoutCommand;
+        // Only a missing path from checkout can be treated as a new snapshot.
+        if (e instanceof QuietExecError && failedCommand[git.length] === 'checkout'
+          && /^error: pathspec .+ did not match any file\(s\) known to git\r?$/m.test(e.stderr)
+          && !this.snapshotExistsOnBranch(git, baseBranch, relativeSnapshotDir)) {
           return false;
         }
-        exec([...git, 'checkout', mergeBase, '--', relativeSnapshotDir]);
-      } catch (e) {
         logger.warning('%s\n%s',
           `Could not checkout snapshot directory '${actualApp.outputDirectory}'. Please verify the following command completes correctly:`,
-          renderCommand(checkoutCommand),
+          renderCommand(failedCommand),
           '',
         );
         logger.warning('error: %s', formatError(e));
       }
     }
     return true;
+  }
+
+  /** Treat an inconclusive lookup as an existing snapshot to retain the checkout warning. */
+  private snapshotExistsOnBranch(git: string[], baseBranch: string, relativeSnapshotDir: string): boolean {
+    try {
+      return !!exec([...git, 'ls-tree', '--name-only', baseBranch, '--', relativeSnapshotDir]);
+    } catch {
+      return true;
+    }
   }
 
   /**

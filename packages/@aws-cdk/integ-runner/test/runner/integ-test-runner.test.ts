@@ -45,6 +45,8 @@ afterEach(() => {
 });
 
 describe('merge-base update workflow', () => {
+  let stderrWrite: jest.SpyInstance;
+
   beforeEach(() => {
     // Keep orchestration tests independent of deployment context initialization.
     jest.spyOn(CdkTestApp.prototype, 'deploy').mockImplementation(async function (this: CdkTestApp, args) {
@@ -59,7 +61,7 @@ describe('merge-base update workflow', () => {
       }
       return suite;
     });
-    jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    stderrWrite = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
     jest.spyOn(logger, 'warning').mockImplementation();
   });
 
@@ -82,29 +84,53 @@ describe('merge-base update workflow', () => {
     ['deploys an existing snapshot before updating it', 'present'],
     ['warns and uses the local snapshot if remote discovery fails', 'remote'],
     ['warns and uses the local snapshot if merge-base fails', 'merge-base'],
+    ['warns if a missing merge-base snapshot exists on the default branch', 'base-present'],
     ['warns and uses the local snapshot if the tree query fails', 'ls-tree'],
     ['warns and uses the local snapshot if checkout fails', 'checkout'],
-  ])(
+  ] as const)(
     '%s', async (_description, scenario) => {
       spawnSyncMock.mockImplementation((_command, args: string[]) => {
         const operation = args[2];
         const stdout = operation === 'remote' ? 'HEAD branch: main'
           : operation === 'merge-base' ? 'abc'
-            : operation === 'ls-tree' && scenario === 'absent' ? '' : 'xxxxx.test-with-snapshot.js.snapshot';
+            : operation === 'ls-tree' && scenario === 'base-present' ? 'xxxxx.test-with-snapshot.js.snapshot' : '';
+        const missingPath = operation === 'checkout' && ['absent', 'base-present', 'ls-tree'].includes(scenario);
+        const fails = operation === scenario || missingPath;
+        const pathspecError = "error: pathspec 'snapshot' did not match any file(s) known to git";
+        const stderr = missingPath
+          ? (scenario === 'absent' ? `trace: built-in: git checkout\n${pathspecError}\ntrace: exit` : pathspecError)
+          : fails ? `Git ${operation} failed` : '';
         return {
-          status: operation === scenario ? 1 : 0,
+          status: fails ? 1 : 0,
           stdout: Buffer.from(stdout),
-          stderr: Buffer.from(operation === scenario ? 'Git failed' : ''),
+          stderr: Buffer.from(stderr),
         };
       });
 
       await run();
 
+      const expectedOperations = {
+        'absent': ['remote', 'merge-base', 'checkout', 'ls-tree'],
+        'present': ['remote', 'merge-base', 'checkout'],
+        'remote': ['remote'],
+        'merge-base': ['remote', 'merge-base'],
+        'base-present': ['remote', 'merge-base', 'checkout', 'ls-tree'],
+        'ls-tree': ['remote', 'merge-base', 'checkout', 'ls-tree'],
+        'checkout': ['remote', 'merge-base', 'checkout'],
+      };
+      expect(spawnSyncMock.mock.calls.map(([, args]) => args[2])).toEqual(expectedOperations[scenario]);
+      if (['absent', 'base-present', 'ls-tree'].includes(scenario)) {
+        expect(spawnSyncMock).toHaveBeenLastCalledWith(
+          'git', ['-C', expect.any(String), 'ls-tree', '--name-only', 'main', '--', 'xxxxx.test-with-snapshot.js.snapshot'],
+          expect.anything(),
+        );
+      }
+
       if (scenario === 'absent') {
         // A snapshot committed only on the feature branch cannot test an update from upstream.
         expect(cdkMock.mocks.deploy).toHaveBeenCalledTimes(2);
         expect(logger.warning).not.toHaveBeenCalled();
-        expect(spawnSyncMock.mock.calls.some(([, args]) => args[2] === 'checkout')).toBe(false);
+        expect(stderrWrite).not.toHaveBeenCalled();
       } else {
         // Existing snapshots and genuine Git failures retain the best-effort update workflow.
         expect(cdkMock.mocks.deploy).toHaveBeenCalledTimes(3);
@@ -114,6 +140,13 @@ describe('merge-base update workflow', () => {
         }));
         if (scenario === 'present') {
           expect(logger.warning).not.toHaveBeenCalled();
+        } else if (scenario === 'merge-base') {
+          expect(logger.warning).toHaveBeenCalledWith('%s\n%s', expect.any(String), expect.stringContaining('merge-base HEAD main'), '');
+          expect(logger.warning).toHaveBeenCalledWith('error: %s', expect.stringContaining('Git merge-base failed'));
+        } else if (scenario === 'checkout') {
+          expect(logger.warning).toHaveBeenCalledWith('error: %s', expect.stringContaining('Git checkout failed'));
+        } else if (scenario === 'base-present' || scenario === 'ls-tree') {
+          expect(logger.warning).toHaveBeenCalledWith('error: %s', expect.stringContaining('error: pathspec '));
         } else {
           expect(logger.warning).toHaveBeenCalled();
         }
