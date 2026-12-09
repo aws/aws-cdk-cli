@@ -385,6 +385,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
           // --fail is an alias for --fail-on=any-change, and the feature flag decides the default
           failOn: args.failOn ?? ((args.fail ?? !enableDiffNoFail) ? RequireApproval.ANYCHANGE : RequireApproval.NEVER),
           allowChange: validateAllowChange(configuration.settings.get(['allowChange'])),
+          allowChangeFromCommandLine: validateAllowChange(args.allowChange),
           compareAgainstProcessedTemplate: args.processed,
           quiet: args.quiet,
           method: diffMethod,

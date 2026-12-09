@@ -2279,14 +2279,36 @@ describe('--allow-change', () => {
     expect(output()).toContain("A/Nested/NestedTopic (allowed by 'A/Nested/**')");
   });
 
-  test('warns about values that do not select any resource', async () => {
+  test('warns about values from the command line that do not select any resource', async () => {
     await setup(deployedTemplate.Resources);
 
-    await diff(cxschema.RequireApproval.NEVER, ['MyBucket', 'A/MyBucket', 'AWS::SQS::Queue']);
+    const allowChange = ['MyBucket', 'A/MyBucket', 'AWS::SQS::Queue', 'Other/**'];
+    await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      allowChange,
+      allowChangeFromCommandLine: allowChange.slice(0, 3),
+    });
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain("--allow-change 'MyBucket' does not select any resource of the selected stacks");
-    expect(plainTextOutput).toContain("--allow-change 'AWS::SQS::Queue' does not select any resource");
+    expect(plainTextOutput).toContain(
+      "--allow-change 'MyBucket' does not select any resource of the selected stacks. Construct paths start with the stack, as in 'MyStack/MyBucket'.",
+    );
+    expect(plainTextOutput).toMatch(/--allow-change 'AWS::SQS::Queue' does not select any resource of the selected stacks\.$/m);
     expect(plainTextOutput).not.toContain("--allow-change 'A/MyBucket'");
+    // Values from cdk.json can be meant for other stacks
+    expect(plainTextOutput).not.toContain("--allow-change 'Other/**'");
+  });
+
+  test('--security-only: a change allowed for broadening still fails --fail-on=any-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const securityOnly = (failOn: cxschema.RequireApproval) =>
+      toolkit.diff({ stackNames: ['A'], method: 'template', securityOnly: true, failOn, allowChange: ['broadening=A/MyRole'] });
+
+    expect(await securityOnly(cxschema.RequireApproval.BROADENING)).toBe(0);
+    expect(await securityOnly(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
+    // The allowed change is still shown
+    expect(output()).toContain('s3:*');
   });
 });

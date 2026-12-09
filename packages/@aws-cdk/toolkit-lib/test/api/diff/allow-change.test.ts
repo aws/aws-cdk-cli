@@ -55,6 +55,9 @@ describe('parseAllowChange', () => {
     ['MyStack/MyFunction#', 'the property after "#"'],
     ['MyStack/MyFunction#.Code', 'the property after "#"'],
     ['MyStack/MyFunction#!Code', 'the property after "#"'],
+    ['destructive = AWS::S3::Bucket', 'whitespace around the checks'],
+    ['destructive= AWS::S3::Bucket', 'whitespace around the checks'],
+    ['destructive, broadening=AWS::S3::Bucket', 'whitespace around the checks'],
   ])('rejects %j', (text, message) => {
     expect(() => parseAllowChange(text)).toThrow(message);
   });
@@ -79,6 +82,14 @@ describe('validateAllowChange', () => {
 });
 
 describe('ChangeAllowance', () => {
+  test('appliesTo tells whether any rule is for a check', () => {
+    const allowance = new ChangeAllowance(['destructive,broadening=AWS::SNS::Topic']);
+
+    expect(allowance.appliesTo('destructive')).toBe(true);
+    expect(allowance.appliesTo('any-change')).toBe(false);
+    expect(new ChangeAllowance(['AWS::SNS::Topic']).appliesTo('any-change')).toBe(true);
+  });
+
   test('without rules, the diff is returned as is', () => {
     const diff = fullDiff({ Resources: {} }, { Resources: { Topic: { Type: 'AWS::SNS::Topic' } } });
     const allowance = new ChangeAllowance([]);
@@ -264,6 +275,26 @@ describe('ChangeAllowance', () => {
       expect(result.allowed.map(c => c.logicalId)).toEqual(['Replaced']);
     });
 
+    test('broadening: not a property change that leaves the security changes as they are', () => {
+      const role = (description: string, service: string) => ({
+        Type: 'AWS::IAM::Role',
+        Properties: {
+          Description: description,
+          AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { Service: service } }] },
+        },
+      });
+      const diff = fullDiff(
+        { Resources: { Role: role('old', 'lambda.amazonaws.com') } },
+        { Resources: { Role: role('new', 'ec2.amazonaws.com') } },
+      );
+      expect(diff.permissionsBroadened).toBe(true);
+
+      const result = new ChangeAllowance(['AWS::IAM::Role#Description']).apply(diff, 'MyStack', {}, 'broadening');
+
+      expect(result.diff.permissionsBroadened).toBe(true);
+      expect(result.allowed).toEqual([]);
+    });
+
     test('broadening: only changes with security changes', () => {
       const diff = fullDiff(
         { Resources: { Policy: { Type: 'AWS::IAM::Policy', Properties: { PolicyName: 'p', Roles: ['MyRole'], PolicyDocument: policy(['s3:GetObject']) } } } },
@@ -358,14 +389,26 @@ describe('DiffFormatter with allowChange', () => {
     expect(stackDiff.formattedDiff).toContain('MyBucket');
 
     const securityDiff = f.formatSecurityDiff();
-    expect(securityDiff.permissionChangeType).toEqual(PermissionChangeType.NONE);
-    expect(securityDiff.formattedDiff).not.toContain('s3:*');
+    expect(securityDiff).toEqual(expect.objectContaining({
+      permissionChangeType: PermissionChangeType.BROADENING,
+      numStacksWithChanges: 1,
+      checkedPermissionChangeType: PermissionChangeType.NONE,
+      numStacksWithCheckedChanges: 0,
+    }));
+    expect(securityDiff.formattedDiff).toContain('s3:*');
 
     expect(findDestructiveChanges(f.diffsForCheck('destructive'))).toEqual([]);
 
     expect(f.allowedChanges('any-change').map(c => c.logicalId)).toEqual(['Role', 'Bucket']);
     expect(f.allowedChanges('broadening').map(c => c.logicalId)).toEqual(['Role']);
     expect(f.allowedChanges('destructive').map(c => c.logicalId)).toEqual(['Bucket']);
+  });
+
+  test('the security diff leaves out the changes allowed for the given check', () => {
+    const f = formatter(['broadening=MyStack/MyRole']);
+
+    expect(f.formatSecurityDiff({ check: 'broadening' }).checkedPermissionChangeType).toEqual(PermissionChangeType.NONE);
+    expect(f.formatSecurityDiff({ check: 'any-change' }).checkedPermissionChangeType).toEqual(PermissionChangeType.BROADENING);
   });
 
   test('allowed changes are only reported once, however often the diff is formatted', () => {

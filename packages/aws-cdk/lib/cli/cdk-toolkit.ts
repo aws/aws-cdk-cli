@@ -24,6 +24,7 @@ import {
   findCloudWatchLogGroups,
   findDestructiveChanges,
   formatAllowedChange,
+  parseAllowChange,
   formatDestructiveChange,
   GarbageCollector,
   removeNonImportResources,
@@ -334,14 +335,16 @@ export class CdkToolkit {
       });
 
       if (options.securityOnly) {
-        const securityDiff = formatter.formatSecurityDiff({ quiet });
+        const securityDiff = formatter.formatSecurityDiff({ quiet, check: failOnCheck });
         // Warn, count, and display the diff only if the reported changes are broadening permissions
         if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
-          hasBroadeningChanges = true;
           await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
           await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
           diffs += securityDiff.numStacksWithChanges;
-          checkedDiffs += securityDiff.numStacksWithChanges;
+        }
+        if (securityDiff.checkedPermissionChangeType === PermissionChangeType.BROADENING) {
+          hasBroadeningChanges = true;
+          checkedDiffs += securityDiff.numStacksWithCheckedChanges;
         }
       } else {
         const diff = formatter.formatStackDiff({
@@ -353,7 +356,7 @@ export class CdkToolkit {
         checkedDiffs = diff.numStacksWithCheckedChanges;
         await this.ioHost.asIoHelper().defaults.info(diff.formattedDiff);
         if (failOn === RequireApproval.BROADENING) {
-          hasBroadeningChanges = formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING;
+          hasBroadeningChanges = formatter.formatSecurityDiff().checkedPermissionChangeType === PermissionChangeType.BROADENING;
         }
       }
 
@@ -410,14 +413,16 @@ export class CdkToolkit {
         });
 
         if (options.securityOnly) {
-          const securityDiff = formatter.formatSecurityDiff({ quiet });
+          const securityDiff = formatter.formatSecurityDiff({ quiet, check: failOnCheck });
           // Warn, count, and display the diff only if the reported changes are broadening permissions
           if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
-            hasBroadeningChanges = true;
             await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
             await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
             diffs += securityDiff.numStacksWithChanges;
-            checkedDiffs += securityDiff.numStacksWithChanges;
+          }
+          if (securityDiff.checkedPermissionChangeType === PermissionChangeType.BROADENING) {
+            hasBroadeningChanges = true;
+            checkedDiffs += securityDiff.numStacksWithCheckedChanges;
           }
         } else {
           const diff = formatter.formatStackDiff({
@@ -429,7 +434,7 @@ export class CdkToolkit {
           diffs += diff.numStacksWithChanges;
           checkedDiffs += diff.numStacksWithCheckedChanges;
           if (failOn === RequireApproval.BROADENING
-            && formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING) {
+            && formatter.formatSecurityDiff().checkedPermissionChangeType === PermissionChangeType.BROADENING) {
             hasBroadeningChanges = true;
           }
         }
@@ -450,10 +455,11 @@ export class CdkToolkit {
         `${allowedChanges.length} change(s) allowed by --allow-change (--fail-on=${failOn}):\n${allowedChanges.map(c => `  ${formatAllowedChange(c)}`).join('\n')}\n`,
       );
     }
-    for (const rule of allowChange.unmatchedRules) {
-      await this.ioHost.asIoHelper().defaults.warn(
-        `--allow-change '${rule}' does not select any resource of the selected stacks. Construct paths start with the stack, as in 'MyStack/MyBucket'.`,
-      );
+    // Only warn about the values given on the command line: values in cdk.json can be meant for other stacks
+    const fromCommandLine = new Set(options.allowChangeFromCommandLine ?? []);
+    for (const rule of allowChange.unmatchedRules.filter(r => fromCommandLine.has(r))) {
+      const hint = parseAllowChange(rule).matchesType ? '' : " Construct paths start with the stack, as in 'MyStack/MyBucket'.";
+      await this.ioHost.asIoHelper().defaults.warn(`--allow-change '${rule}' does not select any resource of the selected stacks.${hint}`);
     }
 
     if (destructiveChanges.length > 0) {
@@ -547,10 +553,11 @@ export class CdkToolkit {
 
     // execute-change-set is a new flow that we can just delegate to toolkit-lib
     if (options.deploymentMethod?.method === 'execute-change-set') {
-      if ((options.allowChange ?? []).length > 0) {
+      const check = changeCheckFor(requireApproval);
+      if (check && new ChangeAllowance(options.allowChange ?? []).appliesTo(check)) {
         throw new ToolkitError(
           'AllowChangeWithExecuteChangeSet',
-          '--allow-change cannot be used with --method=execute-change-set. Remove --allow-change (and "allowChange" from cdk.json), or deploy with another method.',
+          `--allow-change cannot be used with --method=execute-change-set and --require-approval=${requireApproval}. Remove the values for the ${check} check from --allow-change (and "allowChange" in cdk.json), or deploy with another method.`,
         );
       }
       await this.toolkit.deploy(this.props.cloudExecutable, {
@@ -1717,6 +1724,13 @@ export interface DiffOptions {
   readonly allowChange?: string[];
 
   /**
+   * The values of `allowChange` that were given on the command line, to warn about if they do not select any resource
+   *
+   * @default - no warnings
+   */
+  readonly allowChangeFromCommandLine?: string[];
+
+  /**
    * Only run diff on broadened security changes
    *
    * @default false
@@ -2580,8 +2594,11 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
     if (this.options.requireApproval !== RequireApproval.NEVER && !prepareResult?.noOp) {
       const isDestructiveApproval = this.options.requireApproval === RequireApproval.DESTRUCTIVE;
       const check = changeCheckFor(this.options.requireApproval);
-      // Whether all changes of the stack must be known to decide the approval, to leave out the allowed ones
-      const isAllowingAnyChange = this.options.requireApproval === RequireApproval.ANYCHANGE && !this.options.allowChange.isEmpty;
+      // Whether all changes of the stack must be known to decide the approval, to leave out the allowed ones.
+      // Without a change set, changes that the templates do not show, such as new parameter values, would go unnoticed.
+      const isAllowingAnyChange = this.options.requireApproval === RequireApproval.ANYCHANGE
+        && this.options.allowChange.appliesTo('any-change')
+        && prepareResult?.changeSet !== undefined;
       // Destructive changes can be in nested stacks too, so read their templates when they decide the approval
       const { deployedRootTemplate, nestedStacks } = isDestructiveApproval || isAllowingAnyChange
         ? await this.deployments.readCurrentTemplateWithNestedStacks(stack)
@@ -2595,13 +2612,16 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
         },
         allowChange: this.options.allowChange,
       });
-      const securityDiff = formatter.formatSecurityDiff();
+      const securityDiff = formatter.formatSecurityDiff({ check });
       // Formatting the stack diff leaves out changes that are likely mangled non-ASCII characters,
       // so do that before looking for destructive changes when they decide the approval
       const stackDiff = isDestructiveApproval || isAllowingAnyChange ? formatter.formatStackDiff() : undefined;
       const destructiveChanges = findDestructiveChanges(formatter.diffsForCheck('destructive'), formatter.constructPaths);
-      // Without allowed changes, any update needs approval, even one that is hidden from the diff
-      const hasChanges = isAllowingAnyChange ? stackDiff!.numStacksWithCheckedChanges > 0 : true;
+      // Without allowed changes, any update needs approval, even one that is hidden from the diff.
+      // So only skip the approval when the diff shows changes, and all of them are allowed.
+      const hasChanges = isAllowingAnyChange
+        ? stackDiff!.numStacksWithChanges === 0 || stackDiff!.numStacksWithCheckedChanges > 0
+        : true;
 
       const allowedChanges = check ? formatter.allowedChanges(check) : [];
       if (allowedChanges.length > 0) {
@@ -2611,7 +2631,7 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
         );
       }
 
-      if (requiresApproval(this.options.requireApproval, securityDiff.permissionChangeType, destructiveChanges.length > 0, hasChanges)) {
+      if (requiresApproval(this.options.requireApproval, securityDiff.checkedPermissionChangeType, destructiveChanges.length > 0, hasChanges)) {
         const hasSecurityChanges = securityDiff.permissionChangeType !== PermissionChangeType.NONE;
         // Bare-fact motivation. The I5060 listener registered in `deploy()` adds
         // the `--require-approval` framing for terminal users.

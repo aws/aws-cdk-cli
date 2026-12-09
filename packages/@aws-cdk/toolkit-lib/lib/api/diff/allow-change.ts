@@ -145,6 +145,10 @@ export function parseAllowChange(text: string): AllowChangeRule {
     throw invalid('it cannot start or end with whitespace');
   }
 
+  if (/^[a-z-]+(?:\s*,\s*[a-z-]+)*\s*=\s*/.test(text) && /^[^=]*\s|^[^=]*=\s/.test(text)) {
+    throw invalid('there cannot be whitespace around the checks before "="');
+  }
+
   let checks: readonly ChangeCheck[] = CHANGE_CHECKS;
   let selector = text;
   const prefix = /^([a-z-]+(?:,[a-z-]+)*)=/.exec(text);
@@ -198,6 +202,13 @@ export class ChangeAllowance {
    */
   public get isEmpty(): boolean {
     return this.rules.length === 0;
+  }
+
+  /**
+   * Whether any rule allows changes for the given check
+   */
+  public appliesTo(check: ChangeCheck): boolean {
+    return this.rules.some(r => r.checks.includes(check));
   }
 
   /**
@@ -360,9 +371,26 @@ function isRelevant(check: ChangeCheck, original: ResourceDifference, remaining:
     case 'destructive':
       return DESTRUCTIVE_IMPACTS.has(original.changeImpact)
         && (remaining === undefined || !DESTRUCTIVE_IMPACTS.has(remaining.changeImpact));
-    case 'broadening':
-      return new TemplateDiff({ resources: new DifferenceCollection({ resource: original }) }).permissionsAnyChanges;
+    case 'broadening': {
+      const before = securityChanges(original);
+      return before !== undefined && (remaining === undefined || before !== securityChanges(remaining));
+    }
   }
+}
+
+/**
+ * A summary of the security changes of a resource change, or `undefined` if it has none
+ */
+function securityChanges(change: ResourceDifference): string | undefined {
+  const diff = new TemplateDiff({ resources: new DifferenceCollection({ resource: change }) });
+  if (!diff.permissionsAnyChanges) {
+    return undefined;
+  }
+  return JSON.stringify([
+    diff.iamChanges.summarizeStatements(),
+    diff.iamChanges.summarizeManagedPolicies(),
+    diff.securityGroupChanges.summarize(),
+  ]);
 }
 
 /**

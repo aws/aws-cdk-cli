@@ -364,7 +364,8 @@ $ cdk diff --fail-on=any-change --allow-change 'AWS::Lambda::Function#Code'
 $ cdk deploy --require-approval=broadening --allow-change 'MyStack/MyFunction/**'
 ```
 
-`--allow-change` can be repeated. It can also be set in `cdk.json`:
+`--allow-change` can be repeated. It can also be set in `cdk.json`, and values given on the command line
+replace the ones in `cdk.json`:
 
 ```json
 {
@@ -381,6 +382,7 @@ Each value has the form `[CHECKS=]RESOURCE[#PROPERTY]`:
 - `CHECKS` is a comma-separated list of the checks the change is allowed for: `any-change`, `broadening`,
   `destructive`. When it is omitted, the change is allowed for all checks. The checks are evaluated
   independently: a change allowed only for `destructive` still counts for `any-change` and `broadening`.
+  Lowercase words before the first `=` are always read as checks, so a misspelled check is an error.
 - `RESOURCE` is a resource type (anything containing `::`) or a construct path that starts with the stack,
   as in `MyStack/MyApi/Deployment`. A construct path matches with or without its trailing `Resource` or
   `Default` component.
@@ -388,7 +390,8 @@ Each value has the form `[CHECKS=]RESOURCE[#PROPERTY]`:
   only allowed when all of its differences are allowed: `Code.S3Key` allows a change to `Code` that only
   changes `S3Key`.
 
-`RESOURCE` and `PROPERTY` are glob patterns:
+`RESOURCE` and `PROPERTY` are glob patterns, so characters such as `*`, `?`, `[` and `{` have a special
+meaning. They cannot be escaped yet.
 
 | Value | Selects |
 |---|---|
@@ -434,9 +437,13 @@ $ cdk diff --fail-on=destructive --allow-change AWS::ApiGateway::Deployment
   MyStack/MyApi/Deployment (allowed by 'AWS::ApiGateway::Deployment')
 ```
 
-`cdk diff` warns about values that do not select any resource of the selected stacks, which are likely
-mistakes, such as a construct path without the stack. `--allow-change` cannot be used with
-`--method=execute-change-set`.
+`cdk diff` warns about values given on the command line that do not select any resource of the selected
+stacks, which are likely mistakes, such as a construct path without the stack.
+
+With `--require-approval=any-change`, approval is only skipped when the deployment creates a change set
+(the default) and the diff shows changes that are all allowed. Without a change set, the CLI cannot see
+changes that the templates do not show, such as new parameter values, so it still asks for approval.
+`--allow-change` values for the `--require-approval` check cannot be used with `--method=execute-change-set`.
 
 #### Disabling Rollback
 

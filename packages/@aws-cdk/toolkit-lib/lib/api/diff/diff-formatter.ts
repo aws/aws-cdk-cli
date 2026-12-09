@@ -35,6 +35,16 @@ interface FormatSecurityDiffOutput {
    * Number of stacks with security changes
    */
   readonly numStacksWithChanges: number;
+
+  /**
+   * Like `permissionChangeType`, without the changes that `allowChange` allows for the check given in the options
+   */
+  readonly checkedPermissionChangeType: PermissionChangeType;
+
+  /**
+   * Like `numStacksWithChanges`, without the changes that `allowChange` allows for the check given in the options
+   */
+  readonly numStacksWithCheckedChanges: number;
 }
 
 /**
@@ -70,8 +80,8 @@ interface DiffFormatterProps {
   readonly templateInfo: TemplateInfo;
 
   /**
-   * Changes to leave out of the checks: `numStacksWithChanges` of `formatStackDiff()` (any-change),
-   * `formatSecurityDiff()` (broadening) and `diffsForCheck('destructive')`
+   * Changes to leave out of the checks: `numStacksWithCheckedChanges` of `formatStackDiff()` (any-change),
+   * `checkedPermissionChangeType` of `formatSecurityDiff()` (broadening) and `diffsForCheck('destructive')`
    *
    * The same instance can be shared between formatters, to find the rules that do not match any change.
    *
@@ -119,6 +129,14 @@ interface FormatSecurityDiffOptions {
    * @default false
    */
   readonly quiet?: boolean;
+
+  /**
+   * The check to leave the changes allowed by `allowChange` out for, in `checkedPermissionChangeType` and
+   * `numStacksWithCheckedChanges`. The formatted diff always shows all changes.
+   *
+   * @default 'broadening'
+   */
+  readonly check?: ChangeCheck;
 }
 
 /**
@@ -435,7 +453,7 @@ export class DiffFormatter {
    * Format the security diff, including all nested stacks.
    */
   public formatSecurityDiff(options: FormatSecurityDiffOptions = {}): FormatSecurityDiffOutput {
-    const { formattedDiff, permissionChangeType, numStacksWithChanges } = this.formatSecurityDiffHelper({
+    return this.formatSecurityDiffHelper({
       oldTemplate: this.templateInfo.oldTemplate,
       newTemplate: this.templateInfo.newTemplate.template,
       stackName: this.stackName,
@@ -444,8 +462,6 @@ export class DiffFormatter {
       logicalIdMap: buildLogicalToPathMap(this.templateInfo.newTemplate).toPath,
       environmentString: this.environmentString,
     }, options);
-
-    return { formattedDiff, permissionChangeType, numStacksWithChanges };
   }
 
   private formatSecurityDiffHelper(params: {
@@ -461,10 +477,9 @@ export class DiffFormatter {
     const { oldTemplate, newTemplate, stackName, nestedStacks, changeSet, logicalIdMap, environmentString } = params;
 
     const pathMap = this.recordPaths(stackName, oldTemplate, newTemplate, logicalIdMap ?? {});
-    // Changes allowed for the broadening check are left out of the security diff, as they need no approval
-    const diff = this.checkedDiff(
-      this.computeDiff(stackName, oldTemplate, newTemplate, changeSet, this.mappings), stackName, pathMap, 'broadening');
+    const diff = this.computeDiff(stackName, oldTemplate, newTemplate, changeSet, this.mappings);
     const permissionChangeType = permissionTypeFromDiff(diff);
+    const checkedPermissionChangeType = permissionTypeFromDiff(this.checkedDiff(diff, stackName, pathMap, options.check ?? 'broadening'));
 
     const stream = new StringWriteStream();
     if (!options.quiet || permissionChangeType !== PermissionChangeType.NONE) {
@@ -485,7 +500,9 @@ export class DiffFormatter {
       formattedDiff += chalk.green('There were no security-related changes (limitations: https://github.com/aws/aws-cdk/issues/1299)\n');
     }
     let numStacksWithChanges = permissionChangeType !== PermissionChangeType.NONE ? 1 : 0;
+    let numStacksWithCheckedChanges = checkedPermissionChangeType !== PermissionChangeType.NONE ? 1 : 0;
     let escalatedPermissionType = permissionChangeType;
+    let escalatedCheckedPermissionType = checkedPermissionChangeType;
 
     // Recurse into nested stacks
     for (const [logicalId, nestedStack] of Object.entries(nestedStacks ?? {})) {
@@ -498,21 +515,37 @@ export class DiffFormatter {
       }, options);
       formattedDiff += nestedResult.formattedDiff ? '\n' + nestedResult.formattedDiff : '';
       numStacksWithChanges += nestedResult.numStacksWithChanges;
+      numStacksWithCheckedChanges += nestedResult.numStacksWithCheckedChanges;
       // Escalate: if any nested stack broadens permissions, the whole thing broadens
-      if (nestedResult.permissionChangeType === PermissionChangeType.BROADENING) {
-        escalatedPermissionType = PermissionChangeType.BROADENING;
-      } else if (nestedResult.permissionChangeType === PermissionChangeType.NON_BROADENING
-        && escalatedPermissionType === PermissionChangeType.NONE) {
-        escalatedPermissionType = PermissionChangeType.NON_BROADENING;
-      }
+      escalatedPermissionType = escalatePermissionType(escalatedPermissionType, nestedResult.permissionChangeType);
+      escalatedCheckedPermissionType = escalatePermissionType(escalatedCheckedPermissionType, nestedResult.checkedPermissionChangeType);
     }
 
-    return { formattedDiff, permissionChangeType: escalatedPermissionType, numStacksWithChanges };
+    return {
+      formattedDiff,
+      permissionChangeType: escalatedPermissionType,
+      numStacksWithChanges,
+      checkedPermissionChangeType: escalatedCheckedPermissionType,
+      numStacksWithCheckedChanges,
+    };
   }
 }
 
 function formatEnvironment(environment?: string): string {
   return environment ? chalk.grey(` (${environment})`) : '';
+}
+
+/**
+ * The more severe of two permission change types
+ */
+function escalatePermissionType(current: PermissionChangeType, other: PermissionChangeType): PermissionChangeType {
+  if (other === PermissionChangeType.BROADENING) {
+    return PermissionChangeType.BROADENING;
+  }
+  if (other === PermissionChangeType.NON_BROADENING && current === PermissionChangeType.NONE) {
+    return PermissionChangeType.NON_BROADENING;
+  }
+  return current;
 }
 
 function permissionTypeFromDiff(diff: TemplateDiff): PermissionChangeType {

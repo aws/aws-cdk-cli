@@ -38,7 +38,7 @@ integTest(
     // THEN - the command succeeds and lists both changes as allowed...
     expect(allAllowed).toContain('2 change(s) allowed by --allow-change (--fail-on=destructive)');
     expect(allAllowed).toContain(`${stackName}/ReplacedQueue#QueueName (allowed by 'destructive=AWS::SQS::Queue#QueueName')`);
-    expect(allAllowed).not.toContain('Found');
+    expect(allAllowed).not.toContain('❌');
 
     // ...but the diff itself still shows both changes (`[~] ... replace`, `[-] ... destroy`)
     expect(allAllowed).toMatch(/AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ replace/);

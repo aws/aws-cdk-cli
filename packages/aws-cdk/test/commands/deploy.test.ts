@@ -409,9 +409,49 @@ describe('--allow-change', () => {
     expect(messages()).toContainEqual(expect.stringContaining("Test-Stack-A/MyRole (allowed by 'broadening=Test-Stack-A/MyRole')"));
   });
 
+  test('--require-approval any-change still prompts when the values are only for other checks', async () => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['destructive=AWS::CDK::Test']);
+
+    expect(question()).toBeDefined();
+  });
+
+  test('--require-approval any-change still prompts without a change set, which could show changes the templates do not', async () => {
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: {}, nestedStacks: {} });
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test'], { method: 'direct' });
+
+    expect(question()).toBeDefined();
+  });
+
+  test('--require-approval any-change still prompts when the diff shows no change', async () => {
+    cloudFormation.readCurrentTemplate.mockResolvedValue(STACK_A.template);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({ deployedRootTemplate: STACK_A.template, nestedStacks: {} });
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+
+    await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
+
+    expect(question()).toBeDefined();
+  });
+
+  test('can be used with --method=execute-change-set when no value is for the approval check', async () => {
+    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy').mockResolvedValue(undefined as any);
+
+    try {
+      await deploy(RequireApproval.DESTRUCTIVE, ['any-change=AWS::SNS::Topic'], { method: 'execute-change-set', changeSetName: 'my-change-set' });
+
+      expect(toolkitDeploySpy).toHaveBeenCalledTimes(1);
+    } finally {
+      toolkitDeploySpy.mockRestore();
+    }
+  });
+
   test('cannot be used with --method=execute-change-set', async () => {
     await expect(deploy(RequireApproval.DESTRUCTIVE, ['AWS::SNS::Topic'], { method: 'execute-change-set', changeSetName: 'my-change-set' }))
-      .rejects.toThrow('--allow-change cannot be used with --method=execute-change-set');
+      .rejects.toThrow('--allow-change cannot be used with --method=execute-change-set and --require-approval=destructive');
 
     expect(cloudFormation.deployStack).not.toHaveBeenCalled();
   });
