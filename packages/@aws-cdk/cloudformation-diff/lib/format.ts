@@ -387,9 +387,18 @@ export class Formatter {
    * as a resource selector of `--allow-change`.
    */
   public formatResourceReference(logicalId: string) {
+    const path = this.resourceReferencePath(logicalId);
+    return path ? `${path} ${chalk.gray(logicalId)}` : logicalId;
+  }
+
+  /**
+   * The construct path of a resource, starting with the stack and without a trailing `Resource` or `Default`
+   * component, so that it can be copied as a resource selector of `--allow-change`
+   */
+  public resourceReferencePath(logicalId: string): string | undefined {
     const path = this.logicalToPathMap[logicalId];
     if (!path) {
-      return logicalId;
+      return undefined;
     }
 
     let parts = path.replace(/^\//, '').split('/');
@@ -397,8 +406,13 @@ export class Formatter {
     if (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
       parts = parts.slice(0, -1);
     }
-    return `${parts.join('/')} ${chalk.gray(logicalId)}`;
+    return parts.join('/');
   }
+
+  /**
+   * Show the resource that defines a security change: its construct path if known, or else its logical ID
+   */
+  private readonly describeSource = (logicalId: string) => this.resourceReferencePath(logicalId) ?? logicalId;
 
   public normalizedLogicalIdPath(logicalId: string): string | undefined {
     // if we have a path in the map, return it
@@ -439,12 +453,12 @@ export class Formatter {
 
     if (changes.statements.hasChanges) {
       this.printSectionHeader('IAM Statement Changes');
-      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeStatements()), this.stream.columns));
+      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeStatements(this.describeSource)), this.stream.columns));
     }
 
     if (changes.managedPolicies.hasChanges) {
       this.printSectionHeader('IAM Policy Changes');
-      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeManagedPolicies()), this.stream.columns));
+      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeManagedPolicies(this.describeSource)), this.stream.columns));
     }
 
     if (changes.ssoPermissionSets.hasChanges || changes.ssoInstanceACAConfigs.hasChanges || changes.ssoAssignments.hasChanges) {
@@ -467,7 +481,7 @@ export class Formatter {
     }
 
     this.printSectionHeader('Security Group Changes');
-    this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarize()), this.stream.columns));
+    this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarize(this.describeSource)), this.stream.columns));
   }
 
   public deepSubstituteBracedLogicalIds(rows: string[][]): string[][] {

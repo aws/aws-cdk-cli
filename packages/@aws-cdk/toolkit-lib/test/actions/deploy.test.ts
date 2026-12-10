@@ -88,11 +88,11 @@ describe('deploy', () => {
     // Message includes formatted security diff
     expect(request).toContain(`Stack Stack1
 IAM Statement Changes
-┌───┬─────────────┬────────┬────────────────┬───────────┬───────────┐
-│   │ Resource    │ Effect │ Action         │ Principal │ Condition │
-├───┼─────────────┼────────┼────────────────┼───────────┼───────────┤
-│ + │ $\{Role.Arn\} │ Allow  │ sts:AssumeRole │ AWS:arn   │           │
-└───┴─────────────┴────────┴────────────────┴───────────┴───────────┘
+┌───┬─────────────┬────────┬────────────────┬───────────┬───────────┬─────────────┐
+│   │ Resource    │ Effect │ Action         │ Principal │ Condition │ Defined in  │
+├───┼─────────────┼────────┼────────────────┼───────────┼───────────┼─────────────┤
+│ + │ $\{Role.Arn\} │ Allow  │ sts:AssumeRole │ AWS:arn   │           │ Stack1/Role │
+└───┴─────────────┴────────┴────────────────┴───────────┴───────────┴─────────────┘
 `);
     // Request response returns template diff
     expect(ioHost.requestSpy).toHaveBeenCalledWith(expect.objectContaining({

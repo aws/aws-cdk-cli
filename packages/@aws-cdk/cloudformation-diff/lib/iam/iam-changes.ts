@@ -83,11 +83,17 @@ export class IamChanges {
 
   /**
    * Return a summary table of changes
+   *
+   * @param describeSource - how to show the resource that defines a statement, given its logical ID
    */
-  public summarizeStatements(): string[][] {
+  public summarizeStatements(describeSource: (logicalId: string) => string = (logicalId) => logicalId): string[][] {
     const ret: string[][] = [];
+    const source = (statement: Statement) => {
+      const logicalId = this.statements.sourceOf(statement);
+      return logicalId ? describeSource(logicalId) : '';
+    };
 
-    const header = ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition'];
+    const header = ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in'];
 
     // First generate all lines, then sort on Resource so that similar resources are together
     for (const statement of this.statements.additions) {
@@ -99,6 +105,7 @@ export class IamChanges {
         renderedStatement.action,
         renderedStatement.principal,
         renderedStatement.condition,
+        source(statement),
       ].map(s => chalk.green(s)));
     }
     for (const statement of this.statements.removals) {
@@ -110,6 +117,7 @@ export class IamChanges {
         renderedStatement.action,
         renderedStatement.principal,
         renderedStatement.condition,
+        source(statement),
       ].map(s => chalk.red(s)));
     }
 
@@ -121,15 +129,25 @@ export class IamChanges {
     return ret;
   }
 
-  public summarizeManagedPolicies(): string[][] {
+  /**
+   * Return a summary table of managed policy changes
+   *
+   * @param describeSource - how to show the resource that attaches a managed policy, given its logical ID
+   */
+  public summarizeManagedPolicies(describeSource: (logicalId: string) => string = (logicalId) => logicalId): string[][] {
     const ret: string[][] = [];
-    const header = ['', 'Resource', 'Managed Policy ARN'];
+    const header = ['', 'Resource', 'Managed Policy ARN', 'Defined in'];
+    const source = (attachment: ManagedPolicyAttachment) => {
+      const logicalId = this.managedPolicies.sourceOf(attachment);
+      return logicalId ? describeSource(logicalId) : '';
+    };
 
     for (const att of this.managedPolicies.additions) {
       ret.push([
         '+',
         att.identityArn,
         att.managedPolicyArn,
+        source(att),
       ].map(s => chalk.green(s)));
     }
     for (const att of this.managedPolicies.removals) {
@@ -137,6 +155,7 @@ export class IamChanges {
         '-',
         att.identityArn,
         att.managedPolicyArn,
+        source(att),
       ].map(s => chalk.red(s)));
     }
 
@@ -282,25 +301,49 @@ export class IamChanges {
     switch (propertyChange.scrutinyType) {
       case PropertyScrutinyType.InlineIdentityPolicies:
         // AWS::IAM::{ Role | User | Group }.Policies
-        this.statements.addOld(...this.readIdentityPolicies(propertyChange.oldValue, propertyChange.resourceLogicalId));
-        this.statements.addNew(...this.readIdentityPolicies(propertyChange.newValue, propertyChange.resourceLogicalId));
+        this.statements.addOldFrom(
+          propertyChange.resourceLogicalId,
+          ...this.readIdentityPolicies(propertyChange.oldValue, propertyChange.resourceLogicalId),
+        );
+        this.statements.addNewFrom(
+          propertyChange.resourceLogicalId,
+          ...this.readIdentityPolicies(propertyChange.newValue, propertyChange.resourceLogicalId),
+        );
         break;
       case PropertyScrutinyType.InlineResourcePolicy:
         // Any PolicyDocument on a resource (including AssumeRolePolicyDocument)
         // Special-case AWS::SSO::PermissionSet as a pseudo-principal in the IAM statement changes output.
         if (propertyChange.resourceType === 'AWS::SSO::PermissionSet') {
-          this.statements.addOld(...this.readPermissionSetInlinePolicy(propertyChange.oldValue, propertyChange.resourceLogicalId));
-          this.statements.addNew(...this.readPermissionSetInlinePolicy(propertyChange.newValue, propertyChange.resourceLogicalId));
+          this.statements.addOldFrom(
+            propertyChange.resourceLogicalId,
+            ...this.readPermissionSetInlinePolicy(propertyChange.oldValue, propertyChange.resourceLogicalId),
+          );
+          this.statements.addNewFrom(
+            propertyChange.resourceLogicalId,
+            ...this.readPermissionSetInlinePolicy(propertyChange.newValue, propertyChange.resourceLogicalId),
+          );
         } else {
           // Existing behaviour for all other resources
-          this.statements.addOld(...this.readResourceStatements(propertyChange.oldValue, propertyChange.resourceLogicalId));
-          this.statements.addNew(...this.readResourceStatements(propertyChange.newValue, propertyChange.resourceLogicalId));
+          this.statements.addOldFrom(
+            propertyChange.resourceLogicalId,
+            ...this.readResourceStatements(propertyChange.oldValue, propertyChange.resourceLogicalId),
+          );
+          this.statements.addNewFrom(
+            propertyChange.resourceLogicalId,
+            ...this.readResourceStatements(propertyChange.newValue, propertyChange.resourceLogicalId),
+          );
         }
         break;
       case PropertyScrutinyType.ManagedPolicies:
         // Just a list of managed policies
-        this.managedPolicies.addOld(...this.readManagedPolicies(propertyChange.oldValue, propertyChange.resourceLogicalId));
-        this.managedPolicies.addNew(...this.readManagedPolicies(propertyChange.newValue, propertyChange.resourceLogicalId));
+        this.managedPolicies.addOldFrom(
+          propertyChange.resourceLogicalId,
+          ...this.readManagedPolicies(propertyChange.oldValue, propertyChange.resourceLogicalId),
+        );
+        this.managedPolicies.addNewFrom(
+          propertyChange.resourceLogicalId,
+          ...this.readManagedPolicies(propertyChange.newValue, propertyChange.resourceLogicalId),
+        );
         break;
     }
   }
@@ -309,17 +352,17 @@ export class IamChanges {
     switch (resourceChange.scrutinyType) {
       case ResourceScrutinyType.IdentityPolicyResource:
         // AWS::IAM::Policy
-        this.statements.addOld(...this.readIdentityPolicyResource(resourceChange.oldProperties));
-        this.statements.addNew(...this.readIdentityPolicyResource(resourceChange.newProperties));
+        this.statements.addOldFrom(resourceChange.resourceLogicalId, ...this.readIdentityPolicyResource(resourceChange.oldProperties));
+        this.statements.addNewFrom(resourceChange.resourceLogicalId, ...this.readIdentityPolicyResource(resourceChange.newProperties));
         break;
       case ResourceScrutinyType.ResourcePolicyResource:
         // AWS::*::{Bucket,Queue,Topic}Policy
-        this.statements.addOld(...this.readResourcePolicyResource(resourceChange.oldProperties));
-        this.statements.addNew(...this.readResourcePolicyResource(resourceChange.newProperties));
+        this.statements.addOldFrom(resourceChange.resourceLogicalId, ...this.readResourcePolicyResource(resourceChange.oldProperties));
+        this.statements.addNewFrom(resourceChange.resourceLogicalId, ...this.readResourcePolicyResource(resourceChange.newProperties));
         break;
       case ResourceScrutinyType.LambdaPermission:
-        this.statements.addOld(...this.readLambdaStatements(resourceChange.oldProperties));
-        this.statements.addNew(...this.readLambdaStatements(resourceChange.newProperties));
+        this.statements.addOldFrom(resourceChange.resourceLogicalId, ...this.readLambdaStatements(resourceChange.oldProperties));
+        this.statements.addNewFrom(resourceChange.resourceLogicalId, ...this.readLambdaStatements(resourceChange.newProperties));
         break;
       case ResourceScrutinyType.SsoPermissionSet:
         this.ssoPermissionSets.addOld(...this.readSsoPermissionSet(resourceChange.oldProperties, resourceChange.resourceLogicalId));

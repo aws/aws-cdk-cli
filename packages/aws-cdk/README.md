@@ -433,6 +433,11 @@ on what is left:
   often defines a role and its policy as separate resources, for example `MyStack/MyFunction/ServiceRole`
   and `MyStack/MyFunction/ServiceRole/DefaultPolicy`, so `MyStack/MyFunction/**` covers both.
 
+Construct paths in the diff output start with the stack, so they can be copied to `--allow-change`. The
+tables of security changes (IAM statements, managed policies and security group rules) have a `Defined in`
+column with the construct path of the resource that defines each change, so a broadening change can be
+pre-approved by copying it.
+
 Allowed changes are still shown in the diff. The changes that were allowed for the check are listed, in
 the same form that `--allow-change` accepts:
 
