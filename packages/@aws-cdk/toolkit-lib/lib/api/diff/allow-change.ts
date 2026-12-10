@@ -456,10 +456,11 @@ function withoutAllowedProperties(
   const otherDiffs: { [key: string]: Difference<any> } = {};
   const allowed: Array<{ property: string; rule: AllowChangeRule }> = [];
 
-  // A change set can report changes to properties that the diff does not have, for example for a resource that
-  // CloudFormation transforms. Those cannot be left out, so nothing of the resource is allowed then.
+  // A change set can report changes to properties that the diff does not have, such as tags that the stack
+  // propagates, or the properties of a resource that CloudFormation transforms. Unless they are allowed too,
+  // nothing of the resource is allowed.
   const propertyNames = new Set(Object.keys(change.propertyUpdates));
-  if (pathsFromChangeSet.some(path => !propertyNames.has(path[0]))) {
+  if (pathsFromChangeSet.some(path => !propertyNames.has(path[0]) && !rules.some(rule => matchesProperty(rule.property!, path)))) {
     return undefined;
   }
 

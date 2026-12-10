@@ -27,11 +27,13 @@ integTest(
     expect(partlyAllowed).toContain(`${stackName}/RemovedQueue (allowed by '${stackName}/RemovedQueue')`);
 
     // WHEN - the replacement is allowed too, by the property that causes it. Whether the property
-    // replaces the queue comes from the change set that `cdk diff` creates.
+    // replaces the queue comes from the change set that `cdk diff` creates. The test deploys with stack tags
+    // that `cdk diff` does not pass, so the change set also removes the tags of the queue, which are allowed too.
     const allAllowed = await fixture.cdk([
       'diff', '--fail-on=destructive',
       '--allow-change', `${stackName}/RemovedQueue`,
       '--allow-change', 'destructive=AWS::SQS::Queue#QueueName',
+      '--allow-change', 'destructive=**#Tags',
       stackName,
     ], { modEnv: destructiveEnv });
 

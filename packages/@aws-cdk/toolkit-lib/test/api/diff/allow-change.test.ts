@@ -503,6 +503,17 @@ describe('property rules with a change set', () => {
       .toBe(false);
   });
 
+  test('a change set change to a property that the diff does not have can be allowed too', () => {
+    const queue = (name: string) => ({ Type: 'AWS::SQS::Queue', Properties: { QueueName: name }, Metadata: path('S/Queue/Resource') });
+    const diff = fullDiff({ Resources: { Q: queue('a') } }, { Resources: { Q: queue('b') } });
+    // Tags that the stack propagates to its resources are only in the change set
+    const withTags = changeSet('Q', '/Properties/QueueName', '/Properties/Tags/0/Value');
+
+    expect(new ChangeAllowance(['AWS::SQS::Queue#QueueName']).apply(diff, 'S', {}, 'destructive', withTags).allowed).toEqual([]);
+    expect(new ChangeAllowance(['AWS::SQS::Queue#QueueName', '**#Tags']).apply(diff, 'S', {}, 'destructive', withTags).allowed)
+      .toEqual([expect.objectContaining({ logicalId: 'Q', property: 'QueueName' })]);
+  });
+
   test('change set paths are JSON pointers', () => {
     const method = (template: string) => ({ Type: 'AWS::ApiGateway::Method', Properties: { RequestTemplates: { 'application/json': template } } });
     const diff = fullDiff({ Resources: { M: method('a') } }, { Resources: { M: method('b') } });
