@@ -2620,18 +2620,27 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
       // Without allowed changes, any update needs approval, even one that is hidden from the diff.
       // So only skip the approval when every change of the change set is allowed, and the diff has nothing else
       // (such as changed outputs). Nested stacks have their own change sets, which are not read here.
-      const hasChanges = isAllowingAnyChange
-        ? Object.keys(nestedStacks ?? {}).length > 0
-          || stackDiff!.numStacksWithCheckedChanges > 0
-          || !this.options.allowChange.isChangeSetAllowed(
-            prepareResult!.changeSet!, 'any-change', formatter.constructPaths[stack.displayName ?? stack.stackName] ?? {})
-        : true;
+      // The reason why the approval is still required although some changes are allowed, if any
+      const anyChangeApprovalReason = !isAllowingAnyChange
+        ? 'the deployment does not use a change set, which is needed to check every change'
+        : Object.keys(nestedStacks ?? {}).length > 0
+          ? 'the stack has nested stacks, whose change sets are not checked'
+          : stackDiff!.numStacksWithCheckedChanges > 0
+            ? 'the stack has other changes that are not allowed'
+            : !this.options.allowChange.isChangeSetAllowed(
+              prepareResult!.changeSet!, 'any-change', formatter.constructPaths[stack.displayName ?? stack.stackName] ?? {})
+              ? 'the change set has changes that are not allowed'
+              : undefined;
+      const hasChanges = anyChangeApprovalReason !== undefined;
 
       const allowedChanges = check ? formatter.allowedChanges(check) : [];
       if (allowedChanges.length > 0) {
         const lines = allowedChanges.map(c => `  ${formatAllowedChange(c)}`);
+        const note = check === 'any-change' && anyChangeApprovalReason
+          ? `Approval is still required because ${anyChangeApprovalReason}.\n`
+          : '';
         await this.ioHost.asIoHelper().defaults.info(
-          `${chalk.bold(stack.displayName)}: ${allowedChanges.length} change(s) allowed by --allow-change (--require-approval=${this.options.requireApproval}):\n${lines.join('\n')}\n`,
+          `${chalk.bold(stack.displayName)}: ${allowedChanges.length} change(s) allowed by --allow-change (--require-approval=${this.options.requireApproval}):\n${lines.join('\n')}\n${note}`,
         );
       }
 
