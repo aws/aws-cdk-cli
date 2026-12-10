@@ -505,9 +505,23 @@ describe('property rules with a change set', () => {
 
   test('a change set change to a property that the diff does not have can be allowed too', () => {
     const queue = (name: string) => ({ Type: 'AWS::SQS::Queue', Properties: { QueueName: name }, Metadata: path('S/Queue/Resource') });
-    const diff = fullDiff({ Resources: { Q: queue('a') } }, { Resources: { Q: queue('b') } });
-    // Tags that the stack propagates to its resources are only in the change set
-    const withTags = changeSet('Q', '/Properties/QueueName', '/Properties/Tags/0/Value');
+    // Tags that the stack propagates to its resources are only in the change set, as a `Tags` attribute
+    const withTags = {
+      Changes: [{
+        Type: 'Resource',
+        ResourceChange: {
+          Action: 'Modify',
+          LogicalResourceId: 'Q',
+          ResourceType: 'AWS::SQS::Queue',
+          Replacement: 'True',
+          Details: [
+            { Target: { Attribute: 'Properties', Name: 'QueueName', RequiresRecreation: 'Always', Path: '/Properties/QueueName' } },
+            { Target: { Attribute: 'Tags', RequiresRecreation: 'Never' } },
+          ],
+        },
+      }],
+    } as any;
+    const diff = fullDiff({ Resources: { Q: queue('a') } }, { Resources: { Q: queue('b') } }, withTags);
 
     expect(new ChangeAllowance(['AWS::SQS::Queue#QueueName']).apply(diff, 'S', {}, 'destructive', withTags).allowed).toEqual([]);
     expect(new ChangeAllowance(['AWS::SQS::Queue#QueueName', '**#Tags']).apply(diff, 'S', {}, 'destructive', withTags).allowed)
@@ -529,6 +543,22 @@ describe('property rules with a change set', () => {
 
     expect(new ChangeAllowance(['AWS::Lambda::Function#Code.S3Key']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(false);
     expect(new ChangeAllowance(['AWS::Lambda::Function#Code']).apply(diff, 'S', {}, 'any-change', withoutPath).diff.isEmpty).toBe(true);
+  });
+
+  test('the security diff shows the path of a removed resource', () => {
+    const policy2 = {
+      Type: 'AWS::IAM::Policy',
+      Properties: { PolicyName: 'p', Roles: ['r'], PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Deny', Action: 's3:*', Resource: '*' }] } },
+      Metadata: path('S/MyPolicy/Resource'),
+    };
+    const f = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: { P: policy2 } },
+        newTemplate: { template: { Resources: {} }, templateFile: 't.json', stackName: 'S', findMetadataByType: () => [] } as any,
+      },
+    });
+
+    expect(f.formatSecurityDiff().formattedDiff).toContain('S/MyPolicy');
   });
 
   test('DiffFormatter passes the change set of a nested stack', () => {

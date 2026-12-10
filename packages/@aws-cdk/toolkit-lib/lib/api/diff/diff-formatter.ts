@@ -522,10 +522,8 @@ export class DiffFormatter {
     }
 
     try {
-      formatSecurityChanges(stream, diff, {
-        ...logicalIdMapFromTemplate(newTemplate),
-        ...logicalIdMap,
-      });
+      // The paths of both templates, so that removed resources are shown by their path too
+      formatSecurityChanges(stream, diff, pathMap);
     } finally {
       stream.end();
     }

@@ -46,9 +46,12 @@ integTest(
     expect(allAllowed).toMatch(/AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ replace/);
     expect(allAllowed).toMatch(/AWS::SQS::Queue \S+\/RemovedQueue RemovedQueue\w+ destroy/);
 
-    // WHEN - only a property that is allowed changes, with --fail-on=any-change
+    // WHEN - only a property that is allowed changes, with --fail-on=any-change (and the tags, as above)
     const onlyAllowedProperty = await fixture.cdk([
-      'diff', '--fail-on=any-change', '--allow-change', `${stackName}/UpdatedQueue#VisibilityTimeout`, stackName,
+      'diff', '--fail-on=any-change',
+      '--allow-change', `${stackName}/UpdatedQueue#VisibilityTimeout`,
+      '--allow-change', '**#Tags',
+      stackName,
     ], { modEnv: { DESTRUCTIVE_CHANGES_VISIBILITY_TIMEOUT: '120' } });
 
     // THEN - the command succeeds, but still counts the stack as changed

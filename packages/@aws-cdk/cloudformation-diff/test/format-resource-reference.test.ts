@@ -97,3 +97,53 @@ describe('security change tables', () => {
     expect(output).toMatch(/│ Role\s+│/);
   });
 });
+
+describe('security change tables for each kind of resource', () => {
+  function securityOutput(
+    oldResources: Record<string, any>,
+    newResources: Record<string, any>,
+    logicalToPathMap: Record<string, string> = {},
+  ): string {
+    const chunks: string[] = [];
+    const stream = {
+      write(chunk: string) {
+        chunks.push(chunk);
+        return true;
+      },
+      columns: 400,
+    } as unknown as NodeJS.WritableStream;
+    formatSecurityChanges(stream, fullDiff({ Resources: oldResources }, { Resources: newResources }), logicalToPathMap);
+    return chunks.join('');
+  }
+  const path = (p: string) => ({ 'aws:cdk:path': p });
+  const document = (actions: string[]) => ({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: '*', Principal: { AWS: 'arn:aws:iam::123456789012:root' } }] });
+
+  test.each([
+    ['an IAM policy', {
+      Type: 'AWS::IAM::Policy',
+      Properties: { PolicyName: 'p', Roles: ['r'], PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 's3:*', Resource: '*' }] } },
+    }],
+    ['a bucket policy', { Type: 'AWS::S3::BucketPolicy', Properties: { Bucket: 'b', PolicyDocument: document(['s3:GetObject']) } }],
+    ['a Lambda permission', { Type: 'AWS::Lambda::Permission', Properties: { FunctionName: 'f', Action: 'lambda:InvokeFunction', Principal: 's3.amazonaws.com' } }],
+    ['a security group ingress rule', {
+      Type: 'AWS::EC2::SecurityGroupIngress',
+      Properties: { GroupId: 'sg-1', IpProtocol: 'tcp', FromPort: 22, ToPort: 22, CidrIp: '0.0.0.0/0' },
+    }],
+  ])('%s that is added or removed', (_, resource) => {
+    const withPath = { ...resource, Metadata: path('MyStack/MyConstruct/Thing/Resource') };
+
+    expect(securityOutput({}, { Thing: withPath })).toContain('MyStack/MyConstruct/Thing');
+    // A removed resource only has its path in the old template
+    expect(securityOutput({ Thing: withPath }, {})).toContain('MyStack/MyConstruct/Thing');
+  });
+
+  test('the same statement defined by two resources', () => {
+    const output = securityOutput({}, {
+      A: { Type: 'AWS::S3::BucketPolicy', Properties: { Bucket: 'b', PolicyDocument: document(['s3:GetObject']) }, Metadata: path('MyStack/A/Resource') },
+      B: { Type: 'AWS::S3::BucketPolicy', Properties: { Bucket: 'b', PolicyDocument: document(['s3:GetObject']) }, Metadata: path('MyStack/B/Resource') },
+    });
+
+    expect(output).toContain('MyStack/A');
+    expect(output).toContain('MyStack/B');
+  });
+});

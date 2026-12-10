@@ -352,7 +352,7 @@ export class Formatter {
    * and resource metadata, and we combine all sources into a single map.
    */
   public readConstructPathsFrom(templateDiff: TemplateDiff) {
-    for (const [logicalId, resourceDiff] of Object.entries(templateDiff.resources)) {
+    for (const [logicalId, resourceDiff] of Object.entries(templateDiff.resources.changes)) {
       if (!resourceDiff) {
         continue;
       }
