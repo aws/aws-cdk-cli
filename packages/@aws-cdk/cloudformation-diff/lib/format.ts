@@ -397,16 +397,7 @@ export class Formatter {
    */
   public resourceReferencePath(logicalId: string): string | undefined {
     const path = this.logicalToPathMap[logicalId];
-    if (!path) {
-      return undefined;
-    }
-
-    let parts = path.replace(/^\//, '').split('/');
-    // remove the last component if it's "Resource" or "Default", unless it is directly under the stack
-    if (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
-      parts = parts.slice(0, -1);
-    }
-    return parts.join('/');
+    return path ? resourceReferencePath(path) : undefined;
   }
 
   /**
@@ -570,4 +561,15 @@ function _diffStrings(oldStr: string, newStr: string, context: number): string[]
     }
     return indent;
   }
+}
+
+/**
+ * Show a construct path the way the diff output does, so that it can be copied as a resource selector of `--allow-change`
+ *
+ * The path starts with the stack, without a leading `/`. A trailing `Resource` or `Default` component,
+ * which names the default child of a construct, is left out unless it is directly under the stack.
+ */
+export function resourceReferencePath(constructPath: string): string {
+  const parts = constructPath.replace(/^\//, '').split('/');
+  return (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1]) ? parts.slice(0, -1) : parts).join('/');
 }

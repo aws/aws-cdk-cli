@@ -1,5 +1,5 @@
 import type { DescribeChangeSetOutput, Difference, PropertyDifference } from '@aws-cdk/cloudformation-diff';
-import { deepEqual, DifferenceCollection, ResourceDifference, ResourceImpact, TemplateDiff } from '@aws-cdk/cloudformation-diff';
+import { deepEqual, DifferenceCollection, ResourceDifference, ResourceImpact, resourceReferencePath, TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import picomatch from 'picomatch';
 import { ToolkitError } from '../../toolkit/toolkit-error';
 import type { Template } from '../cloudformation';
@@ -387,19 +387,7 @@ function matchesResource(rule: AllowChangeRule, types: Array<string | undefined>
     return false;
   }
   const fullPath = constructPath.replace(/^\//, '');
-  return [fullPath, withoutDefaultChild(fullPath)].some(p => picomatch.isMatch(p, rule.resource, GLOB_OPTIONS));
-}
-
-/**
- * Remove a trailing `Resource` or `Default` component, which names the default child of a construct
- *
- * A component directly under the stack is kept, so that a pattern for the stack does not select it.
- */
-function withoutDefaultChild(constructPath: string): string {
-  const parts = constructPath.split('/');
-  return parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])
-    ? parts.slice(0, -1).join('/')
-    : constructPath;
+  return [fullPath, resourceReferencePath(fullPath)].some(p => picomatch.isMatch(p, rule.resource, GLOB_OPTIONS));
 }
 
 /**
@@ -544,7 +532,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  */
 export function formatAllowedChange(change: AllowedChange): string {
   const resource = change.constructPath
-    ? withoutDefaultChild(change.constructPath.replace(/^\//, ''))
+    ? resourceReferencePath(change.constructPath)
     : `${change.stackName}: ${change.resourceType ? `${change.resourceType} ` : ''}${change.logicalId}`;
   const property = change.property ? `#${change.property}` : '';
   return `${resource}${property} (allowed by '${change.rule}')`;

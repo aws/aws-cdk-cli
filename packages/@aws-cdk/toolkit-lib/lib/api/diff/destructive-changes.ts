@@ -1,4 +1,4 @@
-import { ResourceImpact, type TemplateDiff } from '@aws-cdk/cloudformation-diff';
+import { ResourceImpact, resourceReferencePath, type TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import type { DestructiveChange } from '../../payloads/diff';
 
 /**
@@ -61,25 +61,11 @@ export function findDestructiveChanges(
  */
 export function formatDestructiveChange(change: DestructiveChange): string {
   const resourceType = change.resourceType ? `${change.resourceType} ` : '';
-  const constructPath = change.constructPath ? `${displayPath(change.constructPath)} ` : '';
+  const constructPath = change.constructPath ? `${resourceReferencePath(change.constructPath)} ` : '';
   const move = change.move
     ? ` (moved to ${change.move.stackName}.${change.move.resourceLogicalId}, run 'cdk refactor' to keep it)`
     : '';
   return `${change.stackName}: ${resourceType}${constructPath}${change.logicalId} ${describeDestructiveImpact(change.impact)}${move}`;
-}
-
-/**
- * Show a construct path the same way the `cdk diff` output does
- *
- * The path starts with the stack and leaves out a trailing `Resource` or `Default` component,
- * so that it can be copied as a resource selector of `--allow-change`.
- */
-function displayPath(constructPath: string): string {
-  let parts = constructPath.replace(/^\//, '').split('/');
-  if (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1])) {
-    parts = parts.slice(0, -1);
-  }
-  return parts.join('/');
 }
 
 /**

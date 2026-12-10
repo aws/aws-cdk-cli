@@ -1,4 +1,4 @@
-import { formatDifferences, formatSecurityChanges, fullDiff } from '../lib';
+import { formatDifferences, formatSecurityChanges, fullDiff, resourceReferencePath } from '../lib';
 
 function stripAnsi(s: string): string {
   return s.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
@@ -144,5 +144,18 @@ describe('security change tables for each kind of resource', () => {
 
     expect(output).toContain('MyStack/A');
     expect(output).toContain('MyStack/B');
+  });
+});
+
+describe('resourceReferencePath', () => {
+  test.each([
+    ['/MyStack/MyBucket/Resource', 'MyStack/MyBucket'],
+    ['/MyStack/MyTopic/Default', 'MyStack/MyTopic'],
+    ['MyStack/MyBucket/Resource', 'MyStack/MyBucket'],
+    ['/MyStack/Resource', 'MyStack/Resource'],
+    ['/MyStack/MyBucket/Policy', 'MyStack/MyBucket/Policy'],
+    ['/MyStack/Resource/Default', 'MyStack/Resource'],
+  ])('%s is shown as %s', (constructPath: string, expected: string) => {
+    expect(resourceReferencePath(constructPath)).toEqual(expected);
   });
 });
