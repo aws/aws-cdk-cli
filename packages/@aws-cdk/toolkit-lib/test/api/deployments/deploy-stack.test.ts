@@ -883,6 +883,7 @@ test('deploy is skipped if template did not change and the caller will execute t
   // THEN
   assertIsSuccessfulDeployStackResult(result);
   expect(result.noOp).toBe(true);
+  expect(result.changeSet).toBeUndefined();
   expect(mockCloudFormationClient).not.toHaveReceivedCommand(CreateChangeSetCommand);
 });
 
@@ -2194,6 +2195,26 @@ describe('change set returned with execute:false', () => {
     assertIsSuccessfulDeployStackResult(result);
     expect(result.noOp).toBe(true);
     expect(result.changeSet).toBeUndefined();
+  });
+
+  test('returns the empty change set when the caller will execute next', async () => {
+    // GIVEN
+    givenNoUpdatesAreToBePerformed();
+
+    // WHEN
+    const result = await advanceTime(
+      testDeployStack({
+        ...standardDeployStackArguments(),
+        deploymentMethod: { method: 'change-set', execute: false },
+        willExecuteChangeSet: true,
+        forceDeployment: true,
+      }),
+    );
+
+    // THEN
+    assertIsSuccessfulDeployStackResult(result);
+    expect(result.noOp).toBe(true);
+    expect(result.changeSet).toBeDefined();
   });
 });
 

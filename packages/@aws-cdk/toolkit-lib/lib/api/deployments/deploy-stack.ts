@@ -510,6 +510,8 @@ class FullCloudFormationDeployment {
         noOp: true,
         outputs: this.cloudFormationStack.outputs,
         stackArn: changeSetDescription.StackId!,
+        // Deleted by `Deployments.prepareStack`
+        changeSet: !execute && this.options.willExecuteChangeSet ? changeSetDescription : undefined,
         deleteFailures: [],
         stabilizingResources: [],
       };
