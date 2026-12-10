@@ -12,9 +12,9 @@ import {
 import chalk from 'chalk';
 import { PermissionChangeType } from '../../payloads';
 import type { NestedStackTemplates, Template } from '../cloudformation';
+import type { AllowedChange, ChangeAllowance, ChangeCheck } from './allow-change';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
-import type { AllowedChange, ChangeAllowance, ChangeCheck } from './allow-change';
 
 /**
  * Output of formatSecurityDiff
