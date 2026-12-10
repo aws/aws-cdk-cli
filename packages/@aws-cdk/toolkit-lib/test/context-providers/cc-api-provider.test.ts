@@ -242,7 +242,6 @@ test('propertyMatch does not match resources that lack the property', async () =
   ]);
 });
 
-
 test.each([
   ['at-least-one'],
   ['exactly-one']
