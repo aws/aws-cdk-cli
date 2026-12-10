@@ -75,7 +75,6 @@ export class ResourceGraph {
         }
       }
       return Object.keys(value)
-        .filter((k) => k !== 'DependsOn')
         .sort()
         .flatMap((k) => findDependencies(stackName, value[k]));
     };
@@ -92,7 +91,9 @@ export class ResourceGraph {
 
     for (const [id, res] of Object.entries(resources)) {
       const stackName = id.split('.')[0];
-      const propDeps = findDependencies(stackName, res || {});
+      // Exclude only top-level Resource.DependsOn; nested Properties.DependsOn stays a property dependency
+      const { DependsOn: _dependsOn, ...resourceWithoutTopDependsOn } = res || {};
+      const propDeps = findDependencies(stackName, resourceWithoutTopDependsOn);
       for (const dep of propDeps) {
         if (dep in resources && dep !== id) {
           edges[id].add(dep);
@@ -117,17 +118,20 @@ export class ResourceGraph {
   private readonly reverseEdges: Record<string, Set<string>> = {};
   private readonly propertyEdges: Record<string, Set<string>> = {};
   private readonly dependsOnEdges: Record<string, Set<string>> = {};
+  public readonly direction: 'direct' | 'opposite';
 
   private constructor(
     edges: Record<string, Set<string>>,
     reverseEdges: Record<string, Set<string>>,
     propertyEdges: Record<string, Set<string>> = {},
     dependsOnEdges: Record<string, Set<string>> = {},
+    direction: 'direct' | 'opposite' = 'direct',
   ) {
     this.edges = edges;
     this.reverseEdges = reverseEdges;
     this.propertyEdges = propertyEdges;
     this.dependsOnEdges = dependsOnEdges;
+    this.direction = direction;
   }
 
   /**
@@ -173,6 +177,9 @@ export class ResourceGraph {
    * Returns dependency targets referenced via resource properties in deterministic key order.
    */
   public propertyNeighbors(node: string): string[] {
+    if (this.direction === 'opposite') {
+      throw new ToolkitError('RefactorGraphOppositeDirection', 'Property neighbors are only available on direct resource graphs');
+    }
     if (!(node in this.edges)) {
       throw new ToolkitError('RefactorGraphNodeNotFound', `Node ${node} not found in the graph`);
     }
@@ -183,6 +190,9 @@ export class ResourceGraph {
    * Returns dependency targets declared via `DependsOn`.
    */
   public dependsOnNeighbors(node: string): string[] {
+    if (this.direction === 'opposite') {
+      throw new ToolkitError('RefactorGraphOppositeDirection', 'DependsOn neighbors are only available on direct resource graphs');
+    }
     if (!(node in this.edges)) {
       throw new ToolkitError('RefactorGraphNodeNotFound', `Node ${node} not found in the graph`);
     }
@@ -193,6 +203,12 @@ export class ResourceGraph {
    * Returns another graph with the same nodes, but with the edges inverted
    */
   public opposite(): ResourceGraph {
-    return new ResourceGraph(this.reverseEdges, this.edges);
+    return new ResourceGraph(
+      this.reverseEdges,
+      this.edges,
+      this.propertyEdges,
+      this.dependsOnEdges,
+      this.direction === 'direct' ? 'opposite' : 'direct',
+    );
   }
 }

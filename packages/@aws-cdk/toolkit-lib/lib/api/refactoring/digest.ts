@@ -63,21 +63,20 @@ export function computeResourceDigests(
     ? ResourceGraph.fromStacks(stacks)
     : ResourceGraph.fromStacks(stacks).opposite();
 
-  return computeDigestsInTopologicalOrder(graph, resources, exports, propertyHashes, direction);
+  return computeDigestsInTopologicalOrder(graph, resources, exports, propertyHashes);
 }
 
 function computeDigestsInTopologicalOrder(
   graph: ResourceGraph,
   resources: Record<string, CloudFormationResource>,
   exports: Record<string, { stackName: string; value: any }>,
-  propertyHashes: PropertyHashCache,
-  direction: GraphDirection): Record<string, string> {
+  propertyHashes: PropertyHashCache): Record<string, string> {
   const nodes = graph.sortedNodes.filter(n => resources[n] != null);
   const result: Record<string, string> = {};
   for (const id of nodes) {
     const resource = resources[id];
     let depDigests: string[];
-    if (direction === 'opposite') {
+    if (graph.direction === 'opposite') {
       // Opposite edges represent incoming dependers with no property slots; sorting keeps cross-stack digests order-invariant
       depDigests = Array.from(graph.outNeighbors(id)).map((d) => result[d]).sort();
     } else {

@@ -10,7 +10,9 @@ import { usePrescribedMappings } from '../../../lib/api/refactoring';
 import type { CloudFormationStack, CloudFormationTemplate } from '../../../lib/api/refactoring/cloudformation';
 import { ResourceLocation, ResourceMapping } from '../../../lib/api/refactoring/cloudformation';
 import { computeResourceDigests } from '../../../lib/api/refactoring/digest';
+import { ResourceGraph } from '../../../lib/api/refactoring/graph';
 import { generateStackDefinitions } from '../../../lib/api/refactoring/stack-definitions';
+import { ToolkitError } from '../../../lib/toolkit/toolkit-error';
 import { MockSdkProvider, mockBootstrapStack, mockCloudFormationClient } from '../../_helpers/mock-sdk';
 
 describe(computeResourceDigests, () => {
@@ -746,6 +748,44 @@ describe(computeResourceDigests, () => {
     const fwd = computeResourceDigests([stackA, stackB], 'opposite');
     const rev = computeResourceDigests([stackB, stackA], 'opposite');
     expect(fwd['StackA.B1']).toEqual(rev['StackA.B1']);
+  });
+
+  test('tracks nested DependsOn property references while excluding top-level DependsOn from propertyEdges', () => {
+    const mkTemplate = (bucketBName: string) => ({
+      Resources: {
+        BucketA: s3('a'),
+        BucketB: s3(bucketBName),
+        Custom: {
+          Type: 'Custom::Thing',
+          DependsOn: 'BucketA',
+          Properties: {
+            DependsOn: { Ref: 'BucketB' },
+          },
+        },
+      },
+    });
+    const graph = ResourceGraph.fromStacks(makeStacks([mkTemplate('b1')]));
+    expect(graph.propertyNeighbors('Stack1.Custom')).toEqual(['Stack1.BucketB']);
+    expect(graph.dependsOnNeighbors('Stack1.Custom')).toEqual(['Stack1.BucketA']);
+
+    const d1 = computeResourceDigests(makeStacks([mkTemplate('b1')]));
+    const d2 = computeResourceDigests(makeStacks([mkTemplate('b2')]));
+    expect(d1['Stack1.Custom']).not.toEqual(d2['Stack1.Custom']);
+  });
+
+  test('throws on propertyNeighbors and dependsOnNeighbors for an opposite graph', () => {
+    const graph = ResourceGraph.fromStacks(makeStacks([{
+      Resources: {
+        B: s3('b1'),
+        T: topic({ RefProp: { Ref: 'B' } }),
+      },
+    }]));
+    const opp = graph.opposite();
+    expect(opp.direction).toBe('opposite');
+    expect(() => opp.propertyNeighbors('Stack1.T')).toThrow(ToolkitError);
+    expect(() => opp.dependsOnNeighbors('Stack1.T')).toThrow(ToolkitError);
+    expect(opp.opposite().direction).toBe('direct');
+    expect(opp.opposite().propertyNeighbors('Stack1.T')).toEqual(['Stack1.B']);
   });
 });
 
