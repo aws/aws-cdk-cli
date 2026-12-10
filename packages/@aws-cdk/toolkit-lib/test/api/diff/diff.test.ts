@@ -461,6 +461,37 @@ describe('termination protection', () => {
     );
   });
 
+  test('shows the metadata hint when the only template changes are CDK metadata', () => {
+    // GIVEN
+    const metadata = (analytics: string) => ({
+      CDKMetadata: { Type: 'AWS::CDK::Metadata', Properties: { Analytics: analytics } },
+    });
+    const newTemplate = {
+      ...stackArtifact(true),
+      template: { Resources: { ...template.Resources, ...metadata('v2:deflate64:newvalue') } },
+    } as any;
+
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: { ...template.Resources, ...metadata('v2:deflate64:oldvalue') } },
+        newTemplate,
+        deployedStackProperties: { terminationProtection: false },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(stripAnsi(result.formattedDiff!).trim()).toBe(
+      'Stack test-stack\n' +
+      'Stack Properties\n' +
+      '[~] TerminationProtection: disabled to enabled\n' +
+      '\n' +
+      '(CDK metadata changes were hidden, run cdk diff --strict to show)',
+    );
+  });
+
   test('shows the stack header and change in quiet mode', () => {
     // WHEN
     const formatter = new DiffFormatter({

@@ -371,9 +371,13 @@ export class DiffFormatter {
 
       if (!activeDiff.isEmpty) {
         formatDifferences(stream, activeDiff, pathMap, options.contextLines);
-      } else if (!options.quiet && !terminationProtectionChange) {
-        const hint = metadataWasFiltered ? chalk.grey(' (CDK metadata changes were hidden, run cdk diff --strict to show)') : '';
-        stream.write(`${chalk.green('There were no differences')}${hint}\n`);
+      } else if (!options.quiet) {
+        const hint = 'CDK metadata changes were hidden, run cdk diff --strict to show';
+        if (!terminationProtectionChange) {
+          stream.write(`${chalk.green('There were no differences')}${metadataWasFiltered ? chalk.grey(` (${hint})`) : ''}\n`);
+        } else if (metadataWasFiltered) {
+          stream.write(chalk.grey(`(${hint})\n`));
+        }
       }
 
       if (filteredChangesCount > 0) {
