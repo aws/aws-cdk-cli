@@ -1,9 +1,8 @@
-import chalk from 'chalk';
 import { formatDifferences, formatSecurityChanges, fullDiff } from '../lib';
 
-beforeAll(() => {
-  chalk.level = 0;
-});
+function stripAnsi(s: string): string {
+  return s.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
+}
 
 function formatResources(logicalToPathMap: Record<string, string>, resources: Record<string, any>): string {
   const chunks: string[] = [];
@@ -14,7 +13,7 @@ function formatResources(logicalToPathMap: Record<string, string>, resources: Re
     },
   } as unknown as NodeJS.WritableStream;
   formatDifferences(stream, fullDiff({ Resources: {} }, { Resources: resources }), logicalToPathMap);
-  return chunks.join('');
+  return stripAnsi(chunks.join(''));
 }
 
 describe('resource lines', () => {
@@ -61,7 +60,7 @@ describe('security change tables', () => {
       columns: 400,
     } as unknown as NodeJS.WritableStream;
     formatSecurityChanges(stream, fullDiff({ Resources: oldResources }, { Resources: newResources }), logicalToPathMap);
-    return chunks.join('');
+    return stripAnsi(chunks.join(''));
   }
 
   const role = (actions: string[], managedPolicies: string[] = []) => ({
@@ -113,7 +112,7 @@ describe('security change tables for each kind of resource', () => {
       columns: 400,
     } as unknown as NodeJS.WritableStream;
     formatSecurityChanges(stream, fullDiff({ Resources: oldResources }, { Resources: newResources }), logicalToPathMap);
-    return chunks.join('');
+    return stripAnsi(chunks.join(''));
   }
   const path = (p: string) => ({ 'aws:cdk:path': p });
   const document = (actions: string[]) => ({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: '*', Principal: { AWS: 'arn:aws:iam::123456789012:root' } }] });
