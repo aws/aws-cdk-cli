@@ -1,7 +1,7 @@
 import type { ChangeSetSummary, HookResultSummary, Stack } from '@aws-sdk/client-cloudformation';
-import { ChangeSetStatus, ChangeType } from '@aws-sdk/client-cloudformation';
+import { ChangeSetStatus, ChangeType, DetailedStatus } from '@aws-sdk/client-cloudformation';
 import type { ChangeSetResourceError } from './changeset-error-fetcher';
-import { ChangeSetResourceErrorFetcher } from './changeset-error-fetcher';
+import { ChangeSetResourceErrorFetcher, resourceErrorFromOperationEvent } from './changeset-error-fetcher';
 import { attributedCloudTrailContexts, investigateStackViaCloudTrail } from './cloudtrail-investigation';
 import { Diagnosis } from './diagnosis';
 import { explainKnownError } from './known-errors';
@@ -248,11 +248,55 @@ export class CloudFormationStackDiagnoser {
       initialPollRange: PollRange.mostRecentDeploymentAttempt(),
     });
 
-    // We don't need the resulting events of polling. Polling will automatically update the error collection,
-    // which is the thing we care about.
-    await poller.poll();
+    // Polling automatically updates the error collection, which is the main thing we care about.
+    const polled = await poller.poll();
+
+    // A stack operation can fail CloudFormation's own pre-provisioning validation (e.g. a resource name
+    // that already exists). That produces no resource-level events in the stack event stream, only a
+    // generic stack-level "Validation failed" event marked with the `VALIDATION_FAILED` detailed status.
+    // The per-resource details are in `DescribeEvents`, queried by the operation that failed.
+    const validationFailedOperationId = polled
+      .map((e) => e.event)
+      .find((ev) => ev.DetailedStatus === DetailedStatus.VALIDATION_FAILED && ev.OperationId)?.OperationId;
+    if (poller.errors.isEmpty() && validationFailedOperationId) {
+      const validationErrors = await this.fetchOperationValidationErrors(stack, validationFailedOperationId);
+      if (validationErrors.length > 0) {
+        const stackId = stack.StackId ?? '';
+        const resourceErrors = validationErrors.map((e) => resourceErrorFromEarlyValidationError(stackId, this.parentStackLogicalIds, e));
+        return Diagnosis.problem(
+          {
+            type: 'deployment',
+            stackStatus: stack.StackStatus ?? '',
+            statusReason: stack.StackStatusReason ?? '',
+          },
+          await this.enhanceErrors(resourceErrors),
+        );
+      }
+    }
 
     return this.diagnoseFromErrorCollection(poller.errors, stack, false, { rollbackEnabled: this.rollbackEnabled });
+  }
+
+  /**
+   * Fetch the validation errors of a failed stack operation, via `DescribeEvents`
+   *
+   * Best effort: if the API call fails (for example for lack of permissions), warn and
+   * return an empty list so the caller falls back to the generic error.
+   */
+  private async fetchOperationValidationErrors(stack: Stack, operationId: string): Promise<ChangeSetResourceError[]> {
+    try {
+      const events = await this.cfn.paginatedDescribeEvents({
+        StackName: stack.StackId!,
+        OperationId: operationId,
+        Filters: { FailedEvents: true },
+      });
+      return events
+        .filter((ev) => ev.EventType === 'VALIDATION_ERROR')
+        .map(resourceErrorFromOperationEvent);
+    } catch (e: any) {
+      await this.props.ioHelper.defaults.warn(`Could not retrieve additional details about the validation failure (${e.message}). Make sure you have permissions to call the DescribeEvents API.`);
+      return [];
+    }
   }
 
   private async _diagnoseChangeSetFailureFromStackName(stack: Stack): Promise<Diagnosis> {

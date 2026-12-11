@@ -60,15 +60,7 @@ export class ChangeSetResourceErrorFetcher {
 
     return {
       type: 'resource-errors',
-      errors: operationEvents.map((ev) => ({
-        eventType: ev.EventType ?? '',
-        logicalId: ev.LogicalResourceId ?? '',
-        message: ev.ValidationStatusReason ?? '',
-        physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
-        validationName: ev.ValidationName ?? '',
-        documentPath: ev.ValidationPath ?? '',
-        resourceType: ev.ResourceType,
-      } satisfies ChangeSetResourceError)),
+      errors: operationEvents.map(resourceErrorFromOperationEvent),
     };
   }
 
@@ -81,6 +73,21 @@ export class ChangeSetResourceErrorFetcher {
       },
     });
   }
+}
+
+/**
+ * Convert a `DescribeEvents` operation event into a resource error
+ */
+export function resourceErrorFromOperationEvent(ev: OperationEvent): ChangeSetResourceError {
+  return {
+    eventType: ev.EventType ?? '',
+    logicalId: ev.LogicalResourceId ?? '',
+    message: ev.ValidationStatusReason ?? '',
+    physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
+    validationName: ev.ValidationName ?? '',
+    documentPath: ev.ValidationPath ?? '',
+    resourceType: ev.ResourceType,
+  };
 }
 
 export type ChangeSetErrorCheckResult =
