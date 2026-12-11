@@ -1,7 +1,8 @@
-import type { Change } from '@aws-sdk/client-cloudformation';
+import type { Change, OperationEvent } from '@aws-sdk/client-cloudformation';
 import {
   ChangeSetStatus,
   DescribeChangeSetCommand,
+  DescribeEventsCommand,
   GetHookResultCommand,
   ListHookResultsCommand,
   ListStackResourcesCommand,
@@ -197,6 +198,122 @@ describe('CloudFormationStackDiagnoser', () => {
           logicalId: 'MyResource',
           message: 'Received response status [FAILED] from custom resource',
         })],
+      });
+    });
+
+    describe('stack operation that failed validation', () => {
+      const opCreate = 'op-create-aaaa';
+      const opRollback = 'op-rollback-bbbb';
+
+      function validationError(opId: string, logicalId: string, reason: string, path: string): OperationEvent {
+        return {
+          EventId: `evt-${logicalId}`,
+          OperationId: opId,
+          OperationType: 'CREATE_STACK',
+          EventType: 'VALIDATION_ERROR',
+          LogicalResourceId: logicalId,
+          PhysicalResourceId: '',
+          ResourceType: 'AWS::S3::Bucket',
+          Timestamp: new Date(),
+          ValidationFailureMode: 'FAIL',
+          ValidationName: 'NAME_CONFLICT_VALIDATION',
+          ValidationStatus: 'FAILED',
+          ValidationStatusReason: reason,
+          ValidationPath: path,
+        };
+      }
+
+      /**
+       * A stack whose create operation failed validation, then rolled back. There are no resource-level
+       * events: the only signal is the stack-level event with detailed status `VALIDATION_FAILED`.
+       */
+      function createValidationFailedStack() {
+        fakeCfn.createStackSync({ StackName: 'MyStack', StackStatus: 'ROLLBACK_COMPLETE' });
+        const stack = fakeCfn.accessStack('MyStack');
+        stack.events.unshift({
+          StackId: stack.id,
+          StackName: 'MyStack',
+          EventId: 'evt-create-failed',
+          LogicalResourceId: 'MyStack',
+          PhysicalResourceId: stack.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_FAILED',
+          ResourceStatusReason: 'Validation failed with 2 error(s). Call DescribeEvents to retrieve the full list of issues with resource and property details, resolve each error, then retry the operation.',
+          DetailedStatus: 'VALIDATION_FAILED',
+          OperationId: opCreate,
+          Timestamp: new Date('2026-06-25T18:32:12Z'),
+        });
+        stack.events.unshift({
+          StackId: stack.id,
+          StackName: 'MyStack',
+          EventId: 'evt-rollback-complete',
+          LogicalResourceId: 'MyStack',
+          PhysicalResourceId: stack.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'ROLLBACK_COMPLETE',
+          OperationId: opRollback,
+          Timestamp: new Date('2026-06-25T18:32:16Z'),
+        });
+        return stack;
+      }
+
+      test('reports every validation error of the failed operation, with source tracing', async () => {
+        const stack = createValidationFailedStack();
+        stack.operationEvents.push(
+          validationError(opCreate, 'BucketA', 'Resource of type \'AWS::S3::Bucket\' with identifier \'a\' already exists.', '/Resources/BucketA'),
+          validationError(opCreate, 'BucketB', 'Resource of type \'AWS::S3::Bucket\' with identifier \'b\' already exists.', '/Resources/BucketB'),
+          // an earlier failed operation on the same stack must not be reported
+          validationError('op-earlier-cccc', 'OldBucket', 'Resource of type \'AWS::S3::Bucket\' with identifier \'old\' already exists.', '/Resources/OldBucket'),
+        );
+        fakeTracer.traceToReturn = { constructPath: 'MyStack/Bucket/Resource', creationStackTrace: ['new Bucket (/app/lib/bucket.ts:8:5)'] };
+
+        const result = await makeDiagnoser().diagnoseFromFresh('MyStack');
+
+        const problem = assertProblem(result);
+        expect(problem.detectedBy).toMatchObject({ type: 'deployment' });
+        expect(problem.problems).toEqual([
+          expect.objectContaining({
+            logicalId: 'BucketA',
+            message: 'Resource of type \'AWS::S3::Bucket\' with identifier \'a\' already exists. (at /Resources/BucketA)',
+            sourceTrace: fakeTracer.traceToReturn,
+          }),
+          expect.objectContaining({
+            logicalId: 'BucketB',
+            message: 'Resource of type \'AWS::S3::Bucket\' with identifier \'b\' already exists. (at /Resources/BucketB)',
+            sourceTrace: fakeTracer.traceToReturn,
+          }),
+        ]);
+        expect(fakeTracer.resourceCalls.map((c) => c.logicalId)).toEqual(['BucketA', 'BucketB']);
+      });
+
+      test('reports no problem when DescribeEvents has no validation errors for the operation', async () => {
+        createValidationFailedStack();
+
+        const result = await makeDiagnoser().diagnoseFromFresh('MyStack');
+
+        expect(result.result).toMatchObject({ type: 'no-problem' });
+      });
+
+      test('does not call DescribeEvents when the stack has no VALIDATION_FAILED event', async () => {
+        fakeCfn.createStackSync({ StackName: 'MyStack', StackStatus: 'ROLLBACK_COMPLETE' });
+
+        const result = await makeDiagnoser().diagnoseFromFresh('MyStack');
+
+        expect(result.result).toMatchObject({ type: 'no-problem' });
+        expect(mockCloudFormationClient.commandCalls(DescribeEventsCommand)).toHaveLength(0);
+      });
+
+      test('warns and falls back when DescribeEvents is not permitted', async () => {
+        createValidationFailedStack();
+        mockCloudFormationClient.on(DescribeEventsCommand).rejects(new Error('not authorized to perform: cloudformation:DescribeEvents'));
+
+        const result = await makeDiagnoser().diagnoseFromFresh('MyStack');
+
+        expect(result.result).toMatchObject({ type: 'no-problem' });
+        ioHost.expectMessage({
+          containing: 'Could not retrieve additional details about the validation failure',
+          level: 'warn',
+        });
       });
     });
 
