@@ -1,7 +1,8 @@
+import { GetResourceCommand, UpdateResourceCommand } from '@aws-sdk/client-cloudcontrol';
 import { DescribeServicesCommand, RegisterTaskDefinitionCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 import { Settings } from '../../../lib/api';
 import { EcsHotswapProperties, HotswapMode, HotswapPropertyOverrides } from '../../../lib/api/hotswap';
-import { mockECSClient } from '../../_helpers/mock-sdk';
+import { mockCloudControlClient, mockECSClient } from '../../_helpers/mock-sdk';
 import * as setup from '../_helpers/hotswap-test-setup';
 
 let hotswapMockSdkProvider: setup.HotswapMockSdkProvider;
@@ -106,6 +107,63 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
       });
     },
   );
+
+  test.each([
+    ['CacheCluster', 'ConfigurationEndpoint', { ConfigurationEndpoint: { Address: 'cache.example.com' } }, 'cache.example.com'],
+    ['ReplicationGroup', 'PrimaryEndPoint', { PrimaryEndPoint: { Address: 'primary.example.com' } }, 'primary.example.com'],
+    ['ServerlessCache', 'Endpoint', { Endpoint: { Address: 'serverless.example.com' } }, 'serverless.example.com'],
+    ['CacheCluster', 'ConfigurationEndpoint', {
+      'ConfigurationEndpoint.Address': 'flat.example.com',
+      'ConfigurationEndpoint': { Address: 'nested.example.com' },
+    }, 'flat.example.com'],
+    ['CacheCluster', 'ConfigurationEndpoint', { ConfigurationEndpoint: { Port: '11211' } }, undefined],
+  ])('resolves %s %s for an ECS image-only update', async (resource, endpoint, properties, expectedAddress) => {
+    const typeName = `AWS::ElastiCache::${resource}`;
+    const attribute = `${endpoint}.Address`;
+    const template = (image: string) => ({
+      Resources: {
+        Cache: { Type: typeName },
+        TaskDef: {
+          Type: 'AWS::ECS::TaskDefinition',
+          Properties: {
+            Family: 'my-task-def',
+            ContainerDefinitions: [{
+              Image: image,
+              Environment: [{ Name: 'CACHE_HOST', Value: { 'Fn::GetAtt': ['Cache', attribute] } }],
+            }],
+          },
+        },
+        Service: { Type: 'AWS::ECS::Service', Properties: { TaskDefinition: { Ref: 'TaskDef' } } },
+      },
+    });
+
+    setup.setCurrentCfnStackTemplate(template('image1'));
+    setup.pushStackResourceSummaries(
+      setup.stackSummaryOf('Cache', typeName, 'cache-id'),
+      setup.stackSummaryOf('Service', 'AWS::ECS::Service', 'arn:aws:ecs:region:account:service/my-cluster/my-service'),
+    );
+    mockCloudControlClient.on(GetResourceCommand, { TypeName: typeName, Identifier: 'cache-id' }).resolves({
+      ResourceDescription: { Properties: JSON.stringify(properties) },
+    });
+    mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+      taskDefinition: { taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:3' },
+    });
+
+    const result = hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, setup.cdkStackArtifactOf({ template: template('image2') }));
+    if (expectedAddress === undefined) {
+      await expect(result).rejects.toThrow(`We don't support the '${attribute}' attribute`);
+      expect(mockECSClient).not.toHaveReceivedCommand(RegisterTaskDefinitionCommand);
+    } else {
+      await expect(result).resolves.toBeDefined();
+      expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
+        family: 'my-task-def',
+        containerDefinitions: [{ image: 'image2', environment: [{ name: 'CACHE_HOST', value: expectedAddress }] }],
+      });
+      expect(mockECSClient).toHaveReceivedCommand(UpdateServiceCommand);
+    }
+    expect(mockCloudControlClient).toHaveReceivedCommandTimes(GetResourceCommand, 1);
+    expect(mockCloudControlClient).not.toHaveReceivedCommand(UpdateResourceCommand);
+  });
 
   test(
     'any other TaskDefinition property change besides ContainerDefinition cannot be hotswapped in CLASSIC mode but does not block HOTSWAP_ONLY mode deployments',

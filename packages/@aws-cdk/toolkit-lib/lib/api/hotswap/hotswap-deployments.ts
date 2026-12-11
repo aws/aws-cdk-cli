@@ -46,6 +46,24 @@ type HotswapDetector = (
   hotswapPropertyOverrides: HotswapPropertyOverrides,
 ) => Promise<HotswapChange[]>;
 
+// CloudFormation uses a dotted attribute name, while Cloud Control returns an endpoint object.
+const ELASTICACHE_ENDPOINT_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
+  ['AWS::ElastiCache::CacheCluster', 'ConfigurationEndpoint.Address'],
+  ['AWS::ElastiCache::ReplicationGroup', 'PrimaryEndPoint.Address'],
+  ['AWS::ElastiCache::ServerlessCache', 'Endpoint.Address'],
+]);
+
+function resolveElastiCacheEndpoint(resourceType: string, attribute: string, properties: Record<string, unknown>): string | undefined {
+  if (ELASTICACHE_ENDPOINT_ATTRIBUTES.get(resourceType) !== attribute) {
+    return undefined;
+  }
+  const endpoint = properties[attribute.slice(0, -'.Address'.length)];
+  if (!endpoint || typeof endpoint !== 'object' || !('Address' in endpoint)) {
+    return undefined;
+  }
+  return typeof endpoint.Address === 'string' ? endpoint.Address : undefined;
+}
+
 type HotswapMode = 'hotswap-only' | 'fall-back';
 
 const RESOURCE_DETECTORS: { [key: string]: HotswapDetector } = {
@@ -186,6 +204,7 @@ async function hotswapDeployment(
     partition: (await sdk.currentAccount()).partition,
     sdk,
     nestedStacks: currentTemplate.nestedStacks,
+    resolveMissingResourceAttribute: resolveElastiCacheEndpoint,
   });
 
   const stackChanges = cfn_diff.fullDiff(currentTemplate.deployedRootTemplate, stack.template);

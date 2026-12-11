@@ -187,6 +187,9 @@ export interface EvaluateCloudFormationTemplateProps {
    * @default - every lookup calls Cloud Control, and nested stack outputs are evaluated from their templates
    */
   readonly lookups?: SharedLookups;
+
+  /** Resolve an attribute missing from the top-level Cloud Control response. */
+  readonly resolveMissingResourceAttribute?: (resourceType: string, attribute: string, properties: Record<string, unknown>) => string | undefined;
 }
 
 export class EvaluateCloudFormationTemplate {
@@ -210,6 +213,7 @@ export class EvaluateCloudFormationTemplate {
   private _cloudFormation: ICloudFormationClient | undefined;
   private readonly createOnlyPropertiesCache = new Map<string, Set<string>>();
   private readonly lookups: SharedLookups | undefined;
+  private readonly resolveMissingResourceAttribute: EvaluateCloudFormationTemplateProps['resolveMissingResourceAttribute'];
   /** The environment of this evaluator's lookups, so the same identifier in two environments isn't shared */
   private readonly lookupScope: string;
 
@@ -256,6 +260,7 @@ export class EvaluateCloudFormationTemplate {
     this.lookupExport = new LazyLookupExport(this.sdk);
 
     this.lookups = props.lookups;
+    this.resolveMissingResourceAttribute = props.resolveMissingResourceAttribute;
     this.lookupScope = `${this.account}/${this.region}`;
   }
 
@@ -293,6 +298,7 @@ export class EvaluateCloudFormationTemplate {
       stackResourcesByStackName: this.stackResourcesByStackName,
       // the parent's unavailable parameters can't reach the nested stack: evaluating its parameters above fails first
       lookups: this.lookups,
+      resolveMissingResourceAttribute: this.resolveMissingResourceAttribute,
     });
   }
 
@@ -695,6 +701,10 @@ export class EvaluateCloudFormationTemplate {
         : await getResourceProperties(this.cloudControl, resource.ResourceType!, identifier);
       if (attribute in props) {
         return props[attribute];
+      }
+      const resolved = this.resolveMissingResourceAttribute?.(resource.ResourceType!, attribute, props);
+      if (resolved !== undefined) {
+        return resolved;
       }
     } catch (error: any) {
       // The identifier could not be evaluated: report that failure itself, rather than as a failed lookup
