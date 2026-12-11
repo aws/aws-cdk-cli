@@ -1,7 +1,16 @@
 import { Agent } from 'node:https';
+import bedrockAgentCoreControl from '@aws-sdk/client-bedrock-agentcore-control';
 import cloudformation from '@aws-sdk/client-cloudformation';
+import logs from '@aws-sdk/client-cloudwatch-logs';
+import codebuild from '@aws-sdk/client-codebuild';
+import ec2 from '@aws-sdk/client-ec2';
+import ecs from '@aws-sdk/client-ecs';
+import elbv2 from '@aws-sdk/client-elastic-load-balancing-v2';
+import iam from '@aws-sdk/client-iam';
 import lambda from '@aws-sdk/client-lambda';
 import s3 from '@aws-sdk/client-s3';
+import sfn from '@aws-sdk/client-sfn';
+import ssm from '@aws-sdk/client-ssm';
 import { sdkRequestHandler } from '../../../lib/api/aws-auth/awscli-compatible';
 import { defaultCliUserAgent } from '../../../lib/api/aws-auth/private';
 import { SDK } from '../../../lib/api/aws-auth/sdk';
@@ -85,15 +94,16 @@ describe('socket timeout', () => {
 
     expect(requestHandlerOfLambdaClientThatSent()).toEqual({
       ...sdkRequestHandler(agent),
-      socketTimeout: 960_000,
+      socketTimeout: 1_860_000,
     });
   });
 
   test.each([
     ['disabled', 0, 0],
     ['longer', 2_000_000, 2_000_000],
-    ['shorter', 1_000, 960_000],
-    ['unset', undefined, 960_000],
+    ['equal', 1_860_000, 1_860_000],
+    ['shorter', 1_000, 1_860_000],
+    ['unset', undefined, 1_860_000],
   ])('respects a %s caller socket timeout on invoke', async (_, socketTimeout, expected) => {
     const requestHandler = { ...sdkRequestHandler(agent), socketTimeout };
     sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', requestHandler, new TestIoHost().asHelper('sdk'), {});
@@ -119,10 +129,49 @@ describe('socket timeout', () => {
     expect(requestHandlerOfLambdaClientThatSent()).toEqual(sdkRequestHandler(agent));
   });
 
-  test('keeps the shared value for other clients', () => {
+  test.each([
+    ['BedrockAgentCoreControlClient', bedrockAgentCoreControl, (s: SDK) => s.bedrockAgentCoreControl()],
+    ['CloudFormationClient', cloudformation, (s: SDK) => s.cloudFormation()],
+    ['CodeBuildClient', codebuild, (s: SDK) => s.codeBuild()],
+    ['EC2Client', ec2, (s: SDK) => s.ec2()],
+    ['ECSClient', ecs, (s: SDK) => s.ecs()],
+    ['ElasticLoadBalancingV2Client', elbv2, (s: SDK) => s.elbv2()],
+    ['SFNClient', sfn, (s: SDK) => s.stepFunctions()],
+    ['SSMClient', ssm, (s: SDK) => s.ssm()],
+  ])('gives %s the long hold value', (name, module: any, build) => {
+    const spy = jest.spyOn(module, name).mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
+
+    build(sdk);
+
+    expect((spy.mock.calls[0][0] as any).requestHandler).toEqual({ ...sdkRequestHandler(agent), socketTimeout: 900_000 });
+    spy.mockRestore();
+  });
+
+  test.each([
+    ['disabled', 0, 0],
+    ['longer', 1_000_000, 1_000_000],
+    ['shorter', 1_000, 900_000],
+    ['unset', undefined, 900_000],
+  ])('respects a %s caller socket timeout on long hold clients', (_, socketTimeout, expected) => {
+    const requestHandler = { ...sdkRequestHandler(agent), socketTimeout };
+    sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', requestHandler, new TestIoHost().asHelper('sdk'), {});
+
     sdk.cloudFormation();
 
-    expect(cloudFormationClientSpy.mock.calls[0][0].requestHandler).toEqual(sdkRequestHandler(agent));
+    expect(cloudFormationClientSpy.mock.calls[0][0].requestHandler).toEqual({ ...requestHandler, socketTimeout: expected });
+  });
+
+  test.each([
+    ['S3Client', s3, (s: SDK) => s.s3()],
+    ['IAMClient', iam, (s: SDK) => s.iam()],
+    ['CloudWatchLogsClient', logs, (s: SDK) => s.cloudWatchLogs()],
+  ])('keeps the shared value for %s', (name, module: any, build) => {
+    const spy = jest.spyOn(module, name).mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
+
+    build(sdk);
+
+    expect((spy.mock.calls[0][0] as any).requestHandler).toEqual(sdkRequestHandler(agent));
+    spy.mockRestore();
   });
 });
 

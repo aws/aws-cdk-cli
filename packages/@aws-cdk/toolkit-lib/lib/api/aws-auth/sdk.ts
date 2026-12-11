@@ -500,13 +500,18 @@ export interface UserAgentMetadata {
  */
 const USER_AGENT_KEY_REGEX = /^[!$%&'*+\-.^_`|~\w]+$/;
 
-const LAMBDA_SOCKET_TIMEOUT = 960_000;
+// AWS SDK default for services with operations that hold a connection open before replying, in ms
+const LONG_HOLD_SOCKET_TIMEOUT = 900_000;
 
-function invokeSocketTimeout(socketTimeout: number | undefined): number {
-  if (socketTimeout === 0 || (socketTimeout !== undefined && socketTimeout > LAMBDA_SOCKET_TIMEOUT)) {
-    return socketTimeout;
+// 30 minute Lambda function timeout maximum plus 1 minute for init, in ms
+const LAMBDA_INVOKE_SOCKET_TIMEOUT = 1_860_000;
+
+function withMinimumSocketTimeout(config: ConfigurationOptions, minimum: number): ConfigurationOptions {
+  const socketTimeout = config.requestHandler.socketTimeout;
+  if (socketTimeout === 0 || (socketTimeout !== undefined && socketTimeout >= minimum)) {
+    return config;
   }
-  return LAMBDA_SOCKET_TIMEOUT;
+  return { ...config, requestHandler: { ...config.requestHandler, socketTimeout: minimum } };
 }
 
 // TODO: still some cleanup here. Make the pagination functions do all the work here instead of in individual packages.
@@ -795,6 +800,10 @@ export class SDK {
     };
   }
 
+  private get longHoldConfig(): ConfigurationOptions {
+    return withMinimumSocketTimeout(this.config, LONG_HOLD_SOCKET_TIMEOUT);
+  }
+
   /**
    * Append data to the main `aws-cdk/<version>` User-Agent token
    *
@@ -879,7 +888,7 @@ export class SDK {
   }
 
   public bedrockAgentCoreControl(): IBedrockAgentCoreControlClient {
-    const client = applyMiddleware(new BedrockAgentCoreControlClient(this.config), BedrockAgentCoreControlServiceException);
+    const client = applyMiddleware(new BedrockAgentCoreControlClient(this.longHoldConfig), BedrockAgentCoreControlServiceException);
     return {
       getAgentRuntime: (input: GetAgentRuntimeCommandInput): Promise<GetAgentRuntimeCommandOutput> =>
         client.send(new GetAgentRuntimeCommand(input)),
@@ -902,7 +911,7 @@ export class SDK {
 
   public cloudFormation(): ICloudFormationClient {
     const client = applyMiddleware(new CloudFormationClient({
-      ...this.config,
+      ...this.longHoldConfig,
       retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(1000, 15_000), this.retrySettings),
     }), CloudFormationServiceException);
     return {
@@ -1059,7 +1068,7 @@ export class SDK {
   }
 
   public codeBuild(): ICodeBuildClient {
-    const client = applyMiddleware(new CodeBuildClient(this.config), CodeBuildServiceException);
+    const client = applyMiddleware(new CodeBuildClient(this.longHoldConfig), CodeBuildServiceException);
     return {
       updateProject: (input: UpdateProjectCommandInput): Promise<UpdateProjectCommandOutput> =>
         client.send(new UpdateProjectCommand(input)),
@@ -1067,7 +1076,7 @@ export class SDK {
   }
 
   public ec2(): IEC2Client {
-    const client = applyMiddleware(new EC2Client(this.config), EC2ServiceException);
+    const client = applyMiddleware(new EC2Client(this.longHoldConfig), EC2ServiceException);
     return {
       describeAvailabilityZones: (
         input: DescribeAvailabilityZonesCommandInput,
@@ -1121,7 +1130,7 @@ export class SDK {
   }
 
   public ecs(): IECSClient {
-    const client = applyMiddleware(new ECSClient(this.config), ECSServiceException);
+    const client = applyMiddleware(new ECSClient(this.longHoldConfig), ECSServiceException);
     return {
       describeServices: (input: DescribeServicesCommandInput): Promise<DescribeServicesCommandOutput> =>
         client.send(new DescribeServicesCommand(input)),
@@ -1154,7 +1163,7 @@ export class SDK {
   }
 
   public elbv2(): IElasticLoadBalancingV2Client {
-    const client = applyMiddleware(new ElasticLoadBalancingV2Client(this.config), ElasticLoadBalancingV2ServiceException);
+    const client = applyMiddleware(new ElasticLoadBalancingV2Client(this.longHoldConfig), ElasticLoadBalancingV2ServiceException);
     return {
       describeListeners: (input: DescribeListenersCommandInput): Promise<DescribeListenersCommandOutput> =>
         client.send(new DescribeListenersCommand(input)),
@@ -1210,13 +1219,10 @@ export class SDK {
       getFunctionConfiguration: (input: GetFunctionConfigurationCommandInput): Promise<GetFunctionConfigurationCommandOutput> =>
         client.send(new GetFunctionConfigurationCommand(input)),
       invokeCommand: (input: InvokeCommandInput): Promise<InvokeCommandOutput> => {
-        invokeClient ??= applyMiddleware(new LambdaClient({
-          ...this.config,
-          requestHandler: {
-            ...this.config.requestHandler,
-            socketTimeout: invokeSocketTimeout(this.config.requestHandler.socketTimeout),
-          },
-        }), LambdaServiceException);
+        invokeClient ??= applyMiddleware(
+          new LambdaClient(withMinimumSocketTimeout(this.config, LAMBDA_INVOKE_SOCKET_TIMEOUT)),
+          LambdaServiceException,
+        );
         return invokeClient.send(new InvokeCommand(input));
       },
       publishVersion: (input: PublishVersionCommandInput): Promise<PublishVersionCommandOutput> =>
@@ -1313,7 +1319,7 @@ export class SDK {
   }
 
   public ssm(): ISSMClient {
-    const client = applyMiddleware(new SSMClient(this.config), SSMServiceException);
+    const client = applyMiddleware(new SSMClient(this.longHoldConfig), SSMServiceException);
     return {
       getParameter: (input: GetParameterCommandInput): Promise<GetParameterCommandOutput> =>
         client.send(new GetParameterCommand(input)),
@@ -1321,7 +1327,7 @@ export class SDK {
   }
 
   public stepFunctions(): IStepFunctionsClient {
-    const client = applyMiddleware(new SFNClient(this.config), SFNServiceException);
+    const client = applyMiddleware(new SFNClient(this.longHoldConfig), SFNServiceException);
     return {
       updateStateMachine: (input: UpdateStateMachineCommandInput): Promise<UpdateStateMachineCommandOutput> =>
         client.send(new UpdateStateMachineCommand(input)),

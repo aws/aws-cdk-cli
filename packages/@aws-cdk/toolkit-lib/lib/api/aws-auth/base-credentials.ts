@@ -28,8 +28,10 @@ export interface RequestHandlerSettings {
    * receiving any data before it is failed with a retryable timeout error.
    *
    * If unset, the SDK default applies (no timeout unless the service sets one).
-   * The toolkit's default request handler sets 300000 (5 minutes), and Lambda
-   * Invoke uses at least 960000 (16 minutes). 0 disables the timeout.
+   * The toolkit's default request handler sets 300000 (5 minutes). Clients for
+   * services that hold a connection open before replying, such as CloudFormation,
+   * use at least 900000 (15 minutes), and Lambda Invoke uses at least 1860000
+   * (the 30 minute function timeout maximum plus 1 minute). 0 disables the timeout.
    */
   socketTimeout?: number;
   /**
