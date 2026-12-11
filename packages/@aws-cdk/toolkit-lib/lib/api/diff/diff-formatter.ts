@@ -1,17 +1,19 @@
 import { format } from 'node:util';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import {
+  Difference,
   formatDifferences,
   formatSecurityChanges,
   fullDiff,
   mangleLikeCloudFormation,
   type DescribeChangeSetOutput,
+  type IDifference,
   type ResourceDifference,
   type TemplateDiff,
 } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
 import { PermissionChangeType } from '../../payloads';
-import type { NestedStackTemplates, Template } from '../cloudformation';
+import type { CloudFormationStackProperties, NestedStackTemplates, Template } from '../cloudformation';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
 
@@ -49,6 +51,13 @@ interface FormatStackDiffOutput {
    * Complete formatted diff
    */
   readonly formattedDiff: string;
+
+  /**
+   * The change in termination protection of the root stack
+   *
+   * @default undefined - termination protection does not change, or was not compared
+   */
+  readonly terminationProtectionChange?: IDifference<boolean>;
 }
 
 /**
@@ -158,6 +167,16 @@ export interface TemplateInfo {
    * @default undefined - no environment is shown
    */
   readonly environment?: cxapi.Environment;
+
+  /**
+   * Properties of the deployed stack that are not part of its template.
+   *
+   * Any that differ from the properties of `newTemplate` are shown as stack property changes.
+   * Only set this when comparing against a deployed stack.
+   *
+   * @default undefined - stack properties are not compared
+   */
+  readonly deployedStackProperties?: CloudFormationStackProperties;
 }
 
 /**
@@ -270,7 +289,20 @@ export class DiffFormatter {
       mappings: this.mappings,
       logicalIdMap: buildLogicalToPathMap(this.templateInfo.newTemplate).toPath,
       environmentString: this.environmentString,
+      terminationProtectionChange: this.terminationProtectionChange(),
     }, options);
+  }
+
+  /**
+   * The change in termination protection of the root stack, if there is one
+   */
+  private terminationProtectionChange(): IDifference<boolean> | undefined {
+    const oldValue = this.templateInfo.deployedStackProperties?.terminationProtection;
+    const newValue = this.templateInfo.newTemplate.terminationProtection ?? false;
+    if (oldValue === undefined || oldValue === newValue) {
+      return undefined;
+    }
+    return new Difference(oldValue, newValue);
   }
 
   private formatStackDiffHelper(params: {
@@ -283,8 +315,12 @@ export class DiffFormatter {
     logicalIdMap: Record<string, string>;
     // Only set for the root stack; nested stacks share their parent's environment.
     environmentString?: string;
+    // Only set for the root stack; termination protection is a property of the root stack.
+    terminationProtectionChange?: IDifference<boolean>;
   }, options: ReusableStackDiffOptions = {}): FormatStackDiffOutput {
-    const { oldTemplate, newTemplate, stackName, nestedStacks, changeSet, mappings, logicalIdMap, environmentString } = params;
+    const {
+      oldTemplate, newTemplate, stackName, nestedStacks, changeSet, mappings, logicalIdMap, environmentString, terminationProtectionChange,
+    } = params;
 
     const diff = this.computeDiff(stackName, oldTemplate, newTemplate, changeSet, mappings);
     const pathMap = this.recordPaths(stackName, oldTemplate, newTemplate, logicalIdMap);
@@ -296,7 +332,7 @@ export class DiffFormatter {
 
     try {
       // must output the stack name if there are differences, even if quiet
-      if (stackName && (!options.quiet || !diff.isEmpty)) {
+      if (stackName && (!options.quiet || !diff.isEmpty || terminationProtectionChange)) {
         stream.write(format(`Stack ${chalk.bold(stackName)}${formatEnvironment(environmentString)}\n`));
       }
 
@@ -325,13 +361,23 @@ export class DiffFormatter {
       }
       const metadataWasFiltered = diffWasNonEmpty && activeDiff.isEmpty;
 
-      if (!activeDiff.isEmpty) {
-        numStacksWithChanges++;
+      if (terminationProtectionChange) {
+        stream.write(formatTerminationProtectionChange(terminationProtectionChange));
+      }
 
+      if (!activeDiff.isEmpty || terminationProtectionChange) {
+        numStacksWithChanges++;
+      }
+
+      if (!activeDiff.isEmpty) {
         formatDifferences(stream, activeDiff, pathMap, options.contextLines);
       } else if (!options.quiet) {
-        const hint = metadataWasFiltered ? chalk.grey(' (CDK metadata changes were hidden, run cdk diff --strict to show)') : '';
-        stream.write(`${chalk.green('There were no differences')}${hint}\n`);
+        const hint = 'CDK metadata changes were hidden, run cdk diff --strict to show';
+        if (!terminationProtectionChange) {
+          stream.write(`${chalk.green('There were no differences')}${metadataWasFiltered ? chalk.grey(` (${hint})`) : ''}\n`);
+        } else if (metadataWasFiltered) {
+          stream.write(chalk.grey(`(${hint})\n`));
+        }
       }
 
       if (filteredChangesCount > 0) {
@@ -357,7 +403,7 @@ export class DiffFormatter {
       formattedDiff += nextDiff.formattedDiff;
     }
 
-    return { numStacksWithChanges, formattedDiff };
+    return { numStacksWithChanges, formattedDiff, terminationProtectionChange };
   }
 
   /**
@@ -525,4 +571,14 @@ function annotateMoves(templateDiff: TemplateDiff, stackName: string, mappings: 
       setMove(change, 'to', mappings[location]);
     }
   });
+}
+
+function formatTerminationProtectionChange(change: IDifference<boolean>): string {
+  const describe = (enabled?: boolean) => enabled ? 'enabled' : 'disabled';
+  return [
+    chalk.underline(chalk.bold('Stack Properties')),
+    `${chalk.yellow('[~]')} TerminationProtection: ${describe(change.oldValue)} to ${describe(change.newValue)}`,
+    '',
+    '',
+  ].join('\n');
 }
