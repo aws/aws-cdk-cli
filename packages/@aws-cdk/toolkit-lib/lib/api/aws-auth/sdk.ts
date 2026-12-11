@@ -15,6 +15,7 @@ import type {
 } from '@aws-sdk/client-appsync';
 import {
   AppSyncClient,
+  AppSyncServiceException,
   GetSchemaCreationStatusCommand,
   paginateListFunctions,
   StartSchemaCreationCommand,
@@ -30,6 +31,7 @@ import type {
 } from '@aws-sdk/client-bedrock-agentcore-control';
 import {
   BedrockAgentCoreControlClient,
+  BedrockAgentCoreControlServiceException,
   GetAgentRuntimeCommand,
   UpdateAgentRuntimeCommand,
 } from '@aws-sdk/client-bedrock-agentcore-control';
@@ -45,6 +47,7 @@ import {
   UpdateResourceCommand,
 
   CloudControlClient,
+  CloudControlServiceException,
   GetResourceCommand,
   ListResourcesCommand,
 } from '@aws-sdk/client-cloudcontrol';
@@ -133,6 +136,7 @@ import {
 
   paginateListStacks,
   CloudFormationClient,
+  CloudFormationServiceException,
   ContinueUpdateRollbackCommand,
   CreateChangeSetCommand,
   CreateGeneratedTemplateCommand,
@@ -177,6 +181,7 @@ import {
 import type { OperationEvent } from '@aws-sdk/client-cloudformation/dist-types/models/models_0';
 import {
   CloudTrailClient,
+  CloudTrailServiceException,
   LookupEventsCommand,
 } from '@aws-sdk/client-cloudtrail';
 import type {
@@ -191,11 +196,13 @@ import type {
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CloudWatchLogsClient,
+  CloudWatchLogsServiceException,
   DescribeLogGroupsCommand,
   FilterLogEventsCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CodeBuildClient,
+  CodeBuildServiceException,
   UpdateProjectCommand,
   type UpdateProjectCommandInput,
   type UpdateProjectCommandOutput,
@@ -229,6 +236,7 @@ import {
   type DescribeVpnGatewaysCommandInput,
   type DescribeVpnGatewaysCommandOutput,
   EC2Client,
+  EC2ServiceException,
 } from '@aws-sdk/client-ec2';
 import type {
   BatchDeleteImageCommandInput,
@@ -256,6 +264,7 @@ import {
   DescribeImagesCommand as ECRDescribeImagesCommand,
   DescribeRepositoriesCommand,
   ECRClient,
+  ECRServiceException,
   GetAuthorizationTokenCommand,
   ListImagesCommand,
   PutImageCommand,
@@ -283,6 +292,7 @@ import {
   DescribeTaskDefinitionCommand,
   DescribeTasksCommand,
   ECSClient,
+  ECSServiceException,
   ListClustersCommand,
   ListTasksCommand,
   RegisterTaskDefinitionCommand,
@@ -304,6 +314,7 @@ import {
   DescribeLoadBalancersCommand,
   DescribeTagsCommand,
   ElasticLoadBalancingV2Client,
+  ElasticLoadBalancingV2ServiceException,
   paginateDescribeListeners,
   paginateDescribeLoadBalancers,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
@@ -318,12 +329,14 @@ import {
   type GetRoleCommandInput,
   type GetRoleCommandOutput,
   IAMClient,
+  IAMServiceException,
 } from '@aws-sdk/client-iam';
 import {
   DescribeKeyCommand,
   type DescribeKeyCommandInput,
   type DescribeKeyCommandOutput,
   KMSClient,
+  KMSServiceException,
   ListAliasesCommand,
   type ListAliasesCommandInput,
   type ListAliasesCommandOutput,
@@ -336,6 +349,7 @@ import {
   type InvokeCommandInput,
   type InvokeCommandOutput,
   LambdaClient,
+  LambdaServiceException,
   PublishVersionCommand,
   type PublishVersionCommandInput,
   type PublishVersionCommandOutput,
@@ -361,6 +375,7 @@ import {
   type ListHostedZonesCommandInput,
   type ListHostedZonesCommandOutput,
   Route53Client,
+  Route53ServiceException,
 } from '@aws-sdk/client-route-53';
 import type {
   DeleteObjectsCommandInput,
@@ -392,12 +407,14 @@ import {
   ListObjectsV2Command,
   PutObjectTaggingCommand,
   S3Client,
+  S3ServiceException,
 } from '@aws-sdk/client-s3';
 import {
   GetSecretValueCommand,
   type GetSecretValueCommandInput,
   type GetSecretValueCommandOutput,
   SecretsManagerClient,
+  SecretsManagerServiceException,
 } from '@aws-sdk/client-secrets-manager';
 import type {
   UpdateStateMachineCommandInput,
@@ -405,6 +422,7 @@ import type {
 } from '@aws-sdk/client-sfn';
 import {
   SFNClient,
+  SFNServiceException,
   UpdateStateMachineCommand,
 } from '@aws-sdk/client-sfn';
 import {
@@ -412,14 +430,16 @@ import {
   type GetParameterCommandInput,
   type GetParameterCommandOutput,
   SSMClient,
+  SSMServiceException,
 } from '@aws-sdk/client-ssm';
-import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { GetCallerIdentityCommand, STSClient, STSServiceException } from '@aws-sdk/client-sts';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getEndpointFromInstructions } from '@smithy/middleware-endpoint';
 import type { WaiterResult } from '@smithy/util-waiter';
 import { AccountAccessKeyCache } from './account-cache';
 import type { RequestHandlerSettings } from './base-credentials';
 import { cachedAsync } from './cached';
+import { applyMiddleware } from './middleware';
 import { cappedExponentialBackoff, sdkRetryStrategy, type SdkRetryStrategy } from './retry';
 import type { ISdkLogger } from './sdk-logger';
 import type { Account } from './sdk-provider';
@@ -825,7 +845,7 @@ export class SDK {
   }
 
   public appsync(): IAppSyncClient {
-    const client = new AppSyncClient(this.config);
+    const client = applyMiddleware(new AppSyncClient(this.config), AppSyncServiceException);
     return {
       getSchemaCreationStatus: (
         input: GetSchemaCreationStatusCommandInput,
@@ -852,7 +872,7 @@ export class SDK {
   }
 
   public bedrockAgentCoreControl(): IBedrockAgentCoreControlClient {
-    const client = new BedrockAgentCoreControlClient(this.config);
+    const client = applyMiddleware(new BedrockAgentCoreControlClient(this.config), BedrockAgentCoreControlServiceException);
     return {
       getAgentRuntime: (input: GetAgentRuntimeCommandInput): Promise<GetAgentRuntimeCommandOutput> =>
         client.send(new GetAgentRuntimeCommand(input)),
@@ -862,7 +882,7 @@ export class SDK {
   }
 
   public cloudControl(): ICloudControlClient {
-    const client = new CloudControlClient(this.config);
+    const client = applyMiddleware(new CloudControlClient(this.config), CloudControlServiceException);
     return {
       listResources: (input: ListResourcesCommandInput): Promise<ListResourcesCommandOutput> =>
         client.send(new ListResourcesCommand(input)),
@@ -874,10 +894,10 @@ export class SDK {
   }
 
   public cloudFormation(): ICloudFormationClient {
-    const client = new CloudFormationClient({
+    const client = applyMiddleware(new CloudFormationClient({
       ...this.config,
       retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(1000, 15_000), this.retrySettings),
-    });
+    }), CloudFormationServiceException);
     return {
       continueUpdateRollback: async (
         input: ContinueUpdateRollbackCommandInput,
@@ -1014,7 +1034,7 @@ export class SDK {
   }
 
   public cloudWatchLogs(): ICloudWatchLogsClient {
-    const client = new CloudWatchLogsClient(this.config);
+    const client = applyMiddleware(new CloudWatchLogsClient(this.config), CloudWatchLogsServiceException);
     return {
       describeLogGroups: (input: DescribeLogGroupsCommandInput): Promise<DescribeLogGroupsCommandOutput> =>
         client.send(new DescribeLogGroupsCommand(input)),
@@ -1024,7 +1044,7 @@ export class SDK {
   }
 
   public cloudTrail(): ICloudTrailClient {
-    const client = new CloudTrailClient(this.config);
+    const client = applyMiddleware(new CloudTrailClient(this.config), CloudTrailServiceException);
     return {
       lookupEvents: (input: LookupEventsCommandInput): Promise<LookupEventsCommandOutput> =>
         client.send(new LookupEventsCommand(input)),
@@ -1032,7 +1052,7 @@ export class SDK {
   }
 
   public codeBuild(): ICodeBuildClient {
-    const client = new CodeBuildClient(this.config);
+    const client = applyMiddleware(new CodeBuildClient(this.config), CodeBuildServiceException);
     return {
       updateProject: (input: UpdateProjectCommandInput): Promise<UpdateProjectCommandOutput> =>
         client.send(new UpdateProjectCommand(input)),
@@ -1040,7 +1060,7 @@ export class SDK {
   }
 
   public ec2(): IEC2Client {
-    const client = new EC2Client(this.config);
+    const client = applyMiddleware(new EC2Client(this.config), EC2ServiceException);
     return {
       describeAvailabilityZones: (
         input: DescribeAvailabilityZonesCommandInput,
@@ -1068,7 +1088,7 @@ export class SDK {
   }
 
   public ecr(): IECRClient {
-    const client = new ECRClient(this.config);
+    const client = applyMiddleware(new ECRClient(this.config), ECRServiceException);
     return {
       batchDeleteImage: (input: BatchDeleteImageCommandInput): Promise<BatchDeleteImageCommandOutput> =>
         client.send(new BatchDeleteImageCommand(input)),
@@ -1094,7 +1114,7 @@ export class SDK {
   }
 
   public ecs(): IECSClient {
-    const client = new ECSClient(this.config);
+    const client = applyMiddleware(new ECSClient(this.config), ECSServiceException);
     return {
       describeServices: (input: DescribeServicesCommandInput): Promise<DescribeServicesCommandOutput> =>
         client.send(new DescribeServicesCommand(input)),
@@ -1127,7 +1147,7 @@ export class SDK {
   }
 
   public elbv2(): IElasticLoadBalancingV2Client {
-    const client = new ElasticLoadBalancingV2Client(this.config);
+    const client = applyMiddleware(new ElasticLoadBalancingV2Client(this.config), ElasticLoadBalancingV2ServiceException);
     return {
       describeListeners: (input: DescribeListenersCommandInput): Promise<DescribeListenersCommandOutput> =>
         client.send(new DescribeListenersCommand(input)),
@@ -1156,7 +1176,7 @@ export class SDK {
   }
 
   public iam(): IIAMClient {
-    const client = new IAMClient(this.config);
+    const client = applyMiddleware(new IAMClient(this.config), IAMServiceException);
     return {
       createPolicy: (input: CreatePolicyCommandInput): Promise<CreatePolicyCommandOutput> =>
         client.send(new CreatePolicyCommand(input)),
@@ -1167,7 +1187,7 @@ export class SDK {
   }
 
   public kms(): IKMSClient {
-    const client = new KMSClient(this.config);
+    const client = applyMiddleware(new KMSClient(this.config), KMSServiceException);
     return {
       describeKey: (input: DescribeKeyCommandInput): Promise<DescribeKeyCommandOutput> =>
         client.send(new DescribeKeyCommand(input)),
@@ -1177,7 +1197,7 @@ export class SDK {
   }
 
   public lambda(): ILambdaClient {
-    const client = new LambdaClient(this.config);
+    const client = applyMiddleware(new LambdaClient(this.config), LambdaServiceException);
     return {
       getFunctionConfiguration: (input: GetFunctionConfigurationCommandInput): Promise<GetFunctionConfigurationCommandOutput> =>
         client.send(new GetFunctionConfigurationCommand(input)),
@@ -1212,7 +1232,7 @@ export class SDK {
   }
 
   public route53(): IRoute53Client {
-    const client = new Route53Client(this.config);
+    const client = applyMiddleware(new Route53Client(this.config), Route53ServiceException);
     return {
       getHostedZone: (input: GetHostedZoneCommandInput): Promise<GetHostedZoneCommandOutput> =>
         client.send(new GetHostedZoneCommand(input)),
@@ -1224,11 +1244,11 @@ export class SDK {
   }
 
   public s3(): IS3Client {
-    const client = new S3Client({
+    const client = applyMiddleware(new S3Client({
       ...this.config,
       // Use path-style addressing for explicit opt-in or loopback endpoints.
       forcePathStyle: forceS3PathStyle(),
-    });
+    }), S3ServiceException);
     return {
       deleteObjects: (input: DeleteObjectsCommandInput): Promise<DeleteObjectsCommandOutput> =>
         client.send(new DeleteObjectsCommand({
@@ -1268,7 +1288,7 @@ export class SDK {
   }
 
   public secretsManager(): ISecretsManagerClient {
-    const client = new SecretsManagerClient(this.config);
+    const client = applyMiddleware(new SecretsManagerClient(this.config), SecretsManagerServiceException);
     return {
       getSecretValue: (input: GetSecretValueCommandInput): Promise<GetSecretValueCommandOutput> =>
         client.send(new GetSecretValueCommand(input)),
@@ -1276,7 +1296,7 @@ export class SDK {
   }
 
   public ssm(): ISSMClient {
-    const client = new SSMClient(this.config);
+    const client = applyMiddleware(new SSMClient(this.config), SSMServiceException);
     return {
       getParameter: (input: GetParameterCommandInput): Promise<GetParameterCommandOutput> =>
         client.send(new GetParameterCommand(input)),
@@ -1284,7 +1304,7 @@ export class SDK {
   }
 
   public stepFunctions(): IStepFunctionsClient {
-    const client = new SFNClient(this.config);
+    const client = applyMiddleware(new SFNClient(this.config), SFNServiceException);
     return {
       updateStateMachine: (input: UpdateStateMachineCommandInput): Promise<UpdateStateMachineCommandOutput> =>
         client.send(new UpdateStateMachineCommand(input)),
@@ -1307,10 +1327,10 @@ export class SDK {
       return this.accountCache.fetch(creds.accessKeyId, async () => {
         // if we don't have one, resolve from STS and store in cache.
         await this.debug('Looking up default account ID from STS');
-        const client = new STSClient({
+        const client = applyMiddleware(new STSClient({
           ...this.config,
           retryStrategy: this.stsRetryStrategy,
-        });
+        }), STSServiceException);
         const command = new GetCallerIdentityCommand({});
         const result = await client.send(command);
         const accountId = result.Account;
@@ -1335,7 +1355,7 @@ export class SDK {
       return;
     }
 
-    const client = new STSClient({ ...this.config, retryStrategy: this.stsRetryStrategy });
+    const client = applyMiddleware(new STSClient({ ...this.config, retryStrategy: this.stsRetryStrategy }), STSServiceException);
     await client.send(new GetCallerIdentityCommand({}));
     this._credentialsValidated = true;
   }

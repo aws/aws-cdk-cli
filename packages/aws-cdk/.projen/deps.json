@@ -338,6 +338,11 @@
       "type": "runtime"
     },
     {
+      "name": "@smithy/core",
+      "version": "^3.24.0",
+      "type": "runtime"
+    },
+    {
       "name": "@smithy/middleware-endpoint",
       "version": "^4.3.0",
       "type": "runtime"
