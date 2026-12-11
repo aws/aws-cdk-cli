@@ -17,7 +17,6 @@ import { NpmPublishAfter } from './projenrc/npm-publish-after';
 import { PrLabeler } from './projenrc/pr-labeler';
 import { RecordPublishingTimestamp } from './projenrc/record-publishing-timestamp';
 import { S3DocsPublishing } from './projenrc/s3-docs-publishing';
-import { SelfMutationOnForks } from './projenrc/SelfMutationOnForks';
 import { defineTools } from './projenrc/tools';
 import { TypecheckTests } from './projenrc/TypecheckTests';
 import { YarnVersion } from './projenrc/yarn-version';
@@ -68,12 +67,17 @@ function sdkDep(name: string) {
 
 /**
  * Same as `sdkDepForLib`, but for smithy
+ *
+ * The minimum is 4.3.0 because that's where AdaptiveRetryStrategy starts accepting the `maxAttempts`
+ * and `backoff` options we pass:
+ * https://github.com/smithy-lang/smithy-typescript/pull/1922/changes#diff-9fc896562a39cfba7f662ba86c13f140d4245ee45884b3fe9d79769e00a40ff7R14
+ * https://github.com/smithy-lang/smithy-typescript/blob/%40smithy/util-retry%404.3.0/packages/util-retry/CHANGELOG.md?plain=1#L3-L8
  */
 function smithyDep(name: string) {
   if (!name.startsWith('@smithy/')) {
     throw new Error('Must be a Smithy package');
   }
-  return `${name}@^4`;
+  return `${name}@^4.3.0`;
 }
 
 const BUNDLED_LICENSES = [
@@ -84,6 +88,7 @@ const BUNDLED_LICENSES = [
   'BSD-2-Clause',
   '0BSD',
   'MIT OR Apache-2.0',
+  'BlueOak-1.0.0',
 ];
 
 /**
@@ -95,7 +100,7 @@ const BUNDLED_LICENSES = [
  */
 function configureProject<A extends pj.typescript.TypeScriptProject>(x: A): A {
   // currently supported min node version
-  x.package.addEngine('node', '>= 18.0.0');
+  x.package.addEngine('node', '>= 22.0.0');
 
   x.addDevDeps(
     'jest-junit@^16',
@@ -356,6 +361,9 @@ const repoProject = new yarn.Monorepo({
   ],
 
   buildWorkflowOptions: {
+    mutableBuildOptions: {
+      allowFromForks: true,
+    },
     preBuildSteps: [
       // Need this for the init tests
       {
@@ -371,6 +379,13 @@ const repoProject = new yarn.Monorepo({
 
 repoProject.tryFindObjectFile(`${repoProject.name}.code-workspace`)?.patch(
   pj.JsonPatch.add('/settings/jest.jestCommandLine', 'yarn jest'),
+  // The root folder runs all packages as jest projects, which breaks relative paths in their configs
+  pj.JsonPatch.add('/settings/jest.disabledWorkspaceFolders', ['<root>']),
+  // Same env as the projen test tasks: TESTING_CDK enables schema validation, toolkit-lib needs VM modules
+  pj.JsonPatch.add('/settings/jest.nodeEnv', {
+    TESTING_CDK: '1',
+    NODE_OPTIONS: '--experimental-vm-modules',
+  }),
   pj.JsonPatch.add('/settings/js~1ts.tsdk.path', '<root>/node_modules/typescript/lib'),
 );
 
@@ -378,7 +393,6 @@ new CheckSdkDuplication(repoProject);
 new AdcPublishing(repoProject);
 new RecordPublishingTimestamp(repoProject);
 new BootstrapTemplateProtection(repoProject);
-new SelfMutationOnForks(repoProject, { environment: 'automation' });
 
 repoProject.gitignore.addPatterns('.vscode/settings.json');
 
@@ -442,7 +456,7 @@ function genericCdkProps(props: GenericProps = {}) {
       jestConfig: sharedJestConfig(),
       preserveDefaultReporters: false,
     },
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     prettierOptions: {
       settings: {
         printWidth: 120,
@@ -666,7 +680,7 @@ const yarnCling = configureProject(
     srcdir: 'lib',
     deps: ['@yarnpkg/parsers', 'semver'],
     devDeps: ['@types/semver', 'fast-check'],
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     jestOptions: jestOptionsForProject({
       jestConfig: {
         coverageThreshold: {
@@ -694,7 +708,7 @@ const yargsGen = configureProject(
     srcdir: 'lib',
     deps: ['@cdklabs/typewriter', 'prettier@^2.8', 'lodash.clonedeep'],
     devDeps: ['@types/semver', '@types/yarnpkg__lockfile', '@types/lodash.clonedeep', '@types/prettier@^2'],
-    minNodeVersion: '20', // Necessary for 'structuredClone'
+    minNodeVersion: '22', // Necessary for 'structuredClone'
   }),
 );
 
@@ -738,7 +752,7 @@ const tools = defineTools({
   parent: repo,
   tools: {
     'subprocess': {
-      deps: ['cross-spawn@^7.0.6'],
+      deps: ['cross-spawn'],
       devDeps: ['@types/cross-spawn'],
     },
     'zip': {
@@ -968,6 +982,7 @@ const toolkitLib = configureProject(
       smithyDep('@smithy/middleware-endpoint'),
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'cdk-from-cfn',
@@ -1398,6 +1413,7 @@ const cli = configureProject(
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
       smithyDep('@smithy/types'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'camelcase@^6', // Non-ESM
@@ -1929,7 +1945,7 @@ new CdkCliIntegTestsWorkflow(repo, {
     pool: '${{ vars.CDK_INTEG_ATMOSPHERE_POOL }}',
   },
   additionalNodeVersionsToTest: [
-    '20', '22', '24',
+    '22', '24', '26',
   ],
 });
 
@@ -1981,7 +1997,7 @@ repoProject.github?.tryFindWorkflow('pull-request-lint')?.file?.patch(
 );
 
 // enforce same node types everywhere
-[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^20'));
+[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^22'));
 
 (repo
   .with(new YarnVersion('4.17.1')) as yarn.Monorepo)

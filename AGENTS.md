@@ -287,6 +287,8 @@ Rules:
 - Always use AWS SDK v3 (`@aws-sdk/client-*`)
 - SDK dependencies use `^3` version range (see `sdkDep()` in `.projenrc.ts`)
 - Use `SdkProvider` for credential resolution — never instantiate SDK clients directly in business logic
+- In `toolkit-lib`, SDK clients are only instantiated in the `SDK` class ([`lib/api/aws-auth/sdk.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/sdk.ts)). To use a new client or API, add it there.
+- Every client created in `SDK` MUST be wrapped in `applyMiddleware(client, <Service>ServiceException)` ([`lib/api/aws-auth/middleware.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/middleware.ts)), passing that client's own base exception class. Without it, the client's throttling errors don't name the throttled API call.
 
 ## PR Conventions
 
@@ -327,7 +329,7 @@ The `aws-cdk` and `cdk-assets` packages are bundled before publishing:
 - All runtime dependencies are inlined into the bundle
 - The published package has no runtime `dependencies` (they become `devDependencies`)
 - `THIRD_PARTY_LICENSES` file tracks all bundled dependency licenses
-- Allowed licenses: Apache-2.0, MIT, BSD-3-Clause, ISC, BSD-2-Clause, 0BSD, MIT OR Apache-2.0
+- Allowed licenses for bundled dependencies are defined in `BUNDLED_LICENSES` in [`.projenrc.ts`](./.projenrc.ts)
 
 If you change dependencies, regenerate attributions by running the build. If `THIRD_PARTY_LICENSES` is outdated, the build will fail.
 
@@ -357,7 +359,7 @@ When changing observable CLI behavior:
 - **MUST NOT add cross-package relative imports** — use package names
 - **MUST NOT leave `eslint-disable` directives, commented-out code, or dead code**
 - **MUST NOT break backwards compatibility** without a feature flag or major version bump
-- **MUST NOT add new runtime dependencies without checking license compatibility** (allowed: Apache-2.0, MIT, ISC, BSD-3-Clause, 0BSD)
+- **MUST NOT add new runtime dependencies without checking license compatibility** (see `BUNDLED_LICENSES` in `.projenrc.ts`)
 
 ## Key References
 
@@ -373,7 +375,7 @@ When changing observable CLI behavior:
 
 ### Prerequisites
 
-- Node.js >= 18.0.0 (Active LTS recommended)
+- Node.js >= 22.0.0 (Active LTS recommended)
 - Yarn >= 4 (configured via `.yarnrc.yml`)
 - Docker >= 19.03 (for init template tests)
 - .NET SDK >= 6.0 (for C# init tests)

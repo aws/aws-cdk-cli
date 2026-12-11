@@ -156,7 +156,7 @@ export class AwsCliCompatible {
    */
   public async region(maybeProfile?: string): Promise<string> {
     const defaultRegion = 'us-east-1';
-    const profile = maybeProfile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
+    const profile = resolveProfile(maybeProfile);
 
     const region =
       process.env.AWS_REGION ||
@@ -297,4 +297,11 @@ export function sdkRequestHandler(agent?: Agent): RequestHandlerSettings {
     httpsAgent: agent,
     httpAgent: agent,
   };
+}
+
+/**
+ * The profile the AWS CLI would use: the given one, then the environment, then `default`
+ */
+export function resolveProfile(maybeProfile?: string): string {
+  return maybeProfile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
 }

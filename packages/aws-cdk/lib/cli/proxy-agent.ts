@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import * as fs from 'fs-extra';
 import { ProxyAgent, proxies } from 'proxy-agent';
+import { resolveProfile } from '../api/aws-auth';
 import { ToolkitError } from '../api-private-error';
 
 /**
@@ -138,6 +139,10 @@ export class ProxyAgentProvider {
       agent: new ProxyAgent({
         ca: await this.tryReadCABundle(caBundlePath),
         getProxyForUrl,
+        // This agent replaces the AWS SDK's default one, which keeps connections alive. Without
+        // keep-alive, every SDK call opens a new TLS connection, which makes commands that send
+        // many calls, such as `cdk gc`, very slow.
+        keepAlive: true,
       }),
       caBundlePath,
     };
@@ -185,8 +190,7 @@ export class ProxyAgentProvider {
    * of the active profile in the shared credentials/config files, then the `REQUESTS_CA_BUNDLE`
    * environment variable.
    *
-   * The profile is picked the way `AwsCliCompatible` in toolkit-lib picks it: `--profile`, then
-   * `AWS_PROFILE`, then `AWS_DEFAULT_PROFILE`, then `default`.
+   * The profile is picked with `resolveProfile`, the same way as for credentials and region.
    */
   private async caBundlePathFromEnvironment(profile?: string): Promise<{ path: string; source: string } | undefined> {
     if (process.env.aws_ca_bundle) {
@@ -196,7 +200,7 @@ export class ProxyAgentProvider {
       return { path: process.env.AWS_CA_BUNDLE, source: 'AWS_CA_BUNDLE' };
     }
 
-    const profileName = profile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
+    const profileName = resolveProfile(profile);
     const profileCaBundle = await this.caBundlePathFromProfile(profileName);
     if (profileCaBundle) {
       return { path: profileCaBundle, source: `ca_bundle of profile '${profileName}'` };

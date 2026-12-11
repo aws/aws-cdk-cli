@@ -255,7 +255,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generateCdkApp generates the expected cdk app when called for typescript', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript', 'lib', 'good_type_script-stack.ts'));
 
     // Packages exist in the correct spot
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeTruthy();
@@ -402,7 +403,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generatedCdkApp generates a zip file when --compress is used', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript.zip'));
 
     // Packages not in outDir
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeFalsy();
@@ -507,7 +509,7 @@ describe('generateTemplate', () => {
       })
       .on(ListResourceScanResourcesCommand)
       .resolves({
-        Resources: [sampleResource2],
+        Resources: [{ ...sampleResource2, ManagedByStack: false }],
       })
       .on(CreateGeneratedTemplateCommand)
       .resolves({
@@ -679,6 +681,28 @@ describe('generateTemplate', () => {
     expect(sentResources).toContainEqual(
       expect.objectContaining({ ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-two' } }),
     );
+  });
+
+  test('generateTemplate throws a clear error when every resource matching the filters is already managed by a stack', async () => {
+    mockCloudFormationClient
+      .on(ListResourceScanResourcesCommand)
+      .resolves({
+        Resources: [sampleResource, sampleResource2],
+      });
+
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: ['tag-key=user:Application,tag-value=my-app'],
+      fromScan: FromScan.MOST_RECENT,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await expect(generateTemplate(opts)).rejects.toThrow(
+      'All 2 resources matching filters tag-key=user:Application,tag-value=my-app are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.',
+    );
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(CreateGeneratedTemplateCommand);
   });
 
   test('generateTemplate shows the progress of a scan and a template when the output is not a terminal', async () => {

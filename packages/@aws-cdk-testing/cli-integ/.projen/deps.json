@@ -28,7 +28,7 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -100,7 +100,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -220,12 +221,12 @@
     },
     {
       "name": "@smithy/types",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/util-retry",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {

@@ -18,7 +18,7 @@ describe('S3 path-style addressing', () => {
       original[v] = process.env[v];
       delete process.env[v];
     }
-    s3ClientSpy = jest.spyOn(s3, 'S3Client').mockImplementation(() => ({}) as any);
+    s3ClientSpy = jest.spyOn(s3, 'S3Client').mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
   });
 
   afterEach(() => {
@@ -64,9 +64,9 @@ describe('socket timeout', () => {
   let cloudFormationClientSpy: jest.SpyInstance;
 
   beforeEach(() => {
-    sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', sdkRequestHandler(agent), new TestIoHost().asHelper('sdk'));
-    lambdaClientSpy = jest.spyOn(lambda, 'LambdaClient').mockImplementation((...args) => ({ config: args[0], send: jest.fn() }) as any);
-    cloudFormationClientSpy = jest.spyOn(cloudformation, 'CloudFormationClient').mockImplementation(() => ({}) as any);
+    sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', sdkRequestHandler(agent), new TestIoHost().asHelper('sdk'), {});
+    lambdaClientSpy = jest.spyOn(lambda, 'LambdaClient').mockImplementation((...args) => ({ config: args[0], send: jest.fn(), middlewareStack: { add: jest.fn() } }) as any);
+    cloudFormationClientSpy = jest.spyOn(cloudformation, 'CloudFormationClient').mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
   });
 
   afterEach(() => {
@@ -96,7 +96,7 @@ describe('socket timeout', () => {
     ['unset', undefined, 960_000],
   ])('respects a %s caller socket timeout on invoke', async (_, socketTimeout, expected) => {
     const requestHandler = { ...sdkRequestHandler(agent), socketTimeout };
-    sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', requestHandler, new TestIoHost().asHelper('sdk'));
+    sdk = new SDK(FAKE_CREDENTIAL_CHAIN, 'bermuda-triangle-1337', requestHandler, new TestIoHost().asHelper('sdk'), {});
 
     await sdk.lambda().invokeCommand({ FunctionName: 'my-function' });
 
@@ -130,7 +130,7 @@ describe('User-Agent', () => {
   let s3ClientSpy: jest.SpyInstance;
 
   beforeEach(() => {
-    s3ClientSpy = jest.spyOn(s3, 'S3Client').mockImplementation(() => ({}) as any);
+    s3ClientSpy = jest.spyOn(s3, 'S3Client').mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
   });
 
   afterEach(() => {

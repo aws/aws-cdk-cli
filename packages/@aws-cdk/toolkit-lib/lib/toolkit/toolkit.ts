@@ -70,7 +70,7 @@ import {
   type SdkConfig,
 } from '../api/aws-auth';
 import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
-import { IoHostSdkLogger, SdkProvider } from '../api/aws-auth/private';
+import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
 import { Bootstrapper } from '../api/bootstrap';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
@@ -233,6 +233,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     this.ioHost = withTrimmedWhitespace(ioHost);
 
     this.baseCredentials = props.sdkConfig?.baseCredentials ?? BaseCredentials.awsCliCompatible();
+    validateMaxAttempts(props.sdkConfig?.retry?.maxAttempts);
+    validateMode(props.sdkConfig?.retry?.mode);
     this.unstableFeatures = props.unstableFeatures ?? [];
   }
 
@@ -254,6 +256,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         logger: new IoHostSdkLogger(ioHelper),
         pluginHost: this.pluginHost,
         requestHandler: clientConfig.requestHandler,
+        retry: this.props.sdkConfig?.retry ?? {},
       });
     }
 
@@ -1889,7 +1892,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
             stackExisted: result.stackArn !== undefined,
           });
 
-          await ioHelper.notify(IO.CDK_TOOLKIT_I7900.msg(chalk.green(`\n✅  ${chalk.blue(stack.displayName)}: ${action}ed`), stack));
+          // `destroyStack` returns no ARN when CloudFormation has no such stack: nothing was deleted
+          const outcome = result.stackArn === undefined ? 'not deployed, nothing to destroy' : `${action}ed`;
+          await ioHelper.notify(IO.CDK_TOOLKIT_I7900.msg(chalk.green(`\n✅  ${chalk.blue(stack.displayName)}: ${outcome}`), stack));
 
           if (options.express) {
             const warning = formatExpressStabilizationWarning(result.stabilizingResources, 'destroy');

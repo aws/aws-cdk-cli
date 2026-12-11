@@ -37,6 +37,7 @@ const MIGRATE_SUPPORTED_LANGUAGES: readonly string[] = cdk_from_cfn.supported_la
  * @param stack - The yaml or json template for the stack
  * @param language - The language to generate the CDK app in
  * @param outputPath - The path at which to generate the CDK app
+ * @returns The path to the generated stack file, or to the zip file when `compress` is set
  */
 export async function generateCdkApp(
   ioHelper: IoHelper,
@@ -45,7 +46,7 @@ export async function generateCdkApp(
   language: string,
   outputPath?: string,
   compress?: boolean,
-): Promise<void> {
+): Promise<string> {
   const resolvedOutputPath = path.join(outputPath ?? process.cwd(), stackName);
   const formattedStackName = decamelize(stackName);
 
@@ -91,7 +92,9 @@ export async function generateCdkApp(
     if (compress) {
       await zipDirectory(resolvedOutputPath, `${resolvedOutputPath}.zip`);
       fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
+      return `${resolvedOutputPath}.zip`;
     }
+    return stackFileName;
   } catch (error) {
     fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
     throw error;
@@ -856,9 +859,21 @@ export class CfnTemplateGeneratorProvider {
     }
     resourceList = deduplicateResources(resourceList);
 
-    return process.env.MIGRATE_INTEG_TEST
-      ? resourceIdentifiers(resourceList)
-      : resourceIdentifiers(excludeManaged(resourceList));
+    if (process.env.MIGRATE_INTEG_TEST) {
+      return resourceIdentifiers(resourceList);
+    }
+
+    const unmanagedResources = excludeManaged(resourceList);
+    if (unmanagedResources.length === 0) {
+      const matching = filters.length > 0
+        ? `All ${resourceList.length} resources matching filters ${filters.join(' ')}`
+        : `All ${resourceList.length} scanned resources`;
+      throw new ToolkitError(
+        'NoUnmanagedResourcesFound',
+        `${matching} are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.`,
+      );
+    }
+    return resourceIdentifiers(unmanagedResources);
   }
 
   /**

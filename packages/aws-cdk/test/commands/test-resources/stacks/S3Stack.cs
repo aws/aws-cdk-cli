@@ -37,6 +37,7 @@ namespace GoodCSharpStack
                     ErrorDocument = "error.html",
                 },
             });
+            s3Bucket.CfnOptions.DeletionPolicy = CfnDeletionPolicy.RETAIN;
 
             // Outputs
             WebsiteURL = s3Bucket.AttrWebsiteURL;

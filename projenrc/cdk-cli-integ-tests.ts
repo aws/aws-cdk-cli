@@ -50,6 +50,7 @@ const DOCKER_TESTS_SKIPPED_ON_WINDOWS = [
   'test resource import with construct that requires bundling',
   'hotswap deployment supports Bedrock AgentCore Runtime',
   'sam can locally test the synthesized cdk application',
+  'aws-emulator: bootstrap and deploy',
 ];
 
 // Pinned instead of 'lts/*': Node >= 24.20.0 breaks CDK apps (jsonschema throws "Invalid URL").
@@ -583,11 +584,10 @@ export class CdkCliIntegTestsWorkflow extends Component {
         })),
       }],
 
-      // We are finding that Amplify works on Node 20, but fails on Node >=22.10. Remove the 'lts/*' test and use a Node 20 for now.
       ['tool-integrations', {
         domain: {
           suite: ['tool-integrations'],
-          node: ['20'],
+          node: ['22'],
         },
       }],
     ];
