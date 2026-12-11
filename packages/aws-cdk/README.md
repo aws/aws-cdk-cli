@@ -1981,8 +1981,8 @@ On top of passing configuration through command-line arguments, it is possible t
 either JSON or YAML. The configuration's order of precedence is:
 
 1. Command-line arguments
-2. Project configuration (`./cdk.json`, or `./cdk.yaml`)
-3. User configuration (`~/.cdk.json`, or `~/.cdk.yaml`)
+2. Project configuration (`./cdk.json`, `./cdk.yaml` or `./cdk.yml`)
+3. User configuration (`~/.cdk.json`, `~/.cdk.yaml` or `~/.cdk.yml`)
 
 ### JSON Configuration files
 
@@ -2014,7 +2014,7 @@ in `build` will be executed by the "watch" process before deployment.
 
 ### YAML configuration files
 
-The project and user configuration may be written as YAML instead, as `cdk.yaml` and `~/.cdk.yaml`. The keys are the
+The project and user configuration may be written as YAML instead, as `cdk.yaml` or `cdk.yml`, and `~/.cdk.yaml` or `~/.cdk.yml`. The keys are the
 same as in the JSON form; the only difference is that YAML can carry comments, which is useful for recording why a
 setting or a feature flag is the way it is:
 
@@ -2031,8 +2031,8 @@ Notes:
 
 - `cdk.context.json` is always JSON. It is a cache of context provider lookups that the CLI writes, rather than a file
   meant to be edited by hand; manage it with the `cdk context` command.
-- If both spellings of a file exist, the JSON one is used and the CLI warns that the YAML one is being ignored. Keep
-  only one of the two.
+- If more than one spelling of a file exists, the CLI uses `.json` first, then `.yaml`, then `.yml`, and warns about
+  each one it ignores. Keep only one.
 - `cdk flags --set` rewrites a YAML configuration in place and leaves its comments intact.
 - `cdk init` still generates `cdk.json`. Rename it to `cdk.yaml` and convert the contents if you prefer YAML.
 

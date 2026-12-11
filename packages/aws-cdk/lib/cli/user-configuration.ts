@@ -182,10 +182,10 @@ export class Configuration {
     const projectConfigFile = projectSettings.fileName;
 
     for (const resolved of [projectSettings, userDefaults]) {
-      if (resolved.ignored) {
+      for (const ignored of resolved.ignored ?? []) {
         await this.ioHelper.defaults.warning(
-          `ignoring ${fs_path.resolve(expandHomeDir(resolved.ignored))} because ` +
-            `${fs_path.resolve(expandHomeDir(resolved.fileName))} also exists; remove one of the two`,
+          `ignoring ${fs_path.resolve(expandHomeDir(ignored))} because ` +
+            `${fs_path.resolve(expandHomeDir(resolved.fileName))} also exists; remove one of them`,
         );
       }
     }

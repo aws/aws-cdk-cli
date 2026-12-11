@@ -300,6 +300,36 @@ describe('YAML config files', () => {
     expect(config.settings.get(['quiet'])).toBe(true);
   });
 
+  test('settings are read from cdk.yml, and cdk.yaml wins over it with a warning', async () => {
+    // GIVEN
+    givenFiles(new Map<string, any>([
+      ['cdk.yml', 'app: from yml\n'],
+    ]));
+
+    // WHEN
+    const onlyYml = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(onlyYml.settings.get(['app'])).toEqual('from yml');
+
+    // GIVEN
+    ioHost.notifySpy.mockClear();
+    givenFiles(new Map<string, any>([
+      [PROJECT_CONFIG_YAML, 'app: from yaml\n'],
+      ['cdk.yml', 'app: from yml\n'],
+    ]));
+
+    // WHEN
+    const both = await Configuration.fromArgsAndFiles(ioHelper);
+
+    // THEN
+    expect(both.settings.get(['app'])).toEqual('from yaml');
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expectIoMsg(
+      expect.stringMatching(/ignoring .*cdk\.yml because .*cdk\.yaml also exists/),
+      'warn',
+    ));
+  });
+
   test('context is read from cdk.yaml and ~/.cdk.yaml', async () => {
     // GIVEN
     givenFiles(new Map<string, any>([

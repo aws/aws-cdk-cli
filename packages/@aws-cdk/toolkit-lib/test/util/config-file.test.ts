@@ -29,7 +29,8 @@ function p(fileName: string) {
 describe('isYamlConfigFile', () => {
   test.each([
     ['cdk.yaml', true],
-    ['cdk.yml', false],
+    ['cdk.yml', true],
+    ['cdk.YML', true],
     ['cdk.YAML', true],
     ['cdk.json', false],
     ['cdk.context.json', false],
@@ -63,7 +64,34 @@ describe('resolveConfigFile', () => {
 
     await expect(resolveProjectConfigFile(tmpDir)).resolves.toEqual({
       fileName: p(PROJECT_CONFIG),
-      ignored: p(PROJECT_CONFIG_YAML),
+      ignored: [p(PROJECT_CONFIG_YAML)],
+    });
+  });
+
+  test('returns the .yml name when only the .yml file exists', async () => {
+    await fs.writeFile(p('cdk.yml'), 'app: cdk-app');
+
+    await expect(resolveProjectConfigFile(tmpDir)).resolves.toEqual({ fileName: p('cdk.yml') });
+  });
+
+  test('.yaml wins over .yml, and the .yml one is reported as ignored', async () => {
+    await fs.writeFile(p(PROJECT_CONFIG_YAML), 'app: from yaml');
+    await fs.writeFile(p('cdk.yml'), 'app: from yml');
+
+    await expect(resolveProjectConfigFile(tmpDir)).resolves.toEqual({
+      fileName: p(PROJECT_CONFIG_YAML),
+      ignored: [p('cdk.yml')],
+    });
+  });
+
+  test('JSON wins over both YAML spellings, and both are reported as ignored', async () => {
+    await fs.writeFile(p(PROJECT_CONFIG), '{}');
+    await fs.writeFile(p(PROJECT_CONFIG_YAML), 'app: from yaml');
+    await fs.writeFile(p('cdk.yml'), 'app: from yml');
+
+    await expect(resolveProjectConfigFile(tmpDir)).resolves.toEqual({
+      fileName: p(PROJECT_CONFIG),
+      ignored: [p(PROJECT_CONFIG_YAML), p('cdk.yml')],
     });
   });
 

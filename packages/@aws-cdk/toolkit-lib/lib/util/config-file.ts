@@ -31,10 +31,12 @@ export const USER_DEFAULTS = '~/.cdk.json';
  */
 export const USER_DEFAULTS_YAML = '~/.cdk.yaml';
 
-const YAML_EXTENSIONS = ['.yaml'];
+const YAML_EXTENSIONS = ['.yaml', '.yml'];
 
 /**
  * Which spelling of an interchangeable config file is in use.
+ *
+ * A config file may be spelled `.json`, `.yaml` or `.yml`.
  */
 export interface ResolvedConfigFile {
   /**
@@ -43,11 +45,11 @@ export interface ResolvedConfigFile {
   readonly fileName: string;
 
   /**
-   * The other spelling, which exists on disk but is not being read.
+   * The other spellings, which exist on disk but are not being read.
    *
-   * Only set when both spellings are present.
+   * Only set when more than one spelling is present.
    */
-  readonly ignored?: string;
+  readonly ignored?: string[];
 }
 
 /**
@@ -70,23 +72,34 @@ export function expandHomeDir(x: string): string {
 /**
  * Decide which spelling of an interchangeable config file to read.
  *
- * JSON wins when both files are present, because a project that already has
- * both works today by reading the JSON one, and that must keep working. The
- * YAML file is reported back as `ignored` so that callers which can reach the
- * user are able to say so.
+ * The order of precedence is `.json`, then `.yaml`, then `.yml`. JSON wins
+ * because a project that already has more than one of them works today by
+ * reading the JSON one, and that must keep working. The files that lose are
+ * reported back as `ignored` so that callers which can reach the user are able
+ * to say so.
  *
- * The JSON name is also returned when neither file is present, so that
- * messages about an absent or default config keep naming `cdk.json`.
+ * The JSON name is also returned when no file is present, so that messages
+ * about an absent or default config keep naming `cdk.json`.
+ *
+ * `yamlFileName` is the `.yaml` spelling; its `.yml` sibling is derived from it.
  */
 export async function resolveConfigFile(jsonFileName: string, yamlFileName: string): Promise<ResolvedConfigFile> {
-  const jsonExists = await fs.pathExists(expandHomeDir(jsonFileName));
-  const yamlExists = await fs.pathExists(expandHomeDir(yamlFileName));
+  const ymlFileName = yamlFileName.replace(/\.yaml$/i, '.yml');
 
-  if (jsonExists && yamlExists) {
-    return { fileName: jsonFileName, ignored: yamlFileName };
+  const present: string[] = [];
+  for (const candidate of [jsonFileName, yamlFileName, ymlFileName]) {
+    // Sequential on purpose: three existence checks, and unbounded Promise.all is lint-forbidden here
+    if (await fs.pathExists(expandHomeDir(candidate))) {
+      present.push(candidate);
+    }
   }
 
-  return { fileName: yamlExists ? yamlFileName : jsonFileName };
+  if (present.length === 0) {
+    return { fileName: jsonFileName };
+  }
+
+  const [fileName, ...ignored] = present;
+  return ignored.length > 0 ? { fileName, ignored } : { fileName };
 }
 
 /**
