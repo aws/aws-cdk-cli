@@ -2,6 +2,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ToolkitError } from '../../toolkit/toolkit-error';
+import { readConfigFileIfExists, resolveConfigFile, resolveProjectConfigFile } from '../../util/config-file';
 import type { ContextBag } from '../context';
 import { Context } from '../context';
 import { Settings, TRANSIENT_CONTEXT_KEY } from '../settings';
@@ -37,22 +38,20 @@ export interface IContextStore {
  *
  * - Any context values passed to the constructor (expected
  *   to come from the command line, treated as ephemeral).
- * - The `context` key in `<appDirectory>/cdk.json`.
+ * - The `context` key in `<appDirectory>/cdk.json` (or `cdk.yaml`).
  * - `<appDirectory>/cdk.context.json`.
- * - The `context` key in `~/.cdk.json`.
+ * - The `context` key in `~/.cdk.json` (or `~/.cdk.yaml`).
  *
  * Updates will be written to `<appDirectory>/cdk.context.json`.
  */
 export class CdkAppMultiContext implements IContextStore {
   private _context?: Context;
-  private configContextFile: string;
+  private readonly appDirectory: string;
   private projectContextFile: string;
-  private userConfigFile: string;
 
   constructor(appDirectory: string, private readonly commandlineContext?: Record<string, unknown>) {
-    this.configContextFile = path.join(appDirectory, 'cdk.json');
+    this.appDirectory = appDirectory;
     this.projectContextFile = path.join(appDirectory, 'cdk.context.json');
-    this.userConfigFile = path.join(os.homedir() ?? '/tmp', '.cdk.json');
   }
 
   public async read(): Promise<Record<string, unknown>> {
@@ -83,19 +82,27 @@ export class CdkAppMultiContext implements IContextStore {
       return this._context;
     }
 
+    // The two hand-authored files may be written as YAML instead of JSON.
+    const homeDirectory = os.homedir() ?? '/tmp';
+    const { fileName: configContextFile } = await resolveProjectConfigFile(this.appDirectory);
+    const { fileName: userConfigFile } = await resolveConfigFile(
+      path.join(homeDirectory, '.cdk.json'),
+      path.join(homeDirectory, '.cdk.yaml'),
+    );
+
     const contextSources: ContextBag[] = [
       { bag: new Settings(this.commandlineContext, true) },
       {
-        fileName: this.configContextFile,
-        bag: (await settingsFromFile(this.configContextFile)).subSettings(['context']).makeReadOnly(),
+        fileName: configContextFile,
+        bag: (await settingsFromFile(configContextFile)).subSettings(['context']).makeReadOnly(),
       },
       {
         fileName: this.projectContextFile,
         bag: await settingsFromFile(this.projectContextFile),
       },
       {
-        fileName: this.userConfigFile,
-        bag: (await settingsFromFile(this.userConfigFile)).subSettings(['context']).makeReadOnly(),
+        fileName: userConfigFile,
+        bag: (await settingsFromFile(userConfigFile)).subSettings(['context']).makeReadOnly(),
       },
     ];
 
@@ -179,13 +186,5 @@ function isTransientValue(x: unknown) {
 }
 
 async function settingsFromFile(filename: string): Promise<Settings> {
-  try {
-    const data = JSON.parse(await fs.readFile(filename, 'utf-8'));
-    return new Settings(data);
-  } catch (e: any) {
-    if (e.code === 'ENOENT') {
-      return new Settings();
-    }
-    throw e;
-  }
+  return new Settings((await readConfigFileIfExists(filename)) ?? {});
 }

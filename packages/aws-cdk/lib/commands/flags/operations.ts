@@ -11,6 +11,7 @@ import { OBSOLETE_FLAGS } from './obsolete-flags';
 import type { FlagOperationsParams } from './types';
 import { StackSelectionStrategy } from '../../api';
 import type { IoHelper } from '../../api-private';
+import { readConfigFile, resolveProjectConfigFile, setConfigValues } from '../../api-private';
 
 export class FlagOperations {
   /**
@@ -128,8 +129,8 @@ export class FlagOperations {
 
   /** Sets flags that don't cause template changes */
   async setSafeFlags(params: FlagOperationsParams): Promise<void> {
-    const cdkJson = await JSON.parse(await fs.readFile(path.join(process.cwd(), 'cdk.json'), 'utf-8'));
-    this.app = params.app || cdkJson.app;
+    const cdkJson = await readConfigFile((await resolveProjectConfigFile(process.cwd())).fileName);
+    this.app = params.app || (cdkJson.app as string);
 
     const isUsingTsNode = this.app.includes('ts-node');
     if (isUsingTsNode && !this.app.includes('-T') && !this.app.includes('--transpileOnly')) {
@@ -276,8 +277,8 @@ export class FlagOperations {
     const baseContext = new CdkAppMultiContext(process.cwd());
     const baseContextValues = { ...await baseContext.read(), ...this.cliContextValues };
 
-    const cdkJson = await JSON.parse(await fs.readFile(path.join(process.cwd(), 'cdk.json'), 'utf-8'));
-    const app = cdkJson.app;
+    const cdkJson = await readConfigFile((await resolveProjectConfigFile(process.cwd())).fileName);
+    const app = cdkJson.app as string;
 
     this.originalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-original-'));
     const source = await this.toolkit.fromCdkApp(app, {
@@ -393,27 +394,26 @@ export class FlagOperations {
     }
   }
 
-  /** Actually modifies the cdk.json file with the new flag values */
+  /** Actually modifies the project config file with the new flag values */
   private async modifyValues(flagNames: string[], params: FlagOperationsParams): Promise<void> {
-    const cdkJsonPath = path.join(process.cwd(), 'cdk.json');
-    const cdkJsonContent = await fs.readFile(cdkJsonPath, 'utf-8');
-    const cdkJson = JSON.parse(cdkJsonContent);
-    cdkJson.context ??= {};
+    const { fileName: configFile } = await resolveProjectConfigFile(process.cwd());
+    const values: Record<string, boolean> = {};
 
     if (flagNames.length === 1 && params.value !== undefined && !params.safe && !params.all) {
       const boolValue = params.value === 'true';
-      cdkJson.context[String(flagNames[0])] = boolValue;
+      values[String(flagNames[0])] = boolValue;
       await this.ioHelper.defaults.info(`Setting flag '${flagNames}' to: ${boolValue}`);
     } else {
       for (const flagName of flagNames) {
         const flag = this.flags.find(f => f.name === flagName)!;
-        const newValue = params.recommended || params.safe
+        values[flagName] = params.recommended || params.safe
           ? flag.recommendedValue as boolean
           : String(defaultValue(flag)) === 'true';
-        cdkJson.context[flagName] = newValue;
       }
     }
-    await fs.writeFile(cdkJsonPath, JSON.stringify(cdkJson, null, 2), 'utf-8');
+
+    // Writes YAML back as YAML, keeping the file's comments intact.
+    await setConfigValues(configFile, ['context'], values);
   }
 
   /** Displays flags in a table format, either specific flags or filtered by criteria */

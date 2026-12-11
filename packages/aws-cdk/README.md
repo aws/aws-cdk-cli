@@ -1987,12 +1987,12 @@ if you set the profile name as the value of `AWS_PROFILE` or pass it to `--profi
 
 ## Configuration
 
-On top of passing configuration through command-line arguments, it is possible to use JSON configuration files. The
-configuration's order of precedence is:
+On top of passing configuration through command-line arguments, it is possible to use configuration files, written in
+either JSON or YAML. The configuration's order of precedence is:
 
 1. Command-line arguments
-2. Project configuration (`./cdk.json`)
-3. User configuration (`~/.cdk.json`)
+2. Project configuration (`./cdk.json`, `./cdk.yaml` or `./cdk.yml`)
+3. User configuration (`~/.cdk.json`, `~/.cdk.yaml` or `~/.cdk.yml`)
 
 ### JSON Configuration files
 
@@ -2021,6 +2021,30 @@ This can be used to build Lambda Functions, CDK Application code, or other asset
 `build` cannot be specified on the command line or in the User configuration,
 and must be specified in the Project configuration. The command specified
 in `build` will be executed by the "watch" process before deployment.
+
+### YAML configuration files
+
+The project and user configuration may be written as YAML instead, as `cdk.yaml` or `cdk.yml`, and `~/.cdk.yaml` or `~/.cdk.yml`. The keys are the
+same as in the JSON form; the only difference is that YAML can carry comments, which is useful for recording why a
+setting or a feature flag is the way it is:
+
+```yaml
+app: node bin/main.js
+
+context:
+  # Turned off until the VPC migration in JIRA-1234 is finished; turning it on
+  # replaces the subnets.
+  '@aws-cdk/aws-ec2:someFeatureFlag': false
+```
+
+Notes:
+
+- `cdk.context.json` is always JSON. It is a cache of context provider lookups that the CLI writes, rather than a file
+  meant to be edited by hand; manage it with the `cdk context` command.
+- If more than one spelling of a file exists, the CLI uses `.json` first, then `.yaml`, then `.yml`, and warns about
+  each one it ignores. Keep only one.
+- `cdk flags --set` rewrites a YAML configuration in place and leaves its comments intact.
+- `cdk init` still generates `cdk.json`. Rename it to `cdk.yaml` and convert the contents if you prefer YAML.
 
 ### Environment
 
