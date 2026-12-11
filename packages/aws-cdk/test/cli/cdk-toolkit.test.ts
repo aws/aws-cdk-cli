@@ -62,6 +62,7 @@ jest.setTimeout(30_000);
 import type { Stats } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import * as cdkAssets from '@aws-cdk/cdk-assets-lib';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import * as cxschema from '@aws-cdk/cloud-assembly-schema';
@@ -69,7 +70,7 @@ import { Manifest, RequireApproval } from '@aws-cdk/cloud-assembly-schema';
 import type { DeploymentMethod } from '@aws-cdk/toolkit-lib';
 import { ExpandStackSelection, StackSelectionStrategy, Toolkit, ToolkitError } from '@aws-cdk/toolkit-lib';
 import type { CloudFormationClientResolvedConfig, CreateChangeSetInput, CreateChangeSetOutput, DeleteChangeSetInput, DeleteChangeSetOutput, DescribeChangeSetInput, DescribeChangeSetOutput, ServiceInputTypes, ServiceOutputTypes } from '@aws-sdk/client-cloudformation';
-import { CreateChangeSetCommand, DeleteChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, ExecuteChangeSetCommand, GetTemplateCommand, StackStatus } from '@aws-sdk/client-cloudformation';
+import { CreateChangeSetCommand, DeleteChangeSetCommand, DescribeChangeSetCommand, DescribeGeneratedTemplateCommand, DescribeStacksCommand, ExecuteChangeSetCommand, GetTemplateCommand, StackStatus, WarningType } from '@aws-sdk/client-cloudformation';
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import type { AwsStub } from 'aws-sdk-client-mock';
 import chalk from 'chalk';
@@ -2926,7 +2927,123 @@ describe('migrate', () => {
       ),
     ).toBeTruthy();
   });
+
+  cliTest('migrate succeeds with --compress from local path and archives migrate.json', async (workDir) => {
+    const toolkit = defaultToolkitSetup();
+    await toolkit.migrate({
+      stackName: 'CompressedSQS',
+      fromPath: sqsTemplatePath,
+      outputPath: workDir,
+      compress: true,
+    });
+
+    const zipPath = path.join(workDir, 'CompressedSQS.zip');
+    expect(fs.pathExistsSync(zipPath)).toBeTruthy();
+    expect(fs.pathExistsSync(path.join(workDir, 'CompressedSQS'))).toBeFalsy();
+
+    const entries = readZipEntries(zipPath);
+    expect(Object.keys(entries)).toContain('lib/compressed_sqs-stack.ts');
+    expect(Object.keys(entries)).toContain('migrate.json');
+    expect(JSON.parse(entries['migrate.json'])).toMatchObject({ Source: 'localfile' });
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warn',
+      message: expect.stringContaining(`Review ${zipPath} before running ${chalk.blueBright('cdk synth')} or ${chalk.blueBright('cdk deploy')}`),
+    }));
+  });
+
+  cliTest('migrate succeeds with --compress when IaC generator template has write-only warnings', async (workDir) => {
+    const iacTemplatePath = path.join(workDir, 'iac-template.json');
+    const generatedTemplateId = ['arn', 'aws', 'cloudformation', 'us-east-1', '123456789012', 'generatedTemplate/test-id'].join(':');
+    await fs.writeJson(iacTemplatePath, {
+      AWSTemplateFormatVersion: '2010-09-09',
+      Metadata: {
+        AWSToolsMetrics: {
+          IaC_Generator: generatedTemplateId,
+        },
+      },
+      Resources: {
+        MyBucket: {
+          Type: 'AWS::S3::Bucket',
+        },
+      },
+    });
+    mockCloudFormationClient.on(DescribeGeneratedTemplateCommand).resolves({
+      GeneratedTemplateId: generatedTemplateId,
+      Resources: [
+        {
+          ResourceType: 'AWS::S3::Bucket',
+          LogicalResourceId: 'MyBucket',
+          ResourceIdentifier: { BucketName: 'my-bucket' },
+          Warnings: [
+            {
+              Type: WarningType.UNSUPPORTED_PROPERTIES,
+              Properties: [{ PropertyPath: 'BucketEncryption', Description: 'Write-only property' }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const toolkit = defaultToolkitSetup();
+    await toolkit.migrate({
+      stackName: 'CompressedWarnings',
+      fromPath: iacTemplatePath,
+      outputPath: workDir,
+      compress: true,
+    });
+
+    const zipPath = path.join(workDir, 'CompressedWarnings.zip');
+    expect(fs.pathExistsSync(zipPath)).toBeTruthy();
+    expect(fs.pathExistsSync(path.join(workDir, 'CompressedWarnings'))).toBeFalsy();
+
+    const entries = readZipEntries(zipPath);
+    expect(Object.keys(entries)).toContain('migrate.json');
+    expect(entries['README.md']).toContain('## Warnings');
+    expect(entries['README.md']).toContain('BucketEncryption: Write-only property');
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warn',
+      message: expect.stringContaining('Some resources could not be migrated completely.'),
+    }));
+  });
 });
+
+function readZipEntries(zipPath: string): Record<string, string> {
+  const buf = fs.readFileSync(zipPath);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= 0; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error(`Invalid zip archive: missing EOCD in ${zipPath}`);
+  }
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const entries: Record<string, string> = {};
+  let offset = cdOffset;
+  for (let idx = 0; idx < totalEntries; idx++) {
+    if (buf.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error(`Invalid central directory header at offset ${offset}`);
+    }
+    const method = buf.readUInt16LE(offset + 10);
+    const compressedSize = buf.readUInt32LE(offset + 20);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const localOffset = buf.readUInt32LE(offset + 42);
+    const name = buf.toString('utf8', offset + 46, offset + 46 + nameLen);
+    const localNameLen = buf.readUInt16LE(localOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const raw = buf.subarray(dataStart, dataStart + compressedSize);
+    const content = method === 8 ? zlib.inflateRawSync(raw) : raw;
+    entries[name] = content.toString('utf8');
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
 
 describe('rollback', () => {
   test('rollback uses deployment role', async () => {
