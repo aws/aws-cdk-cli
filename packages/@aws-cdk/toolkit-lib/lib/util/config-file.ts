@@ -31,7 +31,7 @@ export const USER_DEFAULTS = '~/.cdk.json';
  */
 export const USER_DEFAULTS_YAML = '~/.cdk.yaml';
 
-const YAML_EXTENSIONS = ['.yaml', '.yml'];
+const YAML_EXTENSIONS = ['.yaml'];
 
 /**
  * Which spelling of an interchangeable config file is in use.
@@ -163,6 +163,12 @@ export async function setConfigValues(
 
   if (isYamlConfigFile(expanded)) {
     const doc = yaml.parseDocument(text);
+    // `context:` with all of its entries commented out parses as a null scalar,
+    // which setIn cannot descend into
+    const parent = doc.getIn(keyPath, true);
+    if (yaml.isScalar(parent) && parent.value == null) {
+      doc.setIn(keyPath, doc.createNode({}));
+    }
     for (const [key, value] of Object.entries(values)) {
       doc.setIn([...keyPath, key], value);
     }

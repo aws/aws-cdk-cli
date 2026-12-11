@@ -29,7 +29,7 @@ function p(fileName: string) {
 describe('isYamlConfigFile', () => {
   test.each([
     ['cdk.yaml', true],
-    ['cdk.yml', true],
+    ['cdk.yml', false],
     ['cdk.YAML', true],
     ['cdk.json', false],
     ['cdk.context.json', false],
@@ -184,6 +184,17 @@ describe('setConfigValues', () => {
 
     const after = await fs.readFile(p('cdk.yaml'), 'utf-8');
     expect(after).toContain('# only an app');
+    await expect(readConfigFile(p('cdk.yaml'))).resolves.toEqual({
+      app: 'node bin/app.js',
+      context: { 'a-flag': true },
+    });
+  });
+
+  test('sets values in YAML when the parent key is present but empty', async () => {
+    await fs.writeFile(p('cdk.yaml'), '# flags\ncontext:\n  # \"a-flag\": false\napp: node bin/app.js\n');
+
+    await setConfigValues(p('cdk.yaml'), ['context'], { 'a-flag': true });
+
     await expect(readConfigFile(p('cdk.yaml'))).resolves.toEqual({
       app: 'node bin/app.js',
       context: { 'a-flag': true },
