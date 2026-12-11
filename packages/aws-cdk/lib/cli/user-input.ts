@@ -1086,6 +1086,13 @@ export interface ValidateOptions {
   readonly online?: boolean;
 
   /**
+   * Hide all warnings from CloudFormation early validation from the output of `cdk validate`
+   *
+   * @default - false
+   */
+  readonly hideOnlineWarnings?: boolean;
+
+  /**
    * Continuously observe the project files, and validate the given stack(s) automatically when changes are detected. Never deploys. Consider pairing with --no-online to skip CloudFormation validation on every change
    *
    * @default - undefined

@@ -296,7 +296,39 @@ export class CloudFormationStackDiagnoser {
       }, []);
     }
 
+    // A change set that was created successfully can still carry early validation warnings, and
+    // the only way to tell if a stack has warnings is via `DescribeEvents`.
+    if (changeSet.Status === ChangeSetStatus.CREATE_COMPLETE) {
+      return diagnosis.withWarnings(await this._checkForChangeSetWarnings(changeSet));
+    }
+
     return diagnosis;
+  }
+
+  /**
+   * Fetch the early validation warnings of a change set that was created successfully.
+   *
+   * An early validation whose failure mode is `WARN` will not cause changeset creation to fail. The only
+   * way to tell a changeset has warnings is to check `DescribeEvents` for any WARN level issues.
+   *
+   * Best-effort: if we fail to get access to the warnings, will report the issue at debug level since
+   * missing warnings should not cause an otherwise health stack to fail.
+   */
+  private async _checkForChangeSetWarnings(changeSet: ChangeSetSummary): Promise<TracedResourceError[]> {
+    try {
+      const ev = await new ChangeSetResourceErrorFetcher(this.props.sdk, this.props.envResources)
+        .fetchDetailsStructured(changeSet.ChangeSetName!, changeSet.StackName!);
+
+      if (ev.type === 'could-not-check') {
+        await this.props.ioHelper.defaults.debug(ev.message);
+        return [];
+      }
+
+      return await this.enhanceErrors(ev.warnings.map((w) => resourceErrorFromEarlyValidationError(changeSet.StackId ?? '', this.parentStackLogicalIds, w)));
+    } catch (e: any) {
+      await this.props.ioHelper.defaults.debug(`Could not check change set ${changeSet.ChangeSetName} for early validation warnings: ${e.message}`);
+      return [];
+    }
   }
 
   private async _diagnoseChangeSetProblems(changeSet: ChangeSetSummary): Promise<Diagnosis> {
@@ -360,12 +392,12 @@ export class CloudFormationStackDiagnoser {
     const ev = await new ChangeSetResourceErrorFetcher(this.props.sdk, this.props.envResources)
       .fetchDetailsStructured(changeSet.ChangeSetName!, changeSet.StackName!);
 
-    // If we have errors to return, return them
+    // if we have errors (and warnings) return them
     if (ev.type === 'resource-errors' && ev.errors.length > 0) {
       return Diagnosis.problem(
         detectedBy,
         await this.enhanceErrors(ev.errors.map((e) => resourceErrorFromEarlyValidationError(changeSet.StackId ?? '', this.parentStackLogicalIds, e))),
-      );
+      ).withWarnings(await this.enhanceErrors(ev.warnings.map((w) => resourceErrorFromEarlyValidationError(changeSet.StackId ?? '', this.parentStackLogicalIds, w))));
     }
 
     // Otherwise, we will return a generic changeset error message. If there was a problem

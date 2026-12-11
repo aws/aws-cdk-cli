@@ -1,4 +1,4 @@
-import type { Change } from '@aws-sdk/client-cloudformation';
+import type { Change, OperationEvent } from '@aws-sdk/client-cloudformation';
 import {
   ChangeSetStatus,
   DescribeChangeSetCommand,
@@ -9,6 +9,7 @@ import {
 } from '@aws-sdk/client-cloudformation';
 import { LookupEventsCommand } from '@aws-sdk/client-cloudtrail';
 import type { StackDiagnosis } from '../../../lib/actions/diagnose';
+import { ChangeSetResourceErrorFetcher } from '../../../lib/api/diagnosing/changeset-error-fetcher';
 import type { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
 import { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
 import type { ISourceTracer } from '../../../lib/api/source-tracing/private/source-tracing';
@@ -79,6 +80,43 @@ function assertProblem(diagnosis: Diagnosis): Extract<StackDiagnosis, { type: 'p
     throw new Error(`Expected a 'problem' diagnosis, got '${diagnosis.type}'`);
   }
   return diagnosis.result;
+}
+
+const VALIDATION_STACK_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/123';
+
+/**
+ * A `DescribeEvents` validation event.
+ *
+ * The event type of a validation finding is `VALIDATION_ERROR` whether it fails the change set
+ * or not; `ValidationFailureMode` is the only thing that tells a warning from an error.
+ */
+function validationEvent(failureMode: 'FAIL' | 'WARN' | undefined, overrides: Partial<OperationEvent> = {}): OperationEvent {
+  return {
+    EventId: 'event-id',
+    StackId: VALIDATION_STACK_ARN,
+    OperationId: 'operation-id',
+    OperationType: 'CREATE_CHANGESET',
+    EventType: 'VALIDATION_ERROR',
+    LogicalResourceId: 'MyBucket',
+    PhysicalResourceId: '',
+    ResourceType: 'AWS::S3::Bucket',
+    Timestamp: new Date(),
+    ValidationFailureMode: failureMode,
+    ValidationName: 'NAME_CONFLICT_VALIDATION',
+    ValidationStatus: 'FAILED',
+    ValidationStatusReason: 'Bucket name may already be taken',
+    ValidationPath: '/Resources/MyBucket',
+    ...overrides,
+  };
+}
+
+/**
+ * Prime a change set on the fake whose `DescribeEvents` returns the given events.
+ */
+function givenChangeSetEvents(...events: OperationEvent[]) {
+  fakeCfn.createStackSync({ StackName: 'MyStack' });
+  fakeCfn.createChangeSetSync({ StackName: 'MyStack', ChangeSetName: 'my-cs' });
+  fakeCfn.accessChangeSet('MyStack', 'my-cs').changeSetFailureEvents = events;
 }
 
 describe('CloudFormationStackDiagnoser', () => {
@@ -644,6 +682,120 @@ describe('CloudFormationStackDiagnoser', () => {
     });
   });
 
+  describe('early validation warnings', () => {
+    function diagnoseCreateComplete() {
+      return makeDiagnoser().diagnoseChangeSet({
+        ChangeSetName: 'my-cs',
+        StackName: 'MyStack',
+        StackId: VALIDATION_STACK_ARN,
+        Status: ChangeSetStatus.CREATE_COMPLETE,
+      });
+    }
+
+    test('a successfully created change set with WARN events is still no-problem, but carries the warnings', async () => {
+      givenChangeSetEvents(validationEvent('WARN'));
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.isNoProblem).toBe(true);
+      expect(result.result.type).toBe('no-problem');
+      expect(result.warnings).toEqual([{
+        // The error code of a warning keeps the `VALIDATION_ERROR` event type of the underlying event.
+        errorCode: 'NAME_CONFLICT_VALIDATION_VALIDATION_ERROR',
+        logicalId: 'MyBucket',
+        message: 'Bucket name may already be taken (at /Resources/MyBucket)',
+        parentStackLogicalIds: [],
+        physicalId: undefined,
+        resourceType: 'AWS::S3::Bucket',
+        sourceTrace: undefined,
+        stackArn: VALIDATION_STACK_ARN,
+        topLevelStackHierarchicalId: 'TestStack',
+      }]);
+    });
+
+    test('a successfully created change set without validation events has no warnings', async () => {
+      givenChangeSetEvents();
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.result).toEqual({ type: 'no-problem' });
+      expect(result.warnings).toEqual([]);
+    });
+
+    test('FAIL events do not leak into the warnings of a successful change set', async () => {
+      // A change set that was created successfully should not have FAIL events, but if it somehow
+      // does, they are not warnings.
+      givenChangeSetEvents(validationEvent('FAIL'), validationEvent('WARN', { LogicalResourceId: 'MyQueue' }));
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.warnings).toEqual([expect.objectContaining({ logicalId: 'MyQueue' })]);
+    });
+
+    test('warnings are traced back to their construct, like problems are', async () => {
+      givenChangeSetEvents(validationEvent('WARN'));
+      fakeTracer.traceToReturn = {
+        constructPath: 'MyStack/MyBucket/Resource',
+        creationStackTrace: ['at new Bucket (lib/bucket.ts:42)'],
+      };
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.warnings[0].sourceTrace).toMatchObject({ constructPath: 'MyStack/MyBucket/Resource' });
+    });
+
+    test('a failed early validation reports FAIL events as problems and WARN events as warnings', async () => {
+      givenChangeSetEvents(
+        validationEvent('FAIL', {
+          LogicalResourceId: 'BadPolicy',
+          ResourceType: 'AWS::IAM::Policy',
+          ValidationName: 'PROPERTY_VALIDATION',
+          ValidationStatusReason: 'Required property [PolicyDocument] not found',
+          ValidationPath: '/Resources/BadPolicy/Properties',
+        }),
+        validationEvent('WARN'),
+      );
+
+      const result = await makeDiagnoser().diagnoseChangeSet({
+        ChangeSetName: 'my-cs',
+        StackName: 'MyStack',
+        StackId: VALIDATION_STACK_ARN,
+        Status: ChangeSetStatus.FAILED,
+        StatusReason: 'AWS::EarlyValidation failed',
+      });
+
+      expect(assertProblem(result).problems).toEqual([
+        expect.objectContaining({ logicalId: 'BadPolicy', message: 'Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)' }),
+      ]);
+      expect(result.warnings).toEqual([
+        expect.objectContaining({ logicalId: 'MyBucket', message: 'Bucket name may already be taken (at /Resources/MyBucket)' }),
+      ]);
+    });
+
+    test('a change set whose events cannot be read is diagnosed without warnings, and the reason is only logged at debug', async () => {
+      // No change set primed on the fake at all, so `DescribeEvents` fails.
+      ioHost.level = 'debug';
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.result).toEqual({ type: 'no-problem' });
+      ioHost.expectMessage({ level: 'debug', containing: 'Could not retrieve additional details' });
+      expect(ioHost.messages.filter((m) => m.level === 'warn')).toEqual([]);
+    });
+
+    test('a failure while enhancing the warnings is swallowed and logged at debug', async () => {
+      givenChangeSetEvents(validationEvent('WARN'));
+      jest.spyOn(fakeTracer, 'traceResource').mockRejectedValue(new Error('tracer exploded'));
+      ioHost.level = 'debug';
+
+      const result = await diagnoseCreateComplete();
+
+      expect(result.result).toEqual({ type: 'no-problem' });
+      expect(result.warnings).toEqual([]);
+      ioHost.expectMessage({ level: 'debug', containing: 'Could not check change set my-cs for early validation warnings: tracer exploded' });
+    });
+  });
+
   describe('change set hook failures', () => {
     const CS_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:changeSet/my-cs/00000000-0000-0000-0000-000000000000';
     const STACK_ARN = 'arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/123';
@@ -1163,5 +1315,73 @@ describe('CloudFormationStackDiagnoser', () => {
       assertProblem(result);
       expect(mockCloudTrailClient).not.toHaveReceivedCommand(LookupEventsCommand);
     });
+  });
+});
+
+describe('ChangeSetResourceErrorFetcher', () => {
+  function fetcher() {
+    return new ChangeSetResourceErrorFetcher(sdk);
+  }
+
+  test('WARN events become warnings; FAIL events and events without a failure mode become errors', async () => {
+    givenChangeSetEvents(
+      validationEvent('FAIL', { ValidationStatusReason: 'this fails' }),
+      validationEvent('WARN', { ValidationStatusReason: 'this only warns' }),
+      validationEvent(undefined, { ValidationStatusReason: 'this has no failure mode' }),
+    );
+
+    const result = await fetcher().fetchDetailsStructured('my-cs', 'MyStack');
+
+    expect(result).toMatchObject({
+      type: 'resource-errors',
+      errors: [
+        expect.objectContaining({ message: 'this fails' }),
+        expect.objectContaining({ message: 'this has no failure mode' }),
+      ],
+      warnings: [expect.objectContaining({ message: 'this only warns' })],
+    });
+  });
+
+  test('warnings are mapped the same way as errors', async () => {
+    givenChangeSetEvents(validationEvent('WARN', {
+      LogicalResourceId: 'MyQueue',
+      PhysicalResourceId: 'https://sqs.us-east-1.amazonaws.com/123456789012/MyQueue',
+      ResourceType: 'AWS::SQS::Queue',
+      ValidationName: 'NAME_CONFLICT_VALIDATION',
+      ValidationStatusReason: 'Queue name may already be taken',
+      ValidationPath: '/Resources/MyQueue',
+    }));
+
+    const result = await fetcher().fetchDetailsStructured('my-cs', 'MyStack');
+
+    expect(result.type === 'resource-errors' && result.warnings[0]).toEqual({
+      eventType: 'VALIDATION_ERROR',
+      logicalId: 'MyQueue',
+      physicalId: 'https://sqs.us-east-1.amazonaws.com/123456789012/MyQueue',
+      resourceType: 'AWS::SQS::Queue',
+      validationName: 'NAME_CONFLICT_VALIDATION',
+      message: 'Queue name may already be taken',
+      documentPath: '/Resources/MyQueue',
+    });
+  });
+
+  test('the string rendering lists the errors but not the warnings', async () => {
+    givenChangeSetEvents(
+      validationEvent('FAIL', { ValidationStatusReason: 'this fails' }),
+      validationEvent('WARN', { ValidationStatusReason: 'this only warns' }),
+    );
+
+    const details = await fetcher().fetchDetailsString('my-cs', 'MyStack', ioHost.asHelper('deploy'));
+
+    expect(details).toContain('this fails');
+    expect(details).not.toContain('this only warns');
+  });
+
+  test('the string rendering of a warning-only change set is just the summary', async () => {
+    givenChangeSetEvents(validationEvent('WARN', { ValidationStatusReason: 'this only warns' }));
+
+    const details = await fetcher().fetchDetailsString('my-cs', 'MyStack', ioHost.asHelper('deploy'));
+
+    expect(details).toBe("Early validation failed for stack 'MyStack' (ChangeSet 'my-cs')");
   });
 });

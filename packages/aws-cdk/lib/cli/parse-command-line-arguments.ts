@@ -684,6 +684,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'boolean',
           desc: 'Submit templates to CloudFormation for early validation (requires AWS credentials)',
         })
+        .option('hide-online-warnings', {
+          default: false,
+          type: 'boolean',
+          desc: 'Hide all warnings from CloudFormation early validation from the output of `cdk validate`',
+        })
         .option('watch', {
           default: undefined,
           type: 'boolean',

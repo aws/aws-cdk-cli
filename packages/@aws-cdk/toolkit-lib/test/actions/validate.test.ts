@@ -202,6 +202,317 @@ describe('validate --online', () => {
     expect(result.pluginReports).toHaveLength(0);
   });
 
+  test('a stack with both problems and warnings concludes failure and keeps both severities', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.problem(
+        { type: 'early-validation', changeSetName: 'cdk-validate-change-set' },
+        [
+          {
+            stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+            topLevelStackHierarchicalId: 'Stack1',
+            parentStackLogicalIds: [],
+            logicalId: 'BadPolicy',
+            message: 'Required property [PolicyDocument] not found',
+            errorCode: 'PropertyValidation',
+            sourceTrace: undefined,
+          },
+        ],
+      ).withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken',
+          errorCode: 'NameConflictValidation',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.conclusion).toBe('failure');
+    expect(result.pluginReports[0].conclusion).toBe('failure');
+    expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['fatal', 'warning']);
+  });
+
+  test('strips the document path suffix from a warning description', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken (at /Resources/MyBucket)',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0]).toMatchObject({
+      ruleName: 'CloudFormationValidation',
+      description: 'Bucket name may already be taken',
+    });
+  });
+
+  test('an error code containing `::` is escaped so the rule ID stays parseable', async () => {
+    // `::` separates a namespace from a rule name in a validation ID, needs to be stripped out
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyQueue',
+          message: 'Queue would be removed',
+          errorCode: 'AWS::Hooks::SomeHook',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0]).toMatchObject({
+      ruleName: 'AWS_Hooks_SomeHook',
+    });
+  });
+
+  test('a warning-only report is reported but concludes success', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken',
+          errorCode: 'NameConflictValidation',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.conclusion).toBe('success');
+    expect(result.pluginReports[0]).toMatchObject({
+      pluginName: 'CloudFormation',
+      conclusion: 'success',
+    });
+    expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['warning']);
+  });
+
+  test('one stack\'s fatal problem fails the report even though another stack only warns', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet')
+      .mockResolvedValueOnce({
+        changeSet: { $metadata: {} } as any,
+        diagnosis: Diagnosis.noProblem().withWarnings([
+          {
+            stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+            topLevelStackHierarchicalId: 'Stack1',
+            parentStackLogicalIds: [],
+            logicalId: 'MyBucket',
+            message: 'Bucket name may already be taken',
+            errorCode: 'NameConflictValidation',
+            sourceTrace: undefined,
+          },
+        ]),
+      })
+      .mockResolvedValueOnce({
+        changeSet: { $metadata: {} } as any,
+        diagnosis: Diagnosis.problem(
+          { type: 'early-validation', changeSetName: 'cdk-validate-change-set' },
+          [
+            {
+              stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack2',
+              topLevelStackHierarchicalId: 'Stack2',
+              parentStackLogicalIds: [],
+              logicalId: 'BadPolicy',
+              message: 'Required property [PolicyDocument] not found',
+              errorCode: 'PropertyValidation',
+              sourceTrace: undefined,
+            },
+          ],
+        ),
+      });
+
+    const cx = await builderFixture(toolkit, 'two-empty-stacks');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.conclusion).toBe('failure');
+    expect(result.pluginReports[0].conclusion).toBe('failure');
+    expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['warning', 'fatal']);
+  });
+
+  test('a warning is attributed to the construct it was traced back to', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: 'MyBucket',
+          message: 'Bucket name may already be taken',
+          errorCode: 'NameConflictValidation',
+          sourceTrace: {
+            constructPath: 'Stack1/MyBucket/Resource',
+            creationStackTrace: ['at new Bucket (lib/bucket.ts:42)', 'at new Stack1 (lib/stack.ts:10)'],
+          },
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0].violatingConstructs).toEqual([{
+      constructPath: 'Stack1/MyBucket/Resource',
+      cloudFormationResource: {
+        templatePath: 'Stack1.template.json',
+        logicalId: 'MyBucket',
+      },
+      stackTraces: ['at new Bucket (lib/bucket.ts:42)\nat new Stack1 (lib/stack.ts:10)'],
+    }]);
+  });
+
+  test('a warning without a logical ID is attributed to the stack itself', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem().withWarnings([
+        {
+          stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+          topLevelStackHierarchicalId: 'Stack1',
+          parentStackLogicalIds: [],
+          logicalId: '',
+          message: 'Stack is approaching the resource limit',
+          errorCode: 'StackLimitValidation',
+          sourceTrace: undefined,
+        },
+      ]),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports[0].violations[0].violatingConstructs).toEqual([{
+      constructPath: 'Stack1',
+      cloudFormationResource: undefined,
+      stackTraces: undefined,
+    }]);
+  });
+
+  describe('hideOnlineWarnings', () => {
+    /**
+     * An online diagnosis with one fatal problem and one warning on the same stack.
+     */
+    function givenProblemAndWarning() {
+      jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+        changeSet: { $metadata: {} } as any,
+        diagnosis: Diagnosis.problem(
+          { type: 'early-validation', changeSetName: 'cdk-validate-change-set' },
+          [
+            {
+              stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+              topLevelStackHierarchicalId: 'Stack1',
+              parentStackLogicalIds: [],
+              logicalId: 'BadPolicy',
+              message: 'Required property [PolicyDocument] not found',
+              errorCode: 'PropertyValidation',
+              sourceTrace: undefined,
+            },
+          ],
+        ).withWarnings([
+          {
+            stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+            topLevelStackHierarchicalId: 'Stack1',
+            parentStackLogicalIds: [],
+            logicalId: 'MyBucket',
+            message: 'Bucket name may already be taken',
+            errorCode: 'NameConflictValidation',
+            sourceTrace: undefined,
+          },
+        ]),
+      });
+    }
+
+    /**
+     * An online diagnosis with nothing but a warning.
+     */
+    function givenWarningOnly() {
+      jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+        changeSet: { $metadata: {} } as any,
+        diagnosis: Diagnosis.noProblem().withWarnings([
+          {
+            stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
+            topLevelStackHierarchicalId: 'Stack1',
+            parentStackLogicalIds: [],
+            logicalId: 'MyBucket',
+            message: 'Bucket name may already be taken',
+            errorCode: 'NameConflictValidation',
+            sourceTrace: undefined,
+          },
+        ]),
+      });
+    }
+
+    test('drops the warnings but keeps the fatal problems', async () => {
+      givenProblemAndWarning();
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      const result = await toolkit.validate(cx, { online: true, hideOnlineWarnings: true });
+
+      expect(result.conclusion).toBe('failure');
+      expect(result.pluginReports[0].violations).toEqual([
+        expect.objectContaining({ severity: 'fatal', ruleName: 'PropertyValidation' }),
+      ]);
+    });
+
+    test.each([undefined, false])('keeps the warnings when %p', async (hideOnlineWarnings) => {
+      givenProblemAndWarning();
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      const result = await toolkit.validate(cx, { online: true, hideOnlineWarnings });
+
+      expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['fatal', 'warning']);
+    });
+
+    test('a stack with nothing but hidden warnings produces no report output in the CLI', async () => {
+      givenWarningOnly();
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      const result = await toolkit.validate(cx, { online: true, hideOnlineWarnings: true });
+
+      // Nothing left to report: no empty CloudFormation report goes out, and `cdk validate` passes.
+      expect(result.conclusion).toBe('success');
+      expect(result.pluginReports).toHaveLength(0);
+    });
+
+    test('does not hide warnings reported by an offline plugin', async () => {
+      givenWarningOnly();
+
+      // The offline fixture reports its own violations from a validation-report.json.
+      const cx = await cdkOutFixture(toolkit, 'stack-with-validation-report');
+      const result = await toolkit.validate(cx, { online: true, hideOnlineWarnings: true });
+
+      expect(result.pluginReports.map((r) => r.pluginName)).toEqual(['TestPlugin', 'Construct Annotations']);
+      expect(result.pluginReports[0].violations).toHaveLength(1);
+    });
+  });
+
   test('merges offline and online results', async () => {
     jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
       changeSet: { $metadata: {} } as any,

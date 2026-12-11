@@ -2,7 +2,7 @@ import '../private/dispose-polyfill';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
-import type { FeatureFlagReportProperties, PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
+import type { FeatureFlagReportProperties, PluginReportJson, PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
 import { ArtifactType } from '@aws-cdk/cloud-assembly-schema';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
@@ -48,7 +48,7 @@ import {
   toExecuteChangeSetDeployment,
 } from '../actions/deploy/private';
 import { type DestroyOptions } from '../actions/destroy';
-import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult } from '../actions/diagnose';
+import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult, TracedResourceError } from '../actions/diagnose';
 import type { DiffOptions } from '../actions/diff';
 import { appendObject, prepareDiff } from '../actions/diff/private';
 import type { DriftOptions, DriftResult } from '../actions/drift';
@@ -711,7 +711,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     if (options.online ?? true) {
       const deployments = await this.deploymentsForAction('validate');
 
-      const onlineReport = await this.validateOnline(ioHelper, stacks, deployments);
+      const onlineReport = await this.validateOnline(ioHelper, stacks, deployments, options);
       if (onlineReport) {
         reports.push(onlineReport);
       }
@@ -738,8 +738,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     ioHelper: IoHelper,
     stacks: StackCollection,
     deployments: Deployments,
+    validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
     const violations: PluginReportJson['violations'] = [];
+    let fatalViolations = false;
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -751,23 +753,27 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           failOnError: true,
         });
 
+        const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
+          ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
+          description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
+          severity,
+          violatingConstructs: [{
+            constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : `${stack.hierarchicalId}`),
+            cloudFormationResource: finding.logicalId ? {
+              templatePath: `${stack.stackName}.template.json`,
+              logicalId: finding.logicalId,
+            } : undefined,
+            stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
+          }],
+        });
+
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
-          for (const problem of diagnosis.problems) {
-            violations.push({
-              ruleName: problem.errorCode ?? 'CloudFormationValidation',
-              description: problem.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
-              severity: 'fatal',
-              violatingConstructs: [{
-                constructPath: problem.sourceTrace?.constructPath ?? (problem.logicalId ? `${stack.hierarchicalId}/${problem.logicalId}` : stack.hierarchicalId),
-                cloudFormationResource: problem.logicalId ? {
-                  templatePath: `${stack.stackName}.template.json`,
-                  logicalId: problem.logicalId,
-                } : undefined,
-                stackTraces: problem.sourceTrace?.creationStackTrace ? [problem.sourceTrace.creationStackTrace.join('\n')] : undefined,
-              }],
-            });
-          }
+          fatalViolations = true;
+          violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
+        }
+        if (!validateOptions.hideOnlineWarnings) {
+          violations.push(...report.diagnosis.warnings.map((w) => violation(w, 'warning')));
         }
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
@@ -780,7 +786,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
     return {
       pluginName: 'CloudFormation',
-      conclusion: 'failure',
+      conclusion: fatalViolations ? 'failure' : 'success',
       violations,
     };
   }

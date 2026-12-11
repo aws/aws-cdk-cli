@@ -28,10 +28,18 @@ export interface DiagnoseResult {
   readonly stacks: DiagnosedStack[];
 }
 
-export type StackDiagnosis =
+export type StackDiagnosis = {
+  /**
+   * Findings that did not cause the operation failed.
+   *
+   * @default - no warnings
+   */
+  readonly warnings?: TracedResourceError[];
+} & (
   | { type: 'no-problem' }
   | { type: 'problem'; detectedBy: StackProblemSource; problems: TracedResourceError[] }
-  | { type: 'error-diagnosing'; message: string };
+  | { type: 'error-diagnosing'; message: string }
+);
 
 export type StackProblemSource =
   | { type: 'deployment'; stackStatus: string; statusReason: string }

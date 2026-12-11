@@ -4,6 +4,7 @@ import { guessAgent } from '../../lib/api-private';
 import * as cdkToolkitModule from '../../lib/cli/cdk-toolkit';
 import { exec } from '../../lib/cli/cli';
 import { CliIoHost } from '../../lib/cli/io-host';
+import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
 import { Configuration } from '../../lib/cli/user-configuration';
 import { StackActivityProgress } from '../../lib/commands/deploy';
 import { TestIoHost } from '../_helpers/io-host';
@@ -636,6 +637,74 @@ describe('publish-assets command tests', () => {
         concurrency: 4,
       }),
     );
+  });
+});
+
+describe('validate command tests', () => {
+  let originalCliIoHostInstance: any;
+  let validateSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalCliIoHostInstance = CliIoHost.instance;
+
+    (ioHost as any).defaults = { warn: jest.fn(), debug: jest.fn(), result: jest.fn(), info: jest.fn() };
+    (ioHost as any).asIoHelper = () => ioHelper;
+    (ioHost as any).logLevel = 'info';
+    jest.spyOn(CliIoHost, 'instance').mockReturnValue(ioHost as any);
+
+    Configuration.fromArgsAndFiles = jest.fn().mockResolvedValue({
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockImplementation((key: string[]) => {
+          if (key[0] === 'unstable') return ['validate'];
+          return undefined;
+        }),
+      },
+      context: {
+        get: jest.fn().mockReturnValue([]),
+        set: jest.fn(),
+      },
+    });
+
+    validateSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'validate').mockResolvedValue(0);
+  });
+
+  afterEach(() => {
+    CliIoHost.instance = originalCliIoHostInstance;
+  });
+
+  /**
+   * Stand in for the yargs parser with a `validate` argv. The parser is mocked for this whole
+   * suite, so the flag has to be handed to `exec` already parsed.
+   */
+  function givenValidateArgv(overrides: Record<string, unknown>) {
+    jest.mocked(parseCommandLineArguments).mockResolvedValueOnce({
+      _: ['validate'],
+      STACKS: [],
+      ...overrides,
+    });
+  }
+
+  test.each([true, false])('--hide-online-warnings=%p reaches the validate handler', async (hidden) => {
+    givenValidateArgv({ 'hide-online-warnings': hidden });
+
+    await exec(['validate']);
+
+    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({ hideOnlineWarnings: hidden }));
+  });
+
+  test('the other validate options still come through alongside it', async () => {
+    givenValidateArgv({ 'hide-online-warnings': true, 'online': false, 'watch': true, 'STACKS': ['MyStack'] });
+
+    await exec(['validate']);
+
+    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({
+      hideOnlineWarnings: true,
+      online: false,
+      watch: true,
+      stacks: expect.objectContaining({ patterns: ['MyStack'] }),
+    }));
   });
 });
 
