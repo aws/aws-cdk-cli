@@ -307,6 +307,163 @@ describe('S3 Garbage Collection', () => {
       },
     });
   });
+
+  test('fails on AccessDenied errors in DeleteObjects response without reporting deleted', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    s3Client.on(ListObjectsV2Command).resolves({
+      Contents: [
+        { Key: 'asset1', Size: 1_048_576, LastModified: daysInThePast(10) },
+        { Key: 'asset2', Size: 1_048_576, LastModified: daysInThePast(10) },
+        { Key: 'asset3', Size: 1_048_576, LastModified: daysInThePast(10) },
+      ],
+      KeyCount: 3,
+    });
+    s3Client.on(DeleteObjectsCommand).resolves({
+      Errors: [
+        { Key: 'asset1', Code: 'AccessDenied', Message: 'Access Denied' },
+        { Key: 'asset2', Code: 'AccessDenied', Message: 'Access Denied' },
+        { Key: 'asset3', Code: 'AccessDenied', Message: 'Access Denied' },
+      ],
+    });
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/Access Denied|AccessDenied/);
+    ioHost.expectMessage({ level: 'error', containing: 'asset1' });
+    ioHost.expectMessage({ level: 'error', containing: 'AccessDenied' });
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('0 assets (0.00 MiB) deleted.');
+  });
+
+  test('fails when DeleteObjects rejects with AccessDenied', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    const accessDenied = new Error('User is not authorized to perform: s3:DeleteObject');
+    accessDenied.name = 'AccessDenied';
+    s3Client.on(DeleteObjectsCommand).rejects(accessDenied);
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/s3:DeleteObject/);
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('0 assets (0.00 MiB) deleted.');
+  });
+
+  test('counts only succeeded objects and logs non-permission DeleteObjects errors', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    s3Client.on(ListObjectsV2Command).resolves({
+      Contents: [
+        { Key: 'asset1', Size: 1_048_576, LastModified: daysInThePast(10) },
+        { Key: 'asset2', Size: 1_048_576, LastModified: daysInThePast(10) },
+        { Key: 'asset3', Size: 1_048_576, LastModified: daysInThePast(10) },
+      ],
+      KeyCount: 3,
+    });
+    s3Client.on(DeleteObjectsCommand).resolves({
+      Errors: [
+        { Key: 'asset2', Code: 'InternalError', Message: 'We encountered an internal error' },
+      ],
+    });
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    ioHost.expectMessage({ level: 'error', containing: 'asset2' });
+    ioHost.expectMessage({ level: 'error', containing: 'InternalError' });
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('2 assets (2.00 MiB) deleted.');
+  });
+
+  test('logs thrown non-permission DeleteObjects error at error level without counting deleted', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    s3Client.on(DeleteObjectsCommand).rejects(new Error('ServiceUnavailable'));
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    ioHost.expectMessage({ level: 'error', containing: 'ServiceUnavailable' });
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('0 assets (0.00 MiB) deleted.');
+  });
+
+  test('reports accurate deleted sizes across multiple S3 delete batches', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    const contents = Array.from({ length: 1500 }, (_, i) => ({
+      Key: `k${i}`,
+      Size: i < 1000 ? 0 : 1_048_576,
+      LastModified: daysInThePast(10),
+    }));
+    s3Client.on(ListObjectsV2Command).resolves({
+      Contents: contents,
+      KeyCount: contents.length,
+    });
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    expect(s3Client).toHaveReceivedCommandTimes(DeleteObjectsCommand, 2);
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('1500 assets (500.00 MiB) deleted.');
+  });
 });
 
 describe('ECR Garbage Collection', () => {
@@ -752,6 +909,143 @@ describe('ECR Garbage Collection', () => {
         { imageDigest: 'digest3' },
       ],
     });
+  });
+
+  test('fails on permission failure in BatchDeleteImage response without counting failed images', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    ecrClient.on(BatchDeleteImageCommand).resolves({
+      imageIds: [{ imageDigest: 'digest3' }],
+      failures: [
+        {
+          imageId: { imageDigest: 'digest2' },
+          failureCode: 'UpstreamAccessDenied',
+          failureReason: 'Access denied to upstream registry',
+        },
+      ],
+    });
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/UpstreamAccessDenied|Access denied/);
+    ioHost.expectMessage({ level: 'error', containing: 'digest2' });
+    ioHost.expectMessage({ level: 'error', containing: 'UpstreamAccessDenied' });
+    // digest3 (100 bytes) succeeded, digest2 (300 MB) failed
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('1 assets (0.00 MiB) deleted.');
+  });
+
+  test('fails when BatchDeleteImage rejects with AccessDeniedException', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    const accessDenied = new Error('User is not authorized to perform: ecr:BatchDeleteImage');
+    accessDenied.name = 'AccessDeniedException';
+    ecrClient.on(BatchDeleteImageCommand).rejects(accessDenied);
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/ecr:BatchDeleteImage/);
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('0 assets (0.00 MiB) deleted.');
+  });
+
+  test('counts only succeeded images and logs non-permission BatchDeleteImage failures', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    ecrClient.on(BatchDeleteImageCommand).resolves({
+      imageIds: [{ imageDigest: 'digest3' }],
+      failures: [
+        {
+          imageId: { imageDigest: 'digest2' },
+          failureCode: 'ImageNotFound',
+          failureReason: 'Image does not exist',
+        },
+      ],
+    });
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    ioHost.expectMessage({ level: 'error', containing: 'digest2' });
+    ioHost.expectMessage({ level: 'error', containing: 'ImageNotFound' });
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('1 assets (0.00 MiB) deleted.');
+  });
+
+  test('reports accurate deleted sizes across multiple ECR delete batches', async () => {
+    ioHost.clear();
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    const count = 150;
+    ecrClient.on(ListImagesCommand).resolves({
+      imageIds: Array.from({ length: count }, (_, i) => ({
+        imageDigest: `digest${i}`,
+        imageTag: `tag${i}`,
+      })),
+    });
+    ecrClient.on(BatchGetImageCommand).resolves({
+      images: Array.from({ length: count }, (_, i) => ({
+        imageId: { imageDigest: `digest${i}` },
+      })),
+    });
+    ecrClient.on(DescribeImagesCommand).resolves({
+      imageDetails: Array.from({ length: count }, (_, i) => ({
+        imageDigest: `digest${i}`,
+        imageTags: [`tag${i}`],
+        imagePushedAt: daysInThePast(10),
+        imageSizeInBytes: i < 100 ? 0 : 1_048_576,
+      })),
+    });
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchDeleteImageCommand, 2);
+    expect(ioHost.messages.map(m => m.message).join('\n')).toContain('150 assets (50.00 MiB) deleted.');
   });
 });
 
