@@ -513,6 +513,36 @@ describe('typed mappings', () => {
     ]);
   });
 
+  test('disambiguates identical resources across stacks regardless of localStacks array order', () => {
+    const mk = (s: string) => [
+      {
+        environment,
+        stackName: 'StackA',
+        template: {
+          Outputs: { O1: { Value: { Ref: `B1${s}` }, Export: { Name: `E1${s}` } }, O2: { Value: { Ref: `B2${s}` }, Export: { Name: `E2${s}` } } },
+          Resources: {
+            [`B1${s}`]: { Type: 'AWS::S3::Bucket' },
+            [`B2${s}`]: { Type: 'AWS::S3::Bucket' },
+            [`A1${s}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'a1', X: { Ref: `B1${s}` } } },
+            [`A2${s}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'a2', X: { Ref: `B2${s}` } } },
+          },
+        },
+      },
+      {
+        environment,
+        stackName: 'StackB',
+        template: {
+          Resources: {
+            [`B1Dep${s}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'b1', X: { 'Fn::ImportValue': `E1${s}` } } },
+            [`B2Dep${s}`]: { Type: 'AWS::SNS::Topic', Properties: { DisplayName: 'b2', X: { 'Fn::ImportValue': `E2${s}` } } },
+          },
+        },
+      },
+    ];
+    const [localA, localB] = mk('New');
+    expect(new RefactoringContext({ environment, deployedStacks: mk('Old'), localStacks: [localB, localA] }).ambiguousPaths).toEqual([]);
+  });
+
   test('resource update error message lists updated resources separately', () => {
     const stack1 = {
       environment,

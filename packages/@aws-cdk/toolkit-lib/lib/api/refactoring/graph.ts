@@ -34,12 +34,16 @@ export class ResourceGraph {
     // 1. Build adjacency lists
     const edges: Record<string, Set<string>> = {};
     const reverseEdges: Record<string, Set<string>> = {};
+    const propertyEdges: Record<string, Set<string>> = {};
+    const dependsOnEdges: Record<string, Set<string>> = {};
     for (const id of Object.keys(resources)) {
       edges[id] = new Set();
       reverseEdges[id] = new Set();
+      propertyEdges[id] = new Set();
+      dependsOnEdges[id] = new Set();
     }
 
-    // 2. Detect dependencies by searching for Ref/Fn::GetAtt
+    // 2. Detect dependencies by searching for Ref/Fn::GetAtt/Fn::ImportValue in sorted property key order
     const findDependencies = (stackName: string, value: any): string[] => {
       if (!value || typeof value !== 'object') return [];
       if (Array.isArray(value)) {
@@ -70,38 +74,64 @@ export class ResourceGraph {
           return [`${exp.stackName}.${v}`];
         }
       }
-      const result: string[] = [];
-      if ('DependsOn' in value) {
-        if (Array.isArray(value.DependsOn)) {
-          result.push(...value.DependsOn.map((r: string) => `${stackName}.${r}`));
-        } else {
-          result.push(`${stackName}.${value.DependsOn}`);
-        }
+      return Object.keys(value)
+        .sort()
+        .flatMap((k) => findDependencies(stackName, value[k]));
+    };
+
+    const findDependsOnDependencies = (stackName: string, value: any): string[] => {
+      if (!value || typeof value !== 'object' || !('DependsOn' in value)) {
+        return [];
       }
-      result.push(...Object.values(value).flatMap((res) => findDependencies(stackName, res)));
-      return result;
+      if (Array.isArray(value.DependsOn)) {
+        return value.DependsOn.map((r: string) => `${stackName}.${r}`);
+      }
+      return typeof value.DependsOn === 'string' ? [`${stackName}.${value.DependsOn}`] : [];
     };
 
     for (const [id, res] of Object.entries(resources)) {
       const stackName = id.split('.')[0];
-      const deps = findDependencies(stackName, res || {});
-      for (const dep of deps) {
+      // Exclude only top-level Resource.DependsOn; nested Properties.DependsOn stays a property dependency
+      const { DependsOn: _dependsOn, ...resourceWithoutTopDependsOn } = res || {};
+      const propDeps = findDependencies(stackName, resourceWithoutTopDependsOn);
+      for (const dep of propDeps) {
         if (dep in resources && dep !== id) {
           edges[id].add(dep);
           reverseEdges[dep].add(id);
+          propertyEdges[id].add(dep);
+        }
+      }
+      const dependsOnDeps = findDependsOnDependencies(stackName, res || {});
+      for (const dep of dependsOnDeps) {
+        if (dep in resources && dep !== id) {
+          edges[id].add(dep);
+          reverseEdges[dep].add(id);
+          dependsOnEdges[id].add(dep);
         }
       }
     }
 
-    return new ResourceGraph(edges, reverseEdges);
+    return new ResourceGraph(edges, reverseEdges, propertyEdges, dependsOnEdges);
   }
 
   private readonly edges: Record<string, Set<string>> = {};
   private readonly reverseEdges: Record<string, Set<string>> = {};
+  private readonly propertyEdges: Record<string, Set<string>> = {};
+  private readonly dependsOnEdges: Record<string, Set<string>> = {};
+  public readonly direction: 'direct' | 'opposite';
 
-  private constructor(edges: Record<string, Set<string>>, reverseEdges: Record<string, Set<string>>) {
+  private constructor(
+    edges: Record<string, Set<string>>,
+    reverseEdges: Record<string, Set<string>>,
+    propertyEdges: Record<string, Set<string>> = {},
+    dependsOnEdges: Record<string, Set<string>> = {},
+    direction: 'direct' | 'opposite' = 'direct',
+  ) {
     this.edges = edges;
     this.reverseEdges = reverseEdges;
+    this.propertyEdges = propertyEdges;
+    this.dependsOnEdges = dependsOnEdges;
+    this.direction = direction;
   }
 
   /**
@@ -144,9 +174,41 @@ export class ResourceGraph {
   }
 
   /**
+   * Returns dependency targets referenced via resource properties in deterministic key order.
+   */
+  public propertyNeighbors(node: string): string[] {
+    if (this.direction === 'opposite') {
+      throw new ToolkitError('RefactorGraphOppositeDirection', 'Property neighbors are only available on direct resource graphs');
+    }
+    if (!(node in this.edges)) {
+      throw new ToolkitError('RefactorGraphNodeNotFound', `Node ${node} not found in the graph`);
+    }
+    return Array.from(this.propertyEdges[node] || []);
+  }
+
+  /**
+   * Returns dependency targets declared via `DependsOn`.
+   */
+  public dependsOnNeighbors(node: string): string[] {
+    if (this.direction === 'opposite') {
+      throw new ToolkitError('RefactorGraphOppositeDirection', 'DependsOn neighbors are only available on direct resource graphs');
+    }
+    if (!(node in this.edges)) {
+      throw new ToolkitError('RefactorGraphNodeNotFound', `Node ${node} not found in the graph`);
+    }
+    return Array.from(this.dependsOnEdges[node] || []);
+  }
+
+  /**
    * Returns another graph with the same nodes, but with the edges inverted
    */
   public opposite(): ResourceGraph {
-    return new ResourceGraph(this.reverseEdges, this.edges);
+    return new ResourceGraph(
+      this.reverseEdges,
+      this.edges,
+      this.propertyEdges,
+      this.dependsOnEdges,
+      this.direction === 'direct' ? 'opposite' : 'direct',
+    );
   }
 }
