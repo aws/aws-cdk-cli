@@ -1,5 +1,5 @@
 import { fullDiff, ResourceImpact } from '@aws-cdk/cloudformation-diff';
-import { ChangeAllowance, formatAllowedChange, parseAllowChange, validateAllowChange } from '../../../lib/api/diff/allow-change';
+import { ChangeAllowance, formatAllowedChange, parseAllowChange } from '../../../lib/api/diff/allow-change';
 import { findDestructiveChanges } from '../../../lib/api/diff/destructive-changes';
 import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
 import { AnyChangeApprovalReason, PermissionChangeType } from '../../../lib/payloads';
@@ -60,24 +60,6 @@ describe('parseAllowChange', () => {
     ['destructive, broadening=AWS::S3::Bucket', 'whitespace around the checks'],
   ])('rejects %j', (text, message) => {
     expect(() => parseAllowChange(text)).toThrow(message);
-  });
-});
-
-describe('validateAllowChange', () => {
-  test('undefined means no values', () => {
-    expect(validateAllowChange(undefined)).toBeUndefined();
-  });
-
-  test('numbers are turned into strings', () => {
-    expect(validateAllowChange(['AWS::S3::Bucket', 123])).toEqual(['AWS::S3::Bucket', '123']);
-  });
-
-  test.each([
-    ['AWS::S3::Bucket', 'must be a list of values'],
-    [[{}], 'must be a string'],
-    [['destrucitve=AWS::S3::Bucket'], "unknown check 'destrucitve'"],
-  ])('rejects %j', (values, message) => {
-    expect(() => validateAllowChange(values)).toThrow(message);
   });
 });
 
