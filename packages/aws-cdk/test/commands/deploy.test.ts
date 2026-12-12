@@ -643,6 +643,69 @@ describe('deployment method', () => {
   });
 });
 
+describe('--allow-change with --method=execute-change-set', () => {
+  // toolkit-lib asks for approval with what the checks find
+  async function deployWithChecks(requireApproval: RequireApproval, checks: any, destructiveChanges: any[] = []) {
+    jest.spyOn(Toolkit.prototype, 'deploy').mockImplementation(async () => {
+      await ioHost.requestResponse({
+        time: new Date(),
+        level: 'info',
+        action: 'deploy',
+        code: 'CDK_TOOLKIT_I5060',
+        message: 'Stack includes updates. Do you wish to deploy these changes?',
+        data: { motivation: 'Stack includes updates', permissionChangeType: 'none', destructiveChanges, checks },
+        defaultResponse: true,
+      });
+      return undefined as any;
+    });
+    ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
+    await toolkit.deploy({
+      selector: selectWithUpstream('Test-Stack-A-Display-Name'),
+      deploymentMethod: { method: 'execute-change-set', changeSetName: 'MyChangeSet' },
+      requireApproval,
+      allowChange: ['AWS::SNS::Topic'],
+    });
+    return recorder.entries().map((e) => stripAnsi(e.message));
+  }
+  const topic = { stackName: 'Test-Stack-A', logicalId: 'Topic', resourceType: 'AWS::SNS::Topic', rule: 'AWS::SNS::Topic' };
+  const queue = { stackName: 'Test-Stack-A', logicalId: 'Queue', resourceType: 'AWS::SQS::Queue', impact: 'WILL_DESTROY' };
+  const checks = (overrides: Record<string, any>) => ({
+    hasChanges: true,
+    permissionChanges: 'none',
+    destructiveChanges: [],
+    allowedChanges: { anyChange: [], broadening: [], destructive: [] },
+    ...overrides,
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test('lists the allowed changes and why approval is still required, once', async () => {
+    const messages = await deployWithChecks(RequireApproval.ANYCHANGE, checks({
+      hasChangesReason: 'the stack has other changes that are not allowed',
+      allowedChanges: { anyChange: [topic], broadening: [], destructive: [] },
+    }));
+
+    const report = "1 change(s) allowed by --allow-change (--require-approval=any-change):\n  Test-Stack-A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')\n"
+      + 'Approval is still required because the stack has other changes that are not allowed.\n';
+    expect(messages.filter(m => m === report)).toHaveLength(1);
+  });
+
+  test('lists the destructive changes that are not allowed', async () => {
+    const messages = await deployWithChecks(RequireApproval.DESTRUCTIVE, checks({
+      destructiveChanges: [queue],
+      allowedChanges: { anyChange: [], broadening: [], destructive: [topic] },
+    }), [queue]);
+
+    expect(messages).toContainEqual(expect.stringContaining('Destructive changes:\n  Test-Stack-A: AWS::SQS::Queue Queue will be destroyed'));
+  });
+
+  test('prints nothing for a question without checks', async () => {
+    const messages = await deployWithChecks(RequireApproval.DESTRUCTIVE, undefined, [queue]);
+
+    expect(messages.filter(m => m.includes('--allow-change') || m.includes('Destructive changes:'))).toEqual([]);
+  });
+});
+
 describe('approval question with --method=execute-change-set', () => {
   // toolkit-lib puts the diff in front of the question it asks
   async function deployAskingFrom(message: string, motivation?: string, permissionChangeType = 'none') {

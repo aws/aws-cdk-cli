@@ -1,0 +1,3 @@
+{"seq":0,"type":"notify","action":"deploy","level":"info","code":null,"message":"1 change(s) allowed by --allow-change (--require-approval=destructive):\n  Test-Stack-A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')\n"}
+{"seq":1,"type":"notify","action":"deploy","level":"warn","code":null,"message":"Destructive changes:\n  Test-Stack-A: AWS::SQS::Queue Queue will be destroyed\n"}
+{"seq":2,"type":"request","action":"deploy","level":"info","code":"CDK_TOOLKIT_I5060","message":"Stack includes destructive updates and \"--require-approval\" is set to 'destructive'.\nDo you wish to deploy these changes?","response":true}

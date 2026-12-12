@@ -674,6 +674,10 @@ export class CdkToolkit {
   /**
    * Diff with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--fail-on` check
    */
+  @suppressMessages(
+    IO.CDK_TOOLKIT_I1001, // Starting Synthesis (trace)
+    IO.CDK_TOOLKIT_I1000, // ✨ Synthesis time (info)
+  )
   private async diffAllowingChanges(options: DiffOptions): Promise<number> {
     const failOn = options.failOn ?? RequireApproval.NEVER;
     const check = changeCheckFor(failOn)!;
@@ -714,11 +718,12 @@ export class CdkToolkit {
     // The CLI prints the diff at the info level, so keep that for the output of toolkit-lib
     using _stackDiffs = this.ioHost.on(IO.CDK_TOOLKIT_I4002, (msg) => {
       stackDiffs.push(msg.data);
-      return { level: 'info' };
+      // The message has its trailing whitespace trimmed, which the CLI keeps
+      return { level: 'info', message: msg.data.formattedDiff.diff };
     });
     using _result = this.ioHost.on(IO.CDK_TOOLKIT_I4001, (msg) => {
       unmatchedAllowChange = msg.data.unmatchedAllowChange ?? [];
-      return { level: 'info' };
+      return { level: 'info', message: format('\n✨  Number of stacks with differences: %s\n', msg.data.numStacksWithChanges) };
     });
     // The CLI only shows broadening security changes on their own with `--security-only`. They are also in the diff.
     using _broadeningWarning = this.ioHost.on(IO.CDK_TOOLKIT_W4003, () => ({ preventDefault: true }));

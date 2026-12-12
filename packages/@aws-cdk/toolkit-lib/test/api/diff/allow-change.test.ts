@@ -406,7 +406,6 @@ describe('DiffFormatter with allowChange', () => {
       permissionChangeType: PermissionChangeType.BROADENING,
       numStacksWithChanges: 1,
       checkedPermissionChangeType: PermissionChangeType.NONE,
-      numStacksWithCheckedChanges: 0,
     }));
     expect(securityDiff.formattedDiff).toContain('s3:*');
 
@@ -417,11 +416,9 @@ describe('DiffFormatter with allowChange', () => {
     expect(f.allowedChanges('destructive').map(c => c.logicalId)).toEqual(['Bucket']);
   });
 
-  test('the security diff leaves out the changes allowed for the given check', () => {
-    const f = formatter(['broadening=MyStack/MyRole']);
-
-    expect(f.formatSecurityDiff({ check: 'broadening' }).checkedPermissionChangeType).toEqual(PermissionChangeType.NONE);
-    expect(f.formatSecurityDiff({ check: 'any-change' }).checkedPermissionChangeType).toEqual(PermissionChangeType.BROADENING);
+  test('the security diff leaves out the changes allowed for the broadening check', () => {
+    expect(formatter(['broadening=MyStack/MyRole']).formatSecurityDiff().checkedPermissionChangeType).toEqual(PermissionChangeType.NONE);
+    expect(formatter(['any-change=MyStack/MyRole']).formatSecurityDiff().checkedPermissionChangeType).toEqual(PermissionChangeType.BROADENING);
   });
 
   test('allowed changes are only reported once, however often the diff is formatted', () => {
@@ -682,7 +679,7 @@ test('DiffFormatter checks each diff of a stack separately, but reports its allo
   });
 
   // The security diff checks the diff before the CDK metadata is left out, the stack diff after
-  f.formatSecurityDiff({ check: 'any-change' });
+  f.formatSecurityDiff();
   expect(f.formatStackDiff().numStacksWithCheckedChanges).toBe(0);
   expect(f.allowedChanges('any-change')).toHaveLength(1);
 });

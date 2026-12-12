@@ -2192,6 +2192,9 @@ describe('--allow-change', () => {
     cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue(templates);
     // When `--allow-change` applies to the `--fail-on` check, the diff is made by toolkit-lib, which creates its own deployments
     jest.spyOn(Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue(templates);
+    const environment = { account: '123456789012', region: 'here', name: 'aws://123456789012/here' };
+    cloudFormation.resolveEnvironment.mockResolvedValue(environment);
+    jest.spyOn(Deployments.prototype, 'resolveEnvironment').mockResolvedValue(environment);
 
     toolkit = new CdkToolkit({
       cloudExecutable,
@@ -2334,26 +2337,30 @@ describe('--allow-change', () => {
     expect(output()).toContain('"allowChange" in cdk.json is not applied to the diff with --quiet yet.');
   });
 
-  test('shows the security changes once, the same as without --allow-change', async () => {
+  test('prints the same output as without --allow-change', async () => {
     await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
-
     // What is printed: messages that a listener drops are not
-    const printed: string[] = [];
-    const stopObserving = ioHost.observeMessages(({ effective, dropped }) => {
-      if (!dropped) {
-        printed.push(effective.message);
+    const printedBy = async (allowChange: string[]) => {
+      const printed: string[] = [];
+      const stopObserving = ioHost.observeMessages(({ effective, dropped }) => {
+        if (!dropped) {
+          printed.push(`${effective.level} ${effective.message}`);
+        }
+      });
+      try {
+        await diff(cxschema.RequireApproval.ANYCHANGE, allowChange);
+      } finally {
+        stopObserving();
       }
-    });
-    const count = (text: string) => printed.join('\n').split(text).length - 1;
+      return printed;
+    };
 
-    try {
-      await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function']);
-    } finally {
-      stopObserving();
-    }
+    const withoutAllowChange = await printedBy([]);
+    const withAllowChange = await printedBy(['AWS::Lambda::Function']);
 
-    expect(count('IAM Statement Changes')).toBe(1);
-    expect(count('potentially sensitive changes')).toBe(0);
+    expect(withAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')))
+      .toEqual(withoutAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')));
+    expect(withAllowChange.join('\n').split('IAM Statement Changes')).toHaveLength(2);
   });
 
   test('prints the diff at the info level, the same as without --allow-change', async () => {

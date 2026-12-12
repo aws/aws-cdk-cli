@@ -1,0 +1,2 @@
+{"seq":0,"type":"notify","action":"deploy","level":"info","code":null,"message":"1 change(s) allowed by --allow-change (--require-approval=any-change):\n  Test-Stack-A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')\nApproval is still required because the stack has other changes that are not allowed.\n"}
+{"seq":1,"type":"request","action":"deploy","level":"info","code":"CDK_TOOLKIT_I5060","message":"Stack includes updates and \"--require-approval\" is set to 'any-change'.\nDo you wish to deploy these changes?","response":true}
