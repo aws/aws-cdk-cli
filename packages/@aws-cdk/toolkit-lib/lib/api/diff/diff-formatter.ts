@@ -353,7 +353,12 @@ export class DiffFormatter {
     if (diffHasChanges) {
       return AnyChangeApprovalReason.OTHER_CHANGES;
     }
-    if (!this.allowChange!.isChangeSetAllowed(changeSet, 'any-change', this.paths.get(this.stackName) ?? {})) {
+    const assetProperties = Object.fromEntries(Object.entries(this.templateInfo.newTemplate.template?.Resources ?? {})
+      .flatMap(([logicalId, resource]: [string, any]) => {
+        const assetProperty = resource?.Metadata?.['aws:asset:property'];
+        return typeof assetProperty === 'string' ? [[logicalId, assetProperty]] : [];
+      }));
+    if (!this.allowChange!.isChangeSetAllowed(changeSet, 'any-change', this.paths.get(this.stackName) ?? {}, assetProperties)) {
       return AnyChangeApprovalReason.CHANGE_SET_CHANGES;
     }
     return undefined;

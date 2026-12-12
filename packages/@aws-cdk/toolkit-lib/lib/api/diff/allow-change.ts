@@ -14,6 +14,8 @@ const CHANGE_CHECKS: readonly ChangeCheck[] = ['any-change', 'broadening', 'dest
 
 const NESTED_STACK_TYPE = 'AWS::CloudFormation::Stack';
 
+const ASSET_PROPERTY_METADATA_KEY = 'aws:asset:property';
+
 const PATH_METADATA_KEY = 'aws:cdk:path';
 
 const DESTRUCTIVE_IMPACTS: ReadonlySet<ResourceImpact> = new Set([
@@ -214,8 +216,14 @@ export class ChangeAllowance {
    * @param changeSet - the change set of a single stack, without the change sets of its nested stacks
    * @param check - the check to look at the rules for
    * @param constructPaths - construct paths of the resources of the stack, indexed by logical ID
+   * @param assetProperties - the property that uses an asset (the `aws:asset:property` metadata), indexed by logical ID
    */
-  public isChangeSetAllowed(changeSet: DescribeChangeSetOutput, check: ChangeCheck, constructPaths: Record<string, string>): boolean {
+  public isChangeSetAllowed(
+    changeSet: DescribeChangeSetOutput,
+    check: ChangeCheck,
+    constructPaths: Record<string, string>,
+    assetProperties: Record<string, string> = {},
+  ): boolean {
     const rules = this.rules.filter(r => r.checks.includes(check));
     const changes = changeSet.Changes ?? [];
     return changes.length > 0 && changes.every((change) => {
@@ -242,6 +250,9 @@ export class ChangeAllowance {
         return false;
       }
       return details.every((detail) => {
+        if (isAssetMetadataPath(detail.Target?.Path)) {
+          return allowsAsset(matching, assetProperties[logicalId]);
+        }
         const path = detailPath(detail.Target);
         return path !== undefined && matching.some(r => matchesProperty(r.property!, path));
       });
@@ -431,7 +442,10 @@ function withoutAllowedProperties(
 
   change.forEachDifference((type, name, value) => {
     if (type === 'Other') {
-      otherDiffs[name] = value;
+      // The asset metadata changes with the asset, so it goes with the property that uses the asset
+      if (name !== 'Metadata' || !isAllowedAssetMetadataChange(change.oldValue?.Metadata, change.newValue?.Metadata, rules)) {
+        otherDiffs[name] = value;
+      }
       return;
     }
     const templateDifferences = differingPaths(oldProperties[name], newProperties[name], [name]);
@@ -478,6 +492,33 @@ function withoutAllowedProperties(
 function matchesProperty(glob: string, path: string[]): boolean {
   const pattern = glob.split('.').join('/');
   return path.some((_, i) => picomatch.isMatch(path.slice(0, i + 1).join('/'), pattern, GLOB_OPTIONS));
+}
+
+/**
+ * Whether a change set detail is about the `aws:asset:*` metadata, as in `/Metadata/aws:asset:path`
+ */
+function isAssetMetadataPath(path: string | undefined): boolean {
+  return path?.startsWith('/Metadata/aws:asset:') ?? false;
+}
+
+/**
+ * Whether a metadata change only changes the `aws:asset:*` keys of a resource whose asset is allowed to change
+ *
+ * CDK records where the asset of a resource comes from in these keys, for example the directory of a Lambda
+ * function's code. They change whenever the asset changes, but do not change the resource.
+ */
+function isAllowedAssetMetadataChange(oldMetadata: any, newMetadata: any, rules: AllowChangeRule[]): boolean {
+  const paths = differingPaths(oldMetadata ?? {}, newMetadata ?? {}, []);
+  const assetProperty = newMetadata?.[ASSET_PROPERTY_METADATA_KEY] ?? oldMetadata?.[ASSET_PROPERTY_METADATA_KEY];
+  return paths.length > 0 && paths.every(path => path[0]?.startsWith('aws:asset:')) && allowsAsset(rules, assetProperty);
+}
+
+/**
+ * Whether a property rule allows changes to the property that uses the asset of a resource
+ */
+function allowsAsset(rules: AllowChangeRule[], assetProperty: string | undefined): boolean {
+  return typeof assetProperty === 'string' && rules.some(rule =>
+    rule.property !== undefined && picomatch.isMatch(assetProperty, rule.property.split('.')[0], GLOB_OPTIONS));
 }
 
 /**

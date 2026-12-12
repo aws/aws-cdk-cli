@@ -608,6 +608,65 @@ describe('property rules with a change set', () => {
   });
 });
 
+describe('assets', () => {
+  // CDK records where the asset of a resource comes from in `aws:asset:*` metadata, which changes with the asset
+  const fn = (key: string, metadata: Record<string, string> = {}) => ({
+    Type: 'AWS::Lambda::Function',
+    Properties: { Code: { S3Bucket: 'bucket', S3Key: `${key}.zip` }, Timeout: 3 },
+    Metadata: { 'aws:cdk:path': 'MyStack/MyFunction/Resource', 'aws:asset:path': `asset.${key}`, 'aws:asset:property': 'Code', ...metadata },
+  });
+  const remaining = (allowChange: string[], newMetadata: Record<string, string> = {}) =>
+    new ChangeAllowance(allowChange).apply(fullDiff({ Resources: { Fn: fn('old') } }, { Resources: { Fn: fn('new', newMetadata) } }), 'MyStack', {}, 'any-change')
+      .diff.resources.logicalIds;
+
+  test('the asset metadata change goes with the property that uses the asset', () => {
+    expect(remaining(['AWS::Lambda::Function#Code'])).toEqual([]);
+    expect(remaining(['MyStack/MyFunction#Code.S3Key'])).toEqual([]);
+  });
+
+  test('the asset metadata change is not allowed by a rule for another property', () => {
+    expect(remaining(['AWS::Lambda::Function#Timeout'])).toEqual(['Fn']);
+  });
+
+  test('other metadata changes are not allowed with the asset', () => {
+    expect(remaining(['AWS::Lambda::Function#Code'], { other: 'value' })).toEqual(['Fn']);
+  });
+
+  const allowance = new ChangeAllowance(['AWS::Lambda::Function#Code']);
+  const changeSet = (...targets: any[]) => ({
+    Changes: [{
+      Type: 'Resource',
+      ResourceChange: { Action: 'Modify', LogicalResourceId: 'Fn', ResourceType: 'AWS::Lambda::Function', Details: targets.map(Target => ({ Target })) },
+    }],
+  } as any);
+  const code = { Attribute: 'Properties', Name: 'Code', Path: '/Properties/Code/S3Key' };
+  const assetPath = { Attribute: 'Metadata', Path: '/Metadata/aws:asset:path' };
+
+  test.each([
+    ['the asset metadata of the property that uses the asset', [code, assetPath], { Fn: 'Code' }, true],
+    ['the asset metadata without knowing the property that uses the asset', [code, assetPath], {}, false],
+    ['the asset metadata of another property', [code, assetPath], { Fn: 'Timeout' }, false],
+    ['a metadata change without a path', [code, { Attribute: 'Metadata' }], { Fn: 'Code' }, false],
+    ['other metadata', [code, { Attribute: 'Metadata', Path: '/Metadata/other' }], { Fn: 'Code' }, false],
+  ])('change set: %s', (_: string, targets: any[], assetProperties: Record<string, string>, expected: boolean) => {
+    expect(allowance.isChangeSetAllowed(changeSet(...targets), 'any-change', {}, assetProperties)).toBe(expected);
+  });
+
+  test('a deployment that only updates an allowed asset needs no approval for any-change', () => {
+    const f = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: { Fn: fn('old') } },
+        newTemplate: { template: { Resources: { Fn: fn('new') } }, templateFile: 'template.json', stackName: 'MyStack', findMetadataByType: () => [] } as any,
+        changeSet: { Status: 'CREATE_COMPLETE', ...changeSet(code, assetPath) },
+        nestedStacks: {},
+      },
+      allowChange: allowance,
+    });
+
+    expect(f.checkDeployResults(f.formatStackDiff())).toEqual(expect.objectContaining({ hasChanges: false, hasChangesReason: undefined }));
+  });
+});
+
 test('a nested stack resource is never left out of the any-change check, but can be for the others', () => {
   const nested = (url: string) => ({ Type: 'AWS::CloudFormation::Stack', Properties: { TemplateURL: url }, Metadata: path('MyStack/Shared/Resource') });
   const diff = fullDiff({ Resources: { Shared: nested('old') } }, { Resources: { Shared: nested('new') } });
