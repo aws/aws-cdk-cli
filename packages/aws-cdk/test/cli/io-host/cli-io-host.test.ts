@@ -1545,7 +1545,7 @@ describe('CliIoHost', () => {
           time: new Date(),
           level: 'info' as const,
           action: 'deploy' as const,
-          code: 'CDK_TOOLKIT_I5060',
+          code: 'CDK_TOOLKIT_I5060' as const,
           message: 'test message',
           data,
           defaultResponse: true,
