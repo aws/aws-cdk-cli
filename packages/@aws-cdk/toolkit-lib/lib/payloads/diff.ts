@@ -122,12 +122,17 @@ export interface AllowedChanges {
 }
 
 /**
- * What the checks of `--fail-on` and `--require-approval` find, after the changes that `allowChange` allows
+ * What the `any-change`, `broadening` and `destructive` checks find, after the changes that `allowChange` allows
  * for each check are left out
  */
 export interface ChangeCheckResults {
   /**
-   * Whether there are changes that are not allowed for the `any-change` check
+   * Whether the `any-change` check finds changes that are not allowed
+   *
+   * For a diff, this is whether the diff has changes that are not allowed. For a deployment, any update can need
+   * approval, even one that the diff does not show, such as a new parameter value. So this is only `false` when
+   * values of `allowChange` apply to the `any-change` check, the deployment has a change set, and every change in it
+   * and in the diff is allowed. Otherwise it is `true`, even if the diff shows no change.
    */
   readonly hasChanges: boolean;
 

@@ -568,6 +568,12 @@ describe('--allow-change', () => {
       usePreviousParameters: false,
       outputsFile: 'outputs.json',
       concurrency: 2,
+      progress: StackActivityProgress.BAR,
+      force: true,
+      rollback: false,
+      tags: [{ Key: 'Team', Value: 'cdk' }],
+      notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
+      express: true,
     });
 
     expect(toolkitDeploySpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -578,8 +584,17 @@ describe('--allow-change', () => {
       parameters: StackParameters.exactly({ Param: 'value' }),
       outputsFile: 'outputs.json',
       concurrency: 2,
+      forceDeployment: true,
+      forceAssetPublishing: true,
+      rollback: false,
+      tags: [{ Key: 'Team', Value: 'cdk' }],
+      notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
+      express: true,
     }));
     expect(cloudFormation.prepareStack).not.toHaveBeenCalled();
+    // The "bar" progress does not support concurrency, the same as without `--allow-change`
+    expect(ioHost.stackProgress).toBe(StackActivityProgress.EVENTS);
+    expect(messages()).toContainEqual(expect.stringContaining('The --concurrency flag does not support --progress "bar"'));
   });
 
   test('leaves the deployment to the CLI when no value applies to the approval check', async () => {

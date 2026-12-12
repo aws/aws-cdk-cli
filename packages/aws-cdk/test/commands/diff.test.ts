@@ -2318,6 +2318,29 @@ describe('--allow-change', () => {
     expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
   });
 
+  test('cannot import existing resources when comparing against a template file', async () => {
+    await setup(deployedTemplate.Resources);
+
+    await expect(toolkit.diff({
+      stackNames: ['A'],
+      templatePath: 'template.json',
+      importExistingResources: true,
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+      allowChange: ['AWS::S3::Bucket'],
+    })).rejects.toThrow('Can only use --import-existing-resources flag when comparing against deployed stacks.');
+  });
+
+  test('diffs the stacks that the CLI selects', async () => {
+    await setup(deployedTemplate.Resources);
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    await toolkit.diff({ stackNames: [], method: 'template', failOn: cxschema.RequireApproval.ANYCHANGE, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      stacks: { strategy: 'pattern-must-match', patterns: ['A'], expand: 'none' },
+    }));
+  });
+
   test('a value that does not apply to the check leaves the diff to the CLI', async () => {
     await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
     const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');

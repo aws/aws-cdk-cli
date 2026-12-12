@@ -602,17 +602,7 @@ export class CdkToolkit {
     const assetBuildTime = options.assetBuildTime ?? AssetBuildTime.ALL_BEFORE_DEPLOY;
     const prebuildAssets = assetBuildTime === AssetBuildTime.ALL_BEFORE_DEPLOY;
     const concurrency = options.concurrency || 1;
-    if (concurrency > 1) {
-      // the "bar" progress output doesn't support concurrency, fall back to "events"
-      if (this.ioHost.stackProgress === StackActivityProgress.BAR) {
-        this.ioHost.stackProgress = StackActivityProgress.EVENTS;
-      }
-
-      // ...but only warn if the user explicitly requested "bar" progress
-      if (options.progress === StackActivityProgress.BAR) {
-        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag does not support --progress "bar". Switching to "events".');
-      }
-    }
+    await this.useProgressForConcurrency(options);
 
     const stacksAndTheirAssetManifests = stacks.flatMap((stack) => [
       stack,
@@ -676,6 +666,22 @@ export class CdkToolkit {
   }
 
   /**
+   * The "bar" progress output doesn't support concurrency, so fall back to "events"
+   */
+  private async useProgressForConcurrency(options: DeployOptions) {
+    if ((options.concurrency || 1) > 1) {
+      if (this.ioHost.stackProgress === StackActivityProgress.BAR) {
+        this.ioHost.stackProgress = StackActivityProgress.EVENTS;
+      }
+
+      // ...but only warn if the user explicitly requested "bar" progress
+      if (options.progress === StackActivityProgress.BAR) {
+        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag does not support --progress "bar". Switching to "events".');
+      }
+    }
+  }
+
+  /**
    * Diff with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--fail-on` check
    */
   private async diffAllowingChanges(options: DiffOptions): Promise<number> {
@@ -689,13 +695,24 @@ export class CdkToolkit {
     if (unsupported.length > 0) {
       throw new ToolkitError(
         'AllowChangeUnsupportedOption',
-        `--allow-change cannot be used with ${unsupported.join(' or ')} yet. Remove the values for the ${check} check from --allow-change (and "allowChange" in cdk.json), or do not use ${unsupported.join(' or ')}.`,
+        `--allow-change cannot be used with ${unsupported.join(' or ')} yet: remove the values for the ${check} check from --allow-change (and "allowChange" in cdk.json), or do not use ${unsupported.join(' or ')}`,
+      );
+    }
+    if (options.templatePath !== undefined && options.importExistingResources) {
+      throw new ToolkitError(
+        'ImportWithTemplatePath',
+        'Can only use --import-existing-resources flag when comparing against deployed stacks.',
       );
     }
 
-    // toolkit-lib does not validate the stacks for diffs, so validate them the same way as without `--allow-change`
+    // Select and validate the stacks the same way as without `--allow-change`: toolkit-lib does not validate them for diffs
     const assembly = await this.assembly();
-    await this.validateStacks(await this.selectTopLevelOrMatchingStacks(assembly, options.stackNames, options.exclusively));
+    const stacks = await this.selectTopLevelOrMatchingStacks(assembly, options.stackNames, options.exclusively);
+    await this.validateStacks(stacks);
+    if (stacks.stackCount === 0) {
+      await this.ioHost.asIoHelper().defaults.info(format('\n✨  Number of stacks with differences: %s\n', 0));
+      return 0;
+    }
 
     const stackDiffs: StackDiff[] = [];
     let unmatchedAllowChange: string[] = [];
@@ -710,13 +727,11 @@ export class CdkToolkit {
       compareAgainstProcessedTemplate: options.compareAgainstProcessedTemplate,
     };
     await this.toolkit.diff(this.props.cloudExecutable, {
-      stacks: options.stackNames.length > 0
-        ? {
-          strategy: StackSelectionStrategy.PATTERN_MUST_MATCH,
-          patterns: options.stackNames,
-          expand: options.exclusively ? ExpandStackSelection.NONE : ExpandStackSelection.UPSTREAM,
-        }
-        : { strategy: StackSelectionStrategy.MAIN_ASSEMBLY },
+      stacks: {
+        strategy: StackSelectionStrategy.PATTERN_MUST_MATCH,
+        patterns: stacks.stackArtifacts.map(stack => stack.hierarchicalId),
+        expand: ExpandStackSelection.NONE,
+      },
       method: options.templatePath !== undefined
         ? DiffMethod.LocalFile(options.templatePath)
         : options.method === 'template'
@@ -768,12 +783,14 @@ export class CdkToolkit {
    * Deploy with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--require-approval` check
    */
   private async deployAllowingChanges(options: DeployOptions) {
+    await this.useProgressForConcurrency(options);
     const parameters = options.parameters ?? {};
     await this.toolkit.deploy(this.props.cloudExecutable, {
       stacks: options.selector,
       deploymentMethod: options.deploymentMethod,
       roleArn: options.roleArn,
       forceDeployment: options.force,
+      forceAssetPublishing: options.force,
       rollback: options.rollback,
       reuseAssets: options.reuseAssets,
       concurrency: options.concurrency,
