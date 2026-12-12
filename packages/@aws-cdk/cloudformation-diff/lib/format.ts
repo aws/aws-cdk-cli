@@ -384,7 +384,7 @@ export class Formatter {
    * Format a resource as its construct path, starting with the stack, followed by its logical ID
    *
    * The path leaves out a trailing `Resource` or `Default` component, so that it can be copied
-   * as a resource selector of `--allow-change`.
+   * to select the resource.
    */
   public formatResourceReference(logicalId: string) {
     const path = this.resourceReferencePath(logicalId);
@@ -393,7 +393,7 @@ export class Formatter {
 
   /**
    * The construct path of a resource, starting with the stack and without a trailing `Resource` or `Default`
-   * component, so that it can be copied as a resource selector of `--allow-change`
+   * component, so that it can be copied to select the resource
    */
   public resourceReferencePath(logicalId: string): string | undefined {
     const path = this.logicalToPathMap[logicalId];
@@ -564,7 +564,7 @@ function _diffStrings(oldStr: string, newStr: string, context: number): string[]
 }
 
 /**
- * Show a construct path the way the diff output does, so that it can be copied as a resource selector of `--allow-change`
+ * Show a construct path the way the diff output does, so that it can be copied to select the resource
  *
  * The path starts with the stack, without a leading `/`. A trailing `Resource` or `Default` component,
  * which names the default child of a construct, is left out unless it is directly under the stack.

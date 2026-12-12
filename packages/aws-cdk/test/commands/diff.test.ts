@@ -2310,12 +2310,50 @@ describe('--allow-change', () => {
   ])('cannot be used with %j yet', async (options: Partial<DiffOptions>, name: string) => {
     await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
 
+    const allowChange = ['broadening=A/MyRole'];
     const diffWith = (failOn: cxschema.RequireApproval) =>
-      toolkit.diff({ stackNames: ['A'], method: 'template', ...options, failOn, allowChange: ['broadening=A/MyRole'] });
+      toolkit.diff({ stackNames: ['A'], method: 'template', ...options, failOn, allowChange, allowChangeFromCommandLine: allowChange });
 
     await expect(diffWith(cxschema.RequireApproval.BROADENING)).rejects.toThrow(`--allow-change cannot be used with ${name} yet`);
     // Values that do not apply to the check do not matter
     expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
+  });
+
+  test('values only from cdk.json are not applied with an option that is not supported yet, with a warning', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      quiet: true,
+      failOn: cxschema.RequireApproval.BROADENING,
+      allowChange: ['broadening=A/MyRole'],
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output()).toContain('"allowChange" in cdk.json is not applied to the diff with --quiet yet.');
+  });
+
+  test('shows the security changes once, the same as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    // What is printed: messages that a listener drops are not
+    const printed: string[] = [];
+    const stopObserving = ioHost.observeMessages(({ effective, dropped }) => {
+      if (!dropped) {
+        printed.push(effective.message);
+      }
+    });
+    const count = (text: string) => printed.join('\n').split(text).length - 1;
+
+    try {
+      await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function']);
+    } finally {
+      stopObserving();
+    }
+
+    expect(count('IAM Statement Changes')).toBe(1);
+    expect(count('potentially sensitive changes')).toBe(0);
   });
 
   test('prints the diff at the info level, the same as without --allow-change', async () => {

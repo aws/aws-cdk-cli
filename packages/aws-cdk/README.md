@@ -412,7 +412,7 @@ $ cdk deploy --allow-change 'MyStack/MyFunction#Code' --allow-change 'MyStack/My
 ```
 
 Scoping a value to checks is mainly useful in `cdk.json`. On the command line only one check runs per
-command, so a scope makes no difference there. `cdk.json` settings, on the other hand, apply to every
+command, so a value is only scoped to leave it out of that check. `cdk.json` settings, on the other hand, apply to every
 command. For example, a project runs `cdk diff --fail-on=destructive` in CI and wants role replacements
 to pass that check. If it adds `"AWS::IAM::Role"` to `allowChange`, the value also applies to `cdk deploy`,
 which uses `--require-approval=broadening` by default, so `cdk deploy` no longer asks for approval when a
@@ -455,10 +455,13 @@ With `--require-approval=any-change`, approval is only skipped when the deployme
 (the default) and every change in it is allowed. The template diff does not show every change, such as a
 property value that comes from a parameter, so the change set decides. Approval is still required when there
 is no change set (`--method=direct`), when the stack has nested stacks (their changes are in separate change
-sets), and when the diff shows other changes, such as changed outputs. Stack settings that change sets do not
-report, such as notification ARNs and termination protection, are not checked.
+sets), and when the diff shows other changes, such as changed outputs. Changes that neither the change set nor
+the template diff show are not checked, such as notification ARNs, termination protection, stack tags of a
+stack without taggable resources, and new parameter values that are only used in outputs.
+
 `--allow-change` values for the `--fail-on` check cannot be used with `cdk diff --security-only`, `--quiet`
-or stack-specific `--parameters` (such as `MyStack:MyParam=value`) yet.
+or stack-specific `--parameters` (such as `MyStack:MyParam=value`) yet. Given on the command line, they make
+`cdk diff` fail. Values that only come from `cdk.json` are not applied to such a diff, with a warning.
 
 #### Disabling Rollback
 

@@ -97,7 +97,7 @@ export function validateAllowChange(values: unknown): string[] | undefined {
 export function parseAllowChange(text: string): AllowChangeRule {
   const invalid = (reason: string) => new ToolkitError(
     'InvalidAllowChange',
-    `invalid --allow-change value ${JSON.stringify(text)}: ${reason}`,
+    `invalid allowChange value ${JSON.stringify(text)}: ${reason}`,
   );
 
   if (text.trim() === '') {
@@ -340,10 +340,14 @@ export class ChangeAllowance {
 
 /**
  * Whether a rule selects the given resource, by type or by construct path
+ *
+ * A resource whose type changes is only selected by type when the rule matches both types, so that a rule for the
+ * old type does not allow whatever replaces it.
  */
 function matchesResource(rule: AllowChangeRule, types: Array<string | undefined>, constructPath: string | undefined): boolean {
   if (rule.matchesType) {
-    return types.some(type => type !== undefined && picomatch.isMatch(type, rule.resource, GLOB_OPTIONS));
+    const knownTypes = types.filter((type): type is string => type !== undefined);
+    return knownTypes.length > 0 && knownTypes.every(type => picomatch.isMatch(type, rule.resource, GLOB_OPTIONS));
   }
   if (!constructPath) {
     return false;

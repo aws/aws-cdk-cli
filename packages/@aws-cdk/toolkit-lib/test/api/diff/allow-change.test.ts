@@ -126,6 +126,19 @@ describe('ChangeAllowance', () => {
     expect(diff.resources.logicalIds).toHaveLength(3);
   });
 
+  test('a resource whose type changes is only allowed by a type rule that matches both types', () => {
+    const diff = fullDiff(
+      { Resources: { X: { Type: 'AWS::S3::Bucket' } } },
+      { Resources: { X: { Type: 'AWS::IAM::Policy', Properties: { PolicyDocument: policy(['*']), PolicyName: 'p', Roles: ['r'] } } } },
+    );
+
+    for (const check of ['any-change', 'broadening', 'destructive'] as const) {
+      expect(new ChangeAllowance(['AWS::S3::Bucket']).apply(diff, 'MyStack', {}, check).diff.resources.logicalIds).toEqual(['X']);
+      expect(new ChangeAllowance(['AWS::IAM::Policy']).apply(diff, 'MyStack', {}, check).diff.resources.logicalIds).toEqual(['X']);
+      expect(new ChangeAllowance(['AWS::{S3,IAM}::*']).apply(diff, 'MyStack', {}, check).diff.resources.logicalIds).toEqual([]);
+    }
+  });
+
   test('a construct path rule matches the full path, with or without the default child, but not without the stack', () => {
     const diff = fullDiff(
       { Resources: {} },

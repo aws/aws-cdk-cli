@@ -137,9 +137,11 @@ export interface ChangeCheckResults {
   readonly hasChanges: boolean;
 
   /**
-   * Why there are changes for the `any-change` check, although some changes are allowed for it
+   * Why a deployment needs approval for the `any-change` check, although some changes are allowed for it
    *
-   * @default - every change is allowed, or no change is allowed for the `any-change` check
+   * This is only set for a deployment (the deploy confirmation request), not for a diff.
+   *
+   * @default - not a deployment, every change is allowed, or no value applies to the `any-change` check
    */
   readonly hasChangesReason?: string;
 

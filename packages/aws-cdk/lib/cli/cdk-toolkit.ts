@@ -4,8 +4,8 @@ import { format } from 'node:util';
 import type { IManifestEntry } from '@aws-cdk/cdk-assets-lib';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
-import type { AllowedChange, AllowedChanges, ConfirmationRequest, DeploymentMethod, DestructiveChange, DiagnoseOptions, PublishAssetsOptions, RollbackConfiguration, StackDiff, StackSelector, SynthOptions as ToolkitSynthOptions, ToolkitAction, ToolkitOptions, UnstableFeature, ValidateOptions } from '@aws-cdk/toolkit-lib';
-import { DiffMethod, PermissionChangeType, StackParameters, Toolkit, ToolkitError, AbortError } from '@aws-cdk/toolkit-lib';
+import type { AllowedChange, AllowedChanges, ChangeCheckResults, ConfirmationRequest, DeploymentMethod, DestructiveChange, DiagnoseOptions, PublishAssetsOptions, RollbackConfiguration, StackDiff, StackSelector, SynthOptions as ToolkitSynthOptions, ToolkitAction, ToolkitOptions, UnstableFeature, ValidateOptions } from '@aws-cdk/toolkit-lib';
+import { DiffMethod, PermissionChangeType, Toolkit, ToolkitError, AbortError } from '@aws-cdk/toolkit-lib';
 import chalk from 'chalk';
 import * as chokidar from 'chokidar';
 import { type EventName, EVENTS } from 'chokidar/handler.js';
@@ -522,19 +522,14 @@ export class CdkToolkit {
       return `${diff}Stack includes ${updateTypeText} and "--require-approval" is set to '${requireApproval}'.\nDo you wish to deploy these changes?`;
     });
     // List the changes that `--allow-change` leaves out of the approval, before the host decides whether to ask
+    // (with `--method=execute-change-set`, which is deployed by toolkit-lib)
     using _allowedChanges = this.ioHost.on(IO.CDK_TOOLKIT_I5060, async (msg) => {
-      const check = changeCheckFor(requireApproval);
-      const allowed = check && msg.data.checks ? allowedChangesFor(msg.data.checks.allowedChanges, check) : [];
-      if (allowed.length > 0) {
-        const reason = check === 'any-change' && msg.data.checks?.hasChangesReason
-          ? `Approval is still required because ${msg.data.checks.hasChangesReason}.\n`
-          : '';
-        await this.ioHost.asIoHelper().defaults.info(
-          `${allowed.length} change(s) allowed by --allow-change (--require-approval=${requireApproval}):\n${formatAllowedChanges(allowed)}\n${reason}`,
-        );
+      const report = msg.data.checks ? allowedChangesReport(msg.data.checks, requireApproval) : undefined;
+      if (report) {
+        await this.ioHost.asIoHelper().defaults.info(report);
       }
       // List the destructive changes that need approval, the same as without `--allow-change`
-      const destructiveChanges = check === 'destructive' ? msg.data.checks?.destructiveChanges ?? [] : [];
+      const destructiveChanges = requireApproval === RequireApproval.DESTRUCTIVE ? msg.data.checks?.destructiveChanges ?? [] : [];
       if (destructiveChanges.length > 0) {
         const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
         await this.ioHost.asIoHelper().defaults.warn(`Destructive changes:\n${lines.join('\n')}\n`);
@@ -564,14 +559,8 @@ export class CdkToolkit {
         assetBuildConcurrency: options.assetBuildConcurrency,
         assetBuildTime: options.assetBuildTime,
         parameters: undefined, // parameters are only set during change set creation, so this is explicitly unset because change set already exists
-        allowChange: options.allowChange,
+        allowChange: allowsChangesFor(options.allowChange, requireApproval) ? options.allowChange : undefined,
       });
-      return;
-    }
-
-    if (allowsChangesFor(options.allowChange, requireApproval)) {
-      // Await here, so that the listeners above are still registered while toolkit-lib asks for approval
-      await this.deployAllowingChanges(options);
       return;
     }
 
@@ -608,7 +597,17 @@ export class CdkToolkit {
     const assetBuildTime = options.assetBuildTime ?? AssetBuildTime.ALL_BEFORE_DEPLOY;
     const prebuildAssets = assetBuildTime === AssetBuildTime.ALL_BEFORE_DEPLOY;
     const concurrency = options.concurrency || 1;
-    await this.useProgressForConcurrency(options);
+    if (concurrency > 1) {
+      // the "bar" progress output doesn't support concurrency, fall back to "events"
+      if (this.ioHost.stackProgress === StackActivityProgress.BAR) {
+        this.ioHost.stackProgress = StackActivityProgress.EVENTS;
+      }
+
+      // ...but only warn if the user explicitly requested "bar" progress
+      if (options.progress === StackActivityProgress.BAR) {
+        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag does not support --progress "bar". Switching to "events".');
+      }
+    }
 
     const stacksAndTheirAssetManifests = stacks.flatMap((stack) => [
       stack,
@@ -646,6 +645,7 @@ export class CdkToolkit {
       rollback: options.rollback,
       concurrency,
       requireApproval,
+      allowChange: allowsChangesFor(options.allowChange, requireApproval) ? new ChangeAllowance(options.allowChange!) : undefined,
       assetParallelism: options.assetParallelism,
       userAgentMetadata: options.userAgentMetadata,
       cloudWatchLogMonitor: options.cloudWatchLogMonitor,
@@ -672,22 +672,6 @@ export class CdkToolkit {
   }
 
   /**
-   * The "bar" progress output doesn't support concurrency, so fall back to "events"
-   */
-  private async useProgressForConcurrency(options: DeployOptions) {
-    if ((options.concurrency || 1) > 1) {
-      if (this.ioHost.stackProgress === StackActivityProgress.BAR) {
-        this.ioHost.stackProgress = StackActivityProgress.EVENTS;
-      }
-
-      // ...but only warn if the user explicitly requested "bar" progress
-      if (options.progress === StackActivityProgress.BAR) {
-        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag does not support --progress "bar". Switching to "events".');
-      }
-    }
-  }
-
-  /**
    * Diff with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--fail-on` check
    */
   private async diffAllowingChanges(options: DiffOptions): Promise<number> {
@@ -698,6 +682,11 @@ export class CdkToolkit {
       options.quiet && '--quiet',
       Object.keys(options.parameters ?? {}).some(name => name.includes(':')) && 'stack-specific --parameters',
     ].filter(Boolean);
+    if (unsupported.length > 0 && (options.allowChangeFromCommandLine ?? []).length === 0) {
+      // Values in cdk.json are mostly meant for other commands, so do not fail the diff because of them
+      await this.ioHost.asIoHelper().defaults.warn(`"allowChange" in cdk.json is not applied to the diff with ${unsupported.join(' or ')} yet.`);
+      return this.diff({ ...options, allowChange: undefined });
+    }
     if (unsupported.length > 0) {
       throw new ToolkitError(
         'AllowChangeUnsupportedOption',
@@ -731,6 +720,9 @@ export class CdkToolkit {
       unmatchedAllowChange = msg.data.unmatchedAllowChange ?? [];
       return { level: 'info' };
     });
+    // The CLI only shows broadening security changes on their own with `--security-only`. They are also in the diff.
+    using _broadeningWarning = this.ioHost.on(IO.CDK_TOOLKIT_W4003, () => ({ preventDefault: true }));
+    using _broadeningSecurityDiff = this.ioHost.on(IO.CDK_TOOLKIT_I4004, () => ({ preventDefault: true }));
 
     const methodOptions = {
       compareAgainstProcessedTemplate: options.compareAgainstProcessedTemplate,
@@ -786,42 +778,6 @@ export class CdkToolkit {
       checks.some(c => c.permissionChanges === PermissionChangeType.BROADENING),
       destructiveChanges.length > 0,
     ) ? 1 : 0;
-  }
-
-  /**
-   * Deploy with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--require-approval` check
-   */
-  private async deployAllowingChanges(options: DeployOptions) {
-    await this.useProgressForConcurrency(options);
-    // Answer the questions that the CLI does not ask, the same as without `--allow-change`:
-    // - with `--force`, roll back a stack in a paused fail state, or deploy a replacement with rollback, without asking
-    using _forceRollback = options.force
-      ? this.ioHost.on(IO.CDK_TOOLKIT_I5050, (msg) => ({ respond: true, level: 'warn', message: `${msg.data.motivation} (--force).` }))
-      : undefined;
-    // - delete a stack that has no resources any more without asking
-    using _deleteEmptyStack = this.ioHost.respond(IO.CDK_TOOLKIT_I7010, true);
-    const parameters = options.parameters ?? {};
-    await this.toolkit.deploy(this.props.cloudExecutable, {
-      stacks: options.selector,
-      deploymentMethod: options.deploymentMethod,
-      roleArn: options.roleArn,
-      forceDeployment: options.force,
-      forceAssetPublishing: options.force,
-      rollback: options.rollback,
-      orphanFailedResourcesDuringRollback: options.force,
-      reuseAssets: options.reuseAssets,
-      concurrency: options.concurrency,
-      notificationArns: options.notificationArns,
-      rollbackConfiguration: options.rollbackConfiguration,
-      tags: options.tags,
-      parameters: options.usePreviousParameters === false ? StackParameters.exactly(parameters) : StackParameters.withExisting(parameters),
-      outputsFile: options.outputsFile,
-      assetParallelism: options.assetParallelism,
-      assetBuildConcurrency: options.assetBuildConcurrency,
-      assetBuildTime: options.assetBuildTime,
-      express: options.express,
-      allowChange: options.allowChange,
-    });
   }
 
   /**
@@ -2542,6 +2498,10 @@ interface WorkGraphDeploymentActionsOptions {
   readonly userAgentMetadata?: UserAgentMetadata[];
   readonly assetParallelism?: boolean;
   readonly requireApproval: RequireApproval;
+  /**
+   * The `--allow-change` values, when they apply to the check of `requireApproval`
+   */
+  readonly allowChange?: ChangeAllowance;
   readonly concurrency: number;
   readonly cloudWatchLogMonitor?: CloudWatchLogEventMonitor;
   readonly sdkProvider: SdkProvider;
@@ -2724,8 +2684,11 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
     // timings are still emitted via the normal no-op deploy path below.
     if (this.options.requireApproval !== RequireApproval.NEVER && !prepareResult?.noOp) {
       const isDestructiveApproval = this.options.requireApproval === RequireApproval.DESTRUCTIVE;
-      // Destructive changes can be in nested stacks too, so read their templates when they decide the approval
-      const { deployedRootTemplate, nestedStacks } = isDestructiveApproval
+      const allowChange = this.options.allowChange;
+      // Destructive changes can be in nested stacks too, so read their templates when they decide the approval.
+      // With `--allow-change` for any-change, a stack with nested stacks needs approval, so read them to find out.
+      const readNestedStacks = isDestructiveApproval || this.options.requireApproval === RequireApproval.ANYCHANGE && allowChange !== undefined;
+      const { deployedRootTemplate, nestedStacks } = readNestedStacks
         ? await this.deployments.readCurrentTemplateWithNestedStacks(stack)
         : { deployedRootTemplate: await this.deployments.readCurrentTemplate(stack), nestedStacks: undefined };
       const formatter = new DiffFormatter({
@@ -2735,13 +2698,21 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
           changeSet: prepareResult?.changeSet,
           nestedStacks,
         },
+        allowChange,
       });
       const securityDiff = formatter.formatSecurityDiff();
       // Formatting the stack diff leaves out changes that are likely mangled non-ASCII characters,
       // so do that before looking for destructive changes when they decide the approval
-      const stackDiff = isDestructiveApproval ? formatter.formatStackDiff() : undefined;
-      const destructiveChanges = findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths);
-      if (requiresApproval(this.options.requireApproval, securityDiff.permissionChangeType, destructiveChanges.length > 0)) {
+      const stackDiff = isDestructiveApproval || allowChange ? formatter.formatStackDiff() : undefined;
+      // toolkit-lib leaves the changes allowed by `--allow-change` out of the checks
+      const checks = allowChange ? formatter.checkDeployResults(stackDiff!) : undefined;
+      const destructiveChanges = checks?.destructiveChanges ?? findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths);
+      const report = checks ? allowedChangesReport(checks, this.options.requireApproval) : undefined;
+      if (report) {
+        await this.ioHost.asIoHelper().defaults.info(`${chalk.bold(stack.displayName)}: ${report}`);
+      }
+      const permissionChangeType = checks?.permissionChanges ?? securityDiff.permissionChangeType;
+      if (requiresApproval(this.options.requireApproval, permissionChangeType, destructiveChanges.length > 0, checks?.hasChanges ?? true)) {
         const hasSecurityChanges = securityDiff.permissionChangeType !== PermissionChangeType.NONE;
         // Bare-fact motivation. The I5060 listener registered in `deploy()` adds
         // the `--require-approval` framing for terminal users.
@@ -3008,13 +2979,32 @@ function formatAllowedChanges(allowed: AllowedChange[]): string {
 }
 
 /**
+ * The changes that `--allow-change` left out of the `--require-approval` check, and why approval is still required
+ * if it is, for the user
+ */
+function allowedChangesReport(checks: ChangeCheckResults, requireApproval: RequireApproval): string | undefined {
+  const check = changeCheckFor(requireApproval);
+  const allowed = check ? allowedChangesFor(checks.allowedChanges, check) : [];
+  if (allowed.length === 0) {
+    return undefined;
+  }
+  const reason = check === 'any-change' && checks.hasChangesReason ? `Approval is still required because ${checks.hasChangesReason}.\n` : '';
+  return `${allowed.length} change(s) allowed by --allow-change (--require-approval=${requireApproval}):\n${formatAllowedChanges(allowed)}\n${reason}`;
+}
+
+/**
  * Determine if manual approval is required or not. Requires approval for
- * - RequireApproval.ANYCHANGE
+ * - RequireApproval.ANYCHANGE, unless `--allow-change` allows every change
  * - RequireApproval.BROADENING and the changes are indeed broadening permissions
  * - RequireApproval.DESTRUCTIVE and the changes replace, delete or orphan an existing resource
  */
-function requiresApproval(requireApproval: RequireApproval, permissionChangeType: PermissionChangeType, hasDestructiveChanges: boolean) {
-  return requireApproval === RequireApproval.ANYCHANGE ||
+function requiresApproval(
+  requireApproval: RequireApproval,
+  permissionChangeType: PermissionChangeType,
+  hasDestructiveChanges: boolean,
+  hasChanges: boolean,
+) {
+  return requireApproval === RequireApproval.ANYCHANGE && hasChanges ||
     requireApproval === RequireApproval.BROADENING && permissionChangeType === PermissionChangeType.BROADENING ||
     requireApproval === RequireApproval.DESTRUCTIVE && hasDestructiveChanges;
 }

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import type { FeatureFlagReportProperties, PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
 import { ArtifactType } from '@aws-cdk/cloud-assembly-schema';
-import type { DescribeChangeSetOutput, TemplateDiff } from '@aws-cdk/cloudformation-diff';
+import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
 import * as chokidar from 'chokidar';
 import { type EventName, EVENTS } from 'chokidar/handler.js';
@@ -79,7 +79,6 @@ import { ALL_STACKS } from '../api/cloud-assembly/private';
 import { AsyncDisposableBox } from '../api/cloud-assembly/private/disposable-box';
 import { CloudAssemblySourceBuilder } from '../api/cloud-assembly/source-builder';
 import { combineConclusions, type StackCollection } from '../api/cloud-assembly/stack-collection';
-import type { NestedStackTemplates } from '../api/cloudformation';
 import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
 import { hostMessageFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
@@ -111,7 +110,7 @@ import { DEFAULT_TOOLKIT_STACK_NAME } from '../api/toolkit-info';
 import { hostMessageFromValidation } from '../api/validate/validate-formatting';
 import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode } from '../api/work-graph';
 import { WorkGraph, WorkGraphBuilder, buildDestroyWorkGraph } from '../api/work-graph';
-import type { AssemblyData, ChangeCheckResults, RefactorResult, StackDetails, SuccessfulDeployStackResult } from '../payloads';
+import type { AssemblyData, RefactorResult, StackDetails, SuccessfulDeployStackResult } from '../payloads';
 import { PermissionChangeType } from '../payloads';
 import { formatErrorMessage, formatExpressStabilizationWarning, formatTime, obscureTemplate, serializeStructure, toCloudFormationRollbackConfiguration, validateSnsTopicArn } from '../util';
 import { pLimit } from '../util/concurrency';
@@ -433,8 +432,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // We only warn about BROADENING changes
       if (securityDiff.permissionChangeType == PermissionChangeType.BROADENING) {
         const warningMessage = 'This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n';
-        await diffSpan.defaults.warn(warningMessage);
-        await diffSpan.defaults.info(securityDiff.formattedDiff);
+        await diffSpan.notify(IO.CDK_TOOLKIT_W4003.msg(warningMessage));
+        await diffSpan.notify(IO.CDK_TOOLKIT_I4004.msg(securityDiff.formattedDiff));
       }
 
       // Stack Diff
@@ -967,7 +966,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
         const securityDiff = formatter.formatSecurityDiff();
         const stackDiff = formatter.formatStackDiff();
-        const checks = allowChange ? checkDeployChanges(formatter, stackDiff, allowChange, stack, diffChangeSet, nestedStacks) : undefined;
+        const checks = allowChange ? formatter.checkDeployResults(stackDiff) : undefined;
 
         // Send a request response with the diff as part of the message,
         // and the template diff as data. The IoHost decides how to handle the
@@ -2093,36 +2092,4 @@ async function synthAndMeasure(
 
 function zeroTime(): ElapsedTime {
   return { asMs: 0, asSec: 0 };
-}
-
-/**
- * What the checks find for a deployment, after the changes that `allowChange` allows are left out
- *
- * Any update needs approval for the `any-change` check, even one that the diff does not show, such as a new parameter
- * value. So with changes allowed for that check, the deployment only has no changes when it has a change set and
- * every change in it is allowed, and the diff has nothing else (such as changed outputs). Nested stacks have their
- * own change sets, which are not read here.
- */
-function checkDeployChanges(
-  formatter: DiffFormatter,
-  stackDiff: Parameters<DiffFormatter['checkResults']>[0],
-  allowChange: ChangeAllowance,
-  stack: cxapi.CloudFormationStackArtifact,
-  changeSet: DescribeChangeSetOutput | undefined,
-  nestedStacks: { [logicalId: string]: NestedStackTemplates },
-): ChangeCheckResults {
-  const results = formatter.checkResults(stackDiff);
-  if (!allowChange.appliesTo('any-change')) {
-    return { ...results, hasChanges: true };
-  }
-  const hasChangesReason = !changeSet
-    ? 'the deployment does not use a change set, which is needed to check every change'
-    : Object.keys(nestedStacks).length > 0
-      ? 'the stack has nested stacks, whose change sets are not checked'
-      : results.hasChanges
-        ? 'the stack has other changes that are not allowed'
-        : !allowChange.isChangeSetAllowed(changeSet, 'any-change', formatter.constructPaths[stack.displayName ?? stack.stackName] ?? {})
-          ? 'the change set has changes that are not allowed'
-          : undefined;
-  return { ...results, hasChanges: hasChangesReason !== undefined, hasChangesReason };
 }

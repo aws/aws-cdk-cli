@@ -330,6 +330,46 @@ export class DiffFormatter {
   }
 
   /**
+   * What the checks find for a deployment of the stack, after the changes that `allowChange` allows are left out
+   *
+   * Any update needs approval for the `any-change` check, even one that the diff does not show, such as a new parameter
+   * value. So with values for that check, the deployment only has no changes when it has a change set and every change
+   * in it is allowed, and the diff has nothing else (such as changed outputs). Nested stacks have their own change sets,
+   * which are not read, so a stack with nested stacks (or whose nested stacks were not read) always has changes.
+   *
+   * Call `formatStackDiff()` first, which decides what is shown, and pass its output.
+   */
+  public checkDeployResults(stackDiff: FormatStackDiffOutput): ChangeCheckResults {
+    const results = this.checkResults(stackDiff);
+    if (!this.allowChange?.appliesTo('any-change')) {
+      return { ...results, hasChanges: true };
+    }
+    const hasChangesReason = this.anyChangeApprovalReason(results.hasChanges);
+    return { ...results, hasChanges: hasChangesReason !== undefined, hasChangesReason };
+  }
+
+  /**
+   * Why a deployment needs approval for the `any-change` check, although some changes are allowed, if it does
+   */
+  private anyChangeApprovalReason(diffHasChanges: boolean): string | undefined {
+    const changeSet = this.templateInfo.changeSet;
+    const nestedStacks = this.templateInfo.nestedStacks;
+    if (!changeSet) {
+      return 'the deployment does not use a change set, which is needed to check every change';
+    }
+    if (!nestedStacks || Object.keys(nestedStacks).length > 0) {
+      return 'the stack has nested stacks, whose change sets are not checked';
+    }
+    if (diffHasChanges) {
+      return 'the stack has other changes that are not allowed';
+    }
+    if (!this.allowChange!.isChangeSetAllowed(changeSet, 'any-change', this.paths.get(this.stackName) ?? {})) {
+      return 'the change set has changes that are not allowed';
+    }
+    return undefined;
+  }
+
+  /**
    * Leave the changes that are allowed for a check out of a stack diff. Results are cached by diff and check.
    *
    * The same stack can be checked with different diffs, for example the security diff uses the diff before changes

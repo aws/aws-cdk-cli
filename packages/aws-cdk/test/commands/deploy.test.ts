@@ -1,10 +1,9 @@
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
 import type { DeploymentMethod } from '@aws-cdk/toolkit-lib';
-import { StackParameters, Toolkit } from '@aws-cdk/toolkit-lib';
+import { Toolkit } from '@aws-cdk/toolkit-lib';
 import type { Change, ResourceAttribute } from '@aws-sdk/client-cloudformation';
 import { CreateChangeSetCommand, DeleteChangeSetCommand, DescribeChangeSetCommand, DescribeStacksCommand, GetTemplateCommand, StackStatus } from '@aws-sdk/client-cloudformation';
 import { Deployments, selectAllTopLevel, selectExact, selectOnlySingle, selectWithUpstream } from '../../lib/api';
-import type { IoRequest } from '../../lib/api-private';
 import { asIoHelper, IO } from '../../lib/api-private';
 import { CdkToolkit } from '../../lib/cli/cdk-toolkit';
 import { CliIoHost } from '../../lib/cli/io-host';
@@ -336,29 +335,9 @@ describe('--allow-change', () => {
   const deploy = (requireApproval: RequireApproval, allowChange: string[], deploymentMethod: DeploymentMethod = { method: 'change-set' }) =>
     toolkit.deploy({ selector: selectExact('Test-Stack-A-Display-Name'), deploymentMethod, requireApproval, allowChange });
   const question = () => recorder.entries().find((e) => e.code === 'CDK_TOOLKIT_I5060');
-  // toolkit-lib always sends the approval request, and the CLI host decides whether to ask
-  const asked = () => requests.some(msg => !(ioHost as any).skipApprovalStep(msg));
-  let requests: Array<IoRequest<any, boolean>>;
-  let stopRecording: () => void;
   const messages = () => recorder.entries().map((e) => stripAnsi(e.message));
 
-  afterEach(() => {
-    stopRecording();
-    jest.restoreAllMocks();
-  });
-
   beforeEach(() => {
-    requests = [];
-    stopRecording = ioHost.on(IO.CDK_TOOLKIT_I5060, (msg) => {
-      requests.push(msg as IoRequest<any, boolean>);
-    });
-    // The deployment is made by toolkit-lib, which creates its own deployments: send them to the mock
-    for (const method of [
-      'readCurrentTemplateWithNestedStacks', 'prepareStack', 'deployStack', 'resolveEnvironment',
-      'isSingleAssetPublished', 'buildSingleAsset', 'publishSingleAsset', 'cleanupChangeSet', 'stackExists',
-    ] as const) {
-      jest.spyOn(Deployments.prototype, method).mockImplementation((...args: any[]) => (cloudFormation[method] as any)(...args));
-    }
     cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
       deployedRootTemplate: {
         Resources: {
@@ -374,9 +353,9 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.DESTRUCTIVE, ['Test-Stack-A/OldTopic']);
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
-    expect(asked()).toBe(false);
+    expect(question()).toBeUndefined();
     expect(messages()).toContainEqual(expect.stringContaining(
-      "1 change(s) allowed by --allow-change (--require-approval=destructive):\n  Test-Stack-A/OldTopic (allowed by 'Test-Stack-A/OldTopic')",
+      "Test-Stack-A-Display-Name: 1 change(s) allowed by --allow-change (--require-approval=destructive):\n  Test-Stack-A/OldTopic (allowed by 'Test-Stack-A/OldTopic')",
     ));
   });
 
@@ -386,8 +365,7 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.DESTRUCTIVE, ['any-change,broadening=AWS::SNS::Topic']);
     expect(messages()).toContainEqual(expect.stringContaining('Destructive changes:\n  Test-Stack-A-Display-Name: AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
 
-    expect(asked()).toBe(true);
-    expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
+    expect(question()).toBeDefined();
   });
 
   const prepareWithChanges = (...changes: Change[]) => cloudFormation.prepareStack.mockResolvedValue({
@@ -408,7 +386,7 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
-    expect(asked()).toBe(false);
+    expect(question()).toBeUndefined();
   });
 
   test('--require-approval any-change prompts when the change set has a change that the diff does not show', async () => {
@@ -418,7 +396,7 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   test('--require-approval any-change prompts when the stack has nested stacks, whose change sets are not read', async () => {
@@ -433,7 +411,7 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   test('--require-approval any-change prompts when the outputs change too', async () => {
@@ -445,7 +423,7 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   describe('--require-approval any-change with allowed properties', () => {
@@ -474,7 +452,7 @@ describe('--allow-change', () => {
 
       await deploy(RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
 
-      expect(asked()).toBe(false);
+      expect(question()).toBeUndefined();
     });
 
     test('prompts when the change set changes something else on the same resource', async () => {
@@ -483,7 +461,7 @@ describe('--allow-change', () => {
 
       await deploy(RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
 
-      expect(asked()).toBe(true);
+      expect(question()).toBeDefined();
     });
   });
 
@@ -494,7 +472,7 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   test('--require-approval broadening does not prompt when the security changes are allowed', async () => {
@@ -516,7 +494,7 @@ describe('--allow-change', () => {
     await deploy(RequireApproval.BROADENING, ['broadening=Test-Stack-A/MyRole']);
 
     expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
-    expect(asked()).toBe(false);
+    expect(question()).toBeUndefined();
     expect(messages()).toContainEqual(expect.stringContaining("Test-Stack-A/MyRole (allowed by 'broadening=Test-Stack-A/MyRole')"));
   });
 
@@ -526,7 +504,7 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['destructive=AWS::CDK::Test']);
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   test('--require-approval any-change still prompts without a change set, which could show changes the templates do not', async () => {
@@ -535,7 +513,7 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test'], { method: 'direct' });
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
   test('--require-approval any-change still prompts when the diff shows no change', async () => {
@@ -545,91 +523,27 @@ describe('--allow-change', () => {
 
     await deploy(RequireApproval.ANYCHANGE, ['AWS::CDK::Test']);
 
-    expect(asked()).toBe(true);
+    expect(question()).toBeDefined();
   });
 
-  test('is passed on to toolkit-lib with --method=execute-change-set', async () => {
-    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy').mockResolvedValue(undefined as any);
+  test('deploys with the CLI, which leaves the allowed changes out with toolkit-lib', async () => {
+    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy');
 
-    await deploy(RequireApproval.DESTRUCTIVE, ['AWS::SNS::Topic'], { method: 'execute-change-set', changeSetName: 'my-change-set' });
+    await deploy(RequireApproval.DESTRUCTIVE, ['Test-Stack-A/OldTopic']);
 
-    expect(toolkitDeploySpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ allowChange: ['AWS::SNS::Topic'] }));
-  });
-
-  test('passes the deploy options to toolkit-lib when a value applies to the approval check', async () => {
-    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy').mockResolvedValue(undefined as any);
-
-    await toolkit.deploy({
-      selector: selectExact('Test-Stack-A-Display-Name'),
-      deploymentMethod: { method: 'change-set' },
-      requireApproval: RequireApproval.DESTRUCTIVE,
-      allowChange: ['AWS::SNS::Topic'],
-      roleArn: 'arn:aws:iam::123456789012:role/Deploy',
-      parameters: { Param: 'value' },
-      usePreviousParameters: false,
-      outputsFile: 'outputs.json',
-      concurrency: 2,
-      progress: StackActivityProgress.BAR,
-      force: true,
-      rollback: false,
-      tags: [{ Key: 'Team', Value: 'cdk' }],
-      notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
-      express: true,
-      traceLogs: true,
-    });
-
-    expect(toolkitDeploySpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      stacks: selectExact('Test-Stack-A-Display-Name'),
-      deploymentMethod: { method: 'change-set' },
-      allowChange: ['AWS::SNS::Topic'],
-      roleArn: 'arn:aws:iam::123456789012:role/Deploy',
-      parameters: StackParameters.exactly({ Param: 'value' }),
-      outputsFile: 'outputs.json',
-      concurrency: 2,
-      forceDeployment: true,
-      forceAssetPublishing: true,
-      orphanFailedResourcesDuringRollback: true,
-      rollback: false,
-      tags: [{ Key: 'Team', Value: 'cdk' }],
-      notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
-      express: true,
-    }));
-    // Logs are only traced in watch mode
-    expect(toolkitDeploySpy.mock.calls[0][1]?.traceLogs).toBeUndefined();
-    expect(cloudFormation.prepareStack).not.toHaveBeenCalled();
-    // The "bar" progress does not support concurrency, the same as without `--allow-change`
-    expect(ioHost.stackProgress).toBe(StackActivityProgress.EVENTS);
-    expect(messages()).toContainEqual(expect.stringContaining('The --concurrency flag does not support --progress "bar"'));
+    expect(toolkitDeploySpy).not.toHaveBeenCalled();
+    expect(cloudFormation.deployStack).toHaveBeenCalledTimes(1);
   });
 
   test.each([
-    [true, true],
-    [false, undefined],
-  ])('with --force=%s, answers the questions that the CLI does not ask', async (force: boolean, rollbackAnswer: boolean | undefined) => {
-    const answers: Record<string, unknown> = {};
-    jest.spyOn(Toolkit.prototype, 'deploy').mockImplementation(async () => {
-      if (force) {
-        answers.rollback = await ioHost.requestResponse(IO.CDK_TOOLKIT_I5050.req('Roll back first', { motivation: 'Stack is in a paused fail state' }));
-      }
-      answers.deleteEmptyStack = await ioHost.requestResponse(IO.CDK_TOOLKIT_I7010.req('Are you sure you want to delete: Stack', { motivation: 'Destroying' }));
-      return undefined as any;
-    });
+    [['AWS::SNS::Topic'], ['AWS::SNS::Topic']],
+    [['any-change=AWS::SNS::Topic'], undefined],
+  ])('with --method=execute-change-set, toolkit-lib gets %j as %j', async (allowChange: string[], expected: string[] | undefined) => {
+    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy').mockResolvedValue(undefined as any);
 
-    await toolkit.deploy({ selector: selectExact('Test-Stack-A-Display-Name'), requireApproval: RequireApproval.DESTRUCTIVE, allowChange: ['AWS::SNS::Topic'], force });
+    await deploy(RequireApproval.DESTRUCTIVE, allowChange, { method: 'execute-change-set', changeSetName: 'my-change-set' });
 
-    expect(answers).toEqual({ rollback: rollbackAnswer, deleteEmptyStack: true });
-    if (force) {
-      expect(messages()).toContainEqual('Stack is in a paused fail state (--force).');
-    }
-  });
-
-  test('leaves the deployment to the CLI when no value applies to the approval check', async () => {
-    const toolkitDeploySpy = jest.spyOn(Toolkit.prototype, 'deploy');
-
-    await deploy(RequireApproval.NEVER, ['AWS::SNS::Topic']);
-    await deploy(RequireApproval.DESTRUCTIVE, ['any-change=AWS::SNS::Topic']).catch(() => undefined);
-
-    expect(toolkitDeploySpy).not.toHaveBeenCalled();
+    expect(toolkitDeploySpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ allowChange: expected }));
   });
 });
 
