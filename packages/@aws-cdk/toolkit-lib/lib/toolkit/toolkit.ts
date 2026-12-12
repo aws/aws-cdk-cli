@@ -83,7 +83,7 @@ import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
 import { hostMessageFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
-import { DiffFormatter, findDestructiveChanges } from '../api/diff';
+import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
 import { DriftFormatter } from '../api/drift/drift-formatter';
 import type { IIoHost, ToolkitAction } from '../api/io';
@@ -407,6 +407,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
   public async diff(cx: ICloudAssemblySource, options: DiffOptions = {}): Promise<{ [name: string]: TemplateDiff }> {
     const ioHelper = asIoHelper(this.ioHost, 'diff');
     const selectStacks = stacksOpt(options);
+    const allowChange = options.allowChange ? new ChangeAllowance(options.allowChange) : undefined;
     await using assembly = await synthAndMeasure(ioHelper, cx, selectStacks, options.abort);
 
     const stacks = await assembly.selectStacks(selectStacks);
@@ -422,7 +423,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const templateInfos = await prepareDiff(diffSpan.asHelper, stacks, deployments, await this.sdkProvider('diff'), options);
     const templateDiffs: { [name: string]: TemplateDiff } = {};
     for (const templateInfo of templateInfos) {
-      const formatter = new DiffFormatter({ templateInfo });
+      const formatter = new DiffFormatter({ templateInfo, allowChange });
       const stackDiff = formatter.formatStackDiff({ strict, contextLines });
 
       // Security Diff
@@ -431,8 +432,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // We only warn about BROADENING changes
       if (securityDiff.permissionChangeType == PermissionChangeType.BROADENING) {
         const warningMessage = 'This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n';
-        await diffSpan.defaults.warn(warningMessage);
-        await diffSpan.defaults.info(securityDiff.formattedDiff);
+        await diffSpan.notify(IO.CDK_TOOLKIT_W4003.msg(warningMessage));
+        await diffSpan.notify(IO.CDK_TOOLKIT_I4004.msg(securityDiff.formattedDiff));
       }
 
       // Stack Diff
@@ -450,6 +451,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           diff: stackDiff.formattedDiff,
           security: formattedSecurityDiff,
         },
+        checks: allowChange ? formatter.checkResults(stackDiff) : undefined,
       }));
     }
 
@@ -457,6 +459,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       numStacksWithChanges: diffs,
       numStacksWithSecurityChanges: securityDiffs,
       diffs: templateDiffs,
+      unmatchedAllowChange: allowChange?.unmatchedRules,
     });
 
     return templateDiffs;
@@ -792,6 +795,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
    */
   public async deploy(cx: ICloudAssemblySource, options: DeployOptions = {}): Promise<DeployResult> {
     const ioHelper = asIoHelper(this.ioHost, 'deploy');
+    // Fail on invalid values before synthesis
+    options.allowChange?.forEach(value => parseAllowChange(value));
     await using assembly = await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort);
 
     return await this._deploy(assembly, 'deploy', assembly.synthDuration, options);
@@ -803,6 +808,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
   private async _deploy(assembly: StackAssembly, action: 'deploy' | 'watch', synthDuration: ElapsedTime, options: PrivateDeployOptions = {}): Promise<DeployResult> {
     const ioHelper = asIoHelper(this.ioHost, action);
     const selectStacks = stacksOpt(options);
+    const allowChange = options.allowChange ? new ChangeAllowance(options.allowChange) : undefined;
     const stackCollection = await assembly.selectStacks(selectStacks);
     await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
 
@@ -955,10 +961,12 @@ export class Toolkit extends CloudAssemblySourceBuilder {
             changeSet: diffChangeSet,
             nestedStacks,
           },
+          allowChange,
         });
 
         const securityDiff = formatter.formatSecurityDiff();
         const stackDiff = formatter.formatStackDiff();
+        const checks = allowChange ? formatter.checkDeployResults(stackDiff) : undefined;
 
         // Send a request response with the diff as part of the message,
         // and the template diff as data. The IoHost decides how to handle the
@@ -975,6 +983,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           permissionChangeType: securityDiff.permissionChangeType,
           templateDiffs: formatter.diffs,
           destructiveChanges: findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths),
+          checks,
         }));
         if (!deployConfirmed) {
           if (prepareResult?.changeSet?.ChangeSetName) {

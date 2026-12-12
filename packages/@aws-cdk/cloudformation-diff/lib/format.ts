@@ -180,7 +180,7 @@ export class Formatter {
     const message = [
       this.formatResourcePrefix(diff),
       this.formatValue(resourceType, chalk.cyan),
-      this.formatLogicalId(logicalId),
+      this.formatResourceReference(logicalId),
       this.formatImpact(diff.changeImpact),
       this.formatMove(diff.move),
     ].filter(Boolean).join(' ');
@@ -352,7 +352,7 @@ export class Formatter {
    * and resource metadata, and we combine all sources into a single map.
    */
   public readConstructPathsFrom(templateDiff: TemplateDiff) {
-    for (const [logicalId, resourceDiff] of Object.entries(templateDiff.resources)) {
+    for (const [logicalId, resourceDiff] of Object.entries(templateDiff.resources.changes)) {
       if (!resourceDiff) {
         continue;
       }
@@ -379,6 +379,31 @@ export class Formatter {
 
     return logicalId;
   }
+
+  /**
+   * Format a resource as its construct path, starting with the stack, followed by its logical ID
+   *
+   * The path leaves out a trailing `Resource` or `Default` component, so that it can be copied
+   * to select the resource.
+   */
+  public formatResourceReference(logicalId: string) {
+    const path = this.resourceReferencePath(logicalId);
+    return path ? `${path} ${chalk.gray(logicalId)}` : logicalId;
+  }
+
+  /**
+   * The construct path of a resource, starting with the stack and without a trailing `Resource` or `Default`
+   * component, so that it can be copied to select the resource
+   */
+  public resourceReferencePath(logicalId: string): string | undefined {
+    const path = this.logicalToPathMap[logicalId];
+    return path ? resourceReferencePath(path) : undefined;
+  }
+
+  /**
+   * Show the resource that defines a security change: its construct path if known, or else its logical ID
+   */
+  private readonly describeSource = (logicalId: string) => this.resourceReferencePath(logicalId) ?? logicalId;
 
   public normalizedLogicalIdPath(logicalId: string): string | undefined {
     // if we have a path in the map, return it
@@ -419,12 +444,12 @@ export class Formatter {
 
     if (changes.statements.hasChanges) {
       this.printSectionHeader('IAM Statement Changes');
-      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeStatements()), this.stream.columns));
+      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeStatements(this.describeSource)), this.stream.columns));
     }
 
     if (changes.managedPolicies.hasChanges) {
       this.printSectionHeader('IAM Policy Changes');
-      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeManagedPolicies()), this.stream.columns));
+      this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarizeManagedPolicies(this.describeSource)), this.stream.columns));
     }
 
     if (changes.ssoPermissionSets.hasChanges || changes.ssoInstanceACAConfigs.hasChanges || changes.ssoAssignments.hasChanges) {
@@ -447,7 +472,7 @@ export class Formatter {
     }
 
     this.printSectionHeader('Security Group Changes');
-    this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarize()), this.stream.columns));
+    this.print(formatTable(this.deepSubstituteBracedLogicalIds(changes.summarize(this.describeSource)), this.stream.columns));
   }
 
   public deepSubstituteBracedLogicalIds(rows: string[][]): string[][] {
@@ -536,4 +561,15 @@ function _diffStrings(oldStr: string, newStr: string, context: number): string[]
     }
     return indent;
   }
+}
+
+/**
+ * Show a construct path the way the diff output does, so that it can be copied to select the resource
+ *
+ * The path starts with the stack, without a leading `/`. A trailing `Resource` or `Default` component,
+ * which names the default child of a construct, is left out unless it is directly under the stack.
+ */
+export function resourceReferencePath(constructPath: string): string {
+  const parts = constructPath.replace(/^\//, '').split('/');
+  return (parts.length > 2 && ['Resource', 'Default'].includes(parts[parts.length - 1]) ? parts.slice(0, -1) : parts).join('/');
 }

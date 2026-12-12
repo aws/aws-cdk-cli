@@ -34,8 +34,8 @@ integTest(
     });
 
     // THEN - the deployment lists the destructive changes and stops because it cannot ask for approval
-    expect(output).toMatch(/: AWS::SQS::Queue ReplacedQueue ReplacedQueue\w+ will be replaced/);
-    expect(output).toMatch(/: AWS::SQS::Queue RemovedQueue RemovedQueue\w+ will be destroyed/);
+    expect(output).toMatch(/: AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ will be replaced/);
+    expect(output).toMatch(/: AWS::SQS::Queue \S+\/RemovedQueue RemovedQueue\w+ will be destroyed/);
     expect(output).toContain('Stack includes destructive updates');
     expect(output).toContain('terminal (TTY) is not attached');
 

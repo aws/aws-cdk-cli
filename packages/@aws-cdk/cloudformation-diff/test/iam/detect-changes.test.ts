@@ -471,11 +471,12 @@ test('removal of managedPolicies is detected', () => {
   const managedPolicySummary = diff.iamChanges.summarizeManagedPolicies();
   expect(managedPolicySummary).toEqual(
     [
-      ['', 'Resource', 'Managed Policy ARN'],
+      ['', 'Resource', 'Managed Policy ARN', 'Defined in'],
       [
         '-',
         '${SomeRole}',
         'arn:policy',
+        'SomeRole',
       ].map(s => chalk.red(s)),
     ],
   );
@@ -513,11 +514,12 @@ test('can summarize ssoPermissionSet changes with PermissionsBoundary.ManagedPol
   );
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
     [
-      ['', 'Resource', 'Managed Policy ARN'],
+      ['', 'Resource', 'Managed Policy ARN', 'Defined in'],
       [
         '+',
         '${MySsoPermissionSet}',
         'arn:aws:iam::aws:policy/AlwaysBeManaging',
+        'MySsoPermissionSet',
       ].map(s => chalk.green(s)),
     ],
   );
@@ -546,11 +548,12 @@ test('can summarize negative ssoPermissionSet changes with PermissionsBoundary.C
   const managedPolicySummary = diff.iamChanges.summarizeManagedPolicies();
   expect(managedPolicySummary).toEqual(
     [
-      ['', 'Resource', 'Managed Policy ARN'],
+      ['', 'Resource', 'Managed Policy ARN', 'Defined in'],
       [
         '-',
         '${MySsoPermissionSet}',
         '{"Fn::If":["SomeCondition",["then-managed-policy-arn"],["else-managed-policy-arn"]]}',
+        'MySsoPermissionSet',
       ].map(s => chalk.red(s)),
     ],
   );
@@ -558,7 +561,7 @@ test('can summarize negative ssoPermissionSet changes with PermissionsBoundary.C
   const iamStatementSummary = diff.iamChanges.summarizeStatements();
   expect(iamStatementSummary).toEqual(
     [
-      ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition'],
+      ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in'],
       [
         '-',
         '${MySsoPermissionSet.Arn}',
@@ -566,6 +569,7 @@ test('can summarize negative ssoPermissionSet changes with PermissionsBoundary.C
         'iam:CreateServiceLinkedRole',
         'AWS:${MySsoPermissionSet}',
         '',
+        'MySsoPermissionSet',
       ].map(s => chalk.red(s)),
     ],
   );
@@ -591,11 +595,12 @@ test('can summarize ssoPermissionSet changes with PermissionsBoundary.CustomerMa
   );
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
     [
-      ['', 'Resource', 'Managed Policy ARN'],
+      ['', 'Resource', 'Managed Policy ARN', 'Defined in'],
       [
         '+',
         '${MySsoPermissionSet}',
         '{"Fn::If":["SomeCondition",["then-managed-policy-arn"],["else-managed-policy-arn"]]}',
+        'MySsoPermissionSet',
       ].map(s => chalk.green(s)),
     ],
   );
@@ -603,7 +608,7 @@ test('can summarize ssoPermissionSet changes with PermissionsBoundary.CustomerMa
   const iamStatementSummary = diff.iamChanges.summarizeStatements();
   expect(iamStatementSummary).toEqual(
     [
-      ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition'],
+      ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in'],
       [
         '+',
         '${MySsoPermissionSet.Arn}',
@@ -611,6 +616,7 @@ test('can summarize ssoPermissionSet changes with PermissionsBoundary.CustomerMa
         'iam:CreateServiceLinkedRole',
         'AWS:${MySsoPermissionSet}',
         '',
+        'MySsoPermissionSet',
       ].map(s => chalk.green(s)),
     ],
   );
@@ -640,10 +646,10 @@ test('can summarize addition of ssoAssignment', () => {
 
   // THEN
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
-    [['', 'Resource', 'Managed Policy ARN']],
+    [['', 'Resource', 'Managed Policy ARN', 'Defined in']],
   );
   expect(diff.iamChanges.summarizeStatements()).toEqual(
-    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition']],
+    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in']],
   );
 
   const ssoAssignmentSummary = diff.iamChanges.summarizeSsoAssignments();
@@ -686,10 +692,10 @@ test('can summarize addition of SsoInstanceACAConfigs', () => {
 
   // THEN
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
-    [['', 'Resource', 'Managed Policy ARN']],
+    [['', 'Resource', 'Managed Policy ARN', 'Defined in']],
   );
   expect(diff.iamChanges.summarizeStatements()).toEqual(
-    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition']],
+    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in']],
   );
 
   const ssoIACAConfig = diff.iamChanges.summarizeSsoInstanceACAConfigs();
@@ -728,10 +734,10 @@ test('can summarize negation of SsoInstanceACAConfigs', () => {
 
   // THEN
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
-    [['', 'Resource', 'Managed Policy ARN']],
+    [['', 'Resource', 'Managed Policy ARN', 'Defined in']],
   );
   expect(diff.iamChanges.summarizeStatements()).toEqual(
-    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition']],
+    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in']],
   );
 
   const ssoIACAConfig = diff.iamChanges.summarizeSsoInstanceACAConfigs();
@@ -772,10 +778,10 @@ test('can summarize negation of ssoAssignment', () => {
 
   // THEN
   expect(diff.iamChanges.summarizeManagedPolicies()).toEqual(
-    [['', 'Resource', 'Managed Policy ARN']],
+    [['', 'Resource', 'Managed Policy ARN', 'Defined in']],
   );
   expect(diff.iamChanges.summarizeStatements()).toEqual(
-    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition']],
+    [['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in']],
   );
 
   const ssoAssignmentSummary = diff.iamChanges.summarizeSsoAssignments();

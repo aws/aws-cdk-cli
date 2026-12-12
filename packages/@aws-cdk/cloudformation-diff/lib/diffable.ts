@@ -7,6 +7,7 @@ export class DiffableCollection<T extends Eq<T>> {
 
   private readonly oldElements: T[] = [];
   private readonly newElements: T[] = [];
+  private readonly sources = new Map<T, string>();
 
   public addOld(...elements: T[]) {
     this.oldElements.push(...elements);
@@ -14,6 +15,29 @@ export class DiffableCollection<T extends Eq<T>> {
 
   public addNew(...elements: T[]) {
     this.newElements.push(...elements);
+  }
+
+  /**
+   * Add old elements that are defined by the resource with the given logical ID
+   */
+  public addOldFrom(logicalId: string, ...elements: T[]) {
+    elements.forEach(e => this.sources.set(e, logicalId));
+    this.addOld(...elements);
+  }
+
+  /**
+   * Add new elements that are defined by the resource with the given logical ID
+   */
+  public addNewFrom(logicalId: string, ...elements: T[]) {
+    elements.forEach(e => this.sources.set(e, logicalId));
+    this.addNew(...elements);
+  }
+
+  /**
+   * The logical ID of the resource that defines an element, if known
+   */
+  public sourceOf(element: T): string | undefined {
+    return this.sources.get(element);
   }
 
   public calculateDiff() {

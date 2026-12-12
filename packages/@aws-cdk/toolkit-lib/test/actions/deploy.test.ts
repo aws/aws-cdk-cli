@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { StackParameters } from '../../lib/actions/deploy';
 import { DEFAULT_DEPLOY_CHANGE_SET_NAME } from '../../lib/actions/deploy/private';
 import type { DeployStackOptions, DeployStackResult } from '../../lib/api/deployments';
@@ -88,11 +90,11 @@ describe('deploy', () => {
     // Message includes formatted security diff
     expect(request).toContain(`Stack Stack1
 IAM Statement Changes
-┌───┬─────────────┬────────┬────────────────┬───────────┬───────────┐
-│   │ Resource    │ Effect │ Action         │ Principal │ Condition │
-├───┼─────────────┼────────┼────────────────┼───────────┼───────────┤
-│ + │ $\{Role.Arn\} │ Allow  │ sts:AssumeRole │ AWS:arn   │           │
-└───┴─────────────┴────────┴────────────────┴───────────┴───────────┘
+┌───┬─────────────┬────────┬────────────────┬───────────┬───────────┬─────────────┐
+│   │ Resource    │ Effect │ Action         │ Principal │ Condition │ Defined in  │
+├───┼─────────────┼────────┼────────────────┼───────────┼───────────┼─────────────┤
+│ + │ $\{Role.Arn\} │ Allow  │ sts:AssumeRole │ AWS:arn   │           │ Stack1/Role │
+└───┴─────────────┴────────┴────────────────┴───────────┴───────────┴─────────────┘
 `);
     // Request response returns template diff
     expect(ioHost.requestSpy).toHaveBeenCalledWith(expect.objectContaining({
@@ -864,3 +866,127 @@ function successfulDeployment() {
     message: expect.stringContaining('Deployment time:'),
   }));
 }
+
+describe('allowChange', () => {
+  const confirmation = () => ioHost.requestSpy.mock.calls.find(([msg]) => msg.code === 'CDK_TOOLKIT_I5060')?.[0].data;
+  const prepareWithChanges = (...changes: any[]) => jest.spyOn(deployments.Deployments.prototype, 'prepareStack').mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: false,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:aws:cloudformation:region:account:stack/test-stack',
+    changeSet: { Status: 'CREATE_COMPLETE', Changes: changes, ChangeSetName: DEFAULT_DEPLOY_CHANGE_SET_NAME, $metadata: {} } as any,
+  });
+  const addBucket = { Type: 'Resource', ResourceChange: { Action: 'Add', LogicalResourceId: 'MyBucketF68F3FF0', ResourceType: 'AWS::S3::Bucket' } };
+  // The deployed template is the same as the new one, except that the bucket is new
+  const deployedWithoutBucket = () => {
+    const template = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_fixtures', 'stack-with-bucket', 'cdk.out', 'Stack1.template.json'), 'utf-8'));
+    delete template.Resources.MyBucketF68F3FF0;
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({ deployedRootTemplate: template, nestedStacks: {} });
+  };
+
+  test('the confirmation request has no checks without allowChange', async () => {
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx);
+
+    expect(confirmation().checks).toBeUndefined();
+  });
+
+  test('leaves the allowed destructive changes out of the destructive check, and reports them', async () => {
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: {
+          OldTopic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'Stack1/OldTopic/Resource' } },
+          OldQueue: { Type: 'AWS::SQS::Queue', Metadata: { 'aws:cdk:path': 'Stack1/OldQueue/Resource' } },
+        },
+      },
+      nestedStacks: {},
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { allowChange: ['Stack1/OldTopic'] });
+
+    const data = confirmation();
+    // The existing fields are unchanged
+    expect(data.destructiveChanges).toHaveLength(2);
+    expect(data.checks.destructiveChanges).toEqual([expect.objectContaining({ logicalId: 'OldQueue' })]);
+    expect(data.checks.allowedChanges.destructive).toEqual([
+      { stackName: 'Stack1', logicalId: 'OldTopic', resourceType: 'AWS::SNS::Topic', constructPath: 'Stack1/OldTopic/Resource', rule: 'Stack1/OldTopic' },
+    ]);
+  });
+
+  test('a value only applies to the checks it names', async () => {
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: { Resources: { OldTopic: { Type: 'AWS::SNS::Topic' } } },
+      nestedStacks: {},
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { allowChange: ['any-change,broadening=AWS::SNS::Topic'] });
+
+    expect(confirmation().checks.destructiveChanges).toEqual([expect.objectContaining({ logicalId: 'OldTopic' })]);
+    expect(confirmation().checks.allowedChanges.destructive).toEqual([]);
+  });
+
+  test('has no changes for the any-change check when every change of the change set is allowed', async () => {
+    prepareWithChanges(addBucket);
+    deployedWithoutBucket();
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { deploymentMethod: { method: 'change-set' }, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(confirmation().checks.hasChanges).toBe(false);
+    expect(confirmation().checks.hasChangesReason).toBeUndefined();
+    expect(confirmation().checks.allowedChanges.anyChange).toEqual([expect.objectContaining({ logicalId: 'MyBucketF68F3FF0' })]);
+  });
+
+  test.each([
+    ['the change set has a change that is not allowed', { method: 'change-set' }, [addBucket, { Type: 'Resource', ResourceChange: { Action: 'Modify', LogicalResourceId: 'Hidden', ResourceType: 'AWS::Serverless::Function' } }],
+      'the change set has changes that are not allowed'],
+    ['the deployment has no change set', { method: 'direct' }, [addBucket], 'the deployment does not use a change set, which is needed to check every change'],
+  ])('has changes for the any-change check when %s', async (_: string, deploymentMethod: any, changes: any[], reason: string) => {
+    prepareWithChanges(...changes);
+    deployedWithoutBucket();
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { deploymentMethod, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(confirmation().checks).toEqual(expect.objectContaining({ hasChanges: true, hasChangesReason: reason }));
+  });
+
+  test('has changes for the any-change check when the stack has nested stacks', async () => {
+    prepareWithChanges(addBucket);
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: { Resources: {} },
+      nestedStacks: { Nested: { physicalName: 'Nested', deployedTemplate: {}, generatedTemplate: {}, nestedStackTemplates: {} } },
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { deploymentMethod: { method: 'change-set' }, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(confirmation().checks).toEqual(expect.objectContaining({
+      hasChanges: true,
+      hasChangesReason: 'the stack has nested stacks, whose change sets are not checked',
+    }));
+  });
+
+  test('has changes for the any-change check without a reason when no value applies to it', async () => {
+    prepareWithChanges(addBucket);
+    deployedWithoutBucket();
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await toolkit.deploy(cx, { deploymentMethod: { method: 'change-set' }, allowChange: ['destructive=AWS::S3::Bucket'] });
+
+    expect(confirmation().checks.hasChanges).toBe(true);
+    expect(confirmation().checks.hasChangesReason).toBeUndefined();
+  });
+
+  test('rejects an invalid value before synthesis', async () => {
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const produce = jest.spyOn(cx, 'produce');
+
+    await expect(toolkit.deploy(cx, { allowChange: ['destrucitve=AWS::S3::Bucket'] })).rejects.toThrow(/destrucitve/);
+    expect(produce).not.toHaveBeenCalled();
+  });
+});

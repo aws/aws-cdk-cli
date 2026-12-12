@@ -512,6 +512,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           choices: ['never', 'any-change', 'broadening', 'destructive'],
           desc: 'What changes require manual approval',
         })
+        .option('allow-change', {
+          type: 'array',
+          requiresArg: true,
+          desc: 'Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for',
+          nargs: 1,
+        })
         .option('notification-arns', {
           type: 'array',
           desc: "ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.",
@@ -990,6 +996,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
             choices: ['never', 'any-change', 'broadening', 'destructive'],
             requiresArg: true,
             desc: 'Fail with exit code 1 when the diff contains the given kind of change. "any-change" fails on any difference, "broadening" only on changes that broaden security permissions, "destructive" only on changes that replace, delete or orphan a resource, "never" does not fail. Cannot be used with --fail',
+          })
+          .option('allow-change', {
+            type: 'array',
+            requiresArg: true,
+            desc: 'Allow a change, so that it does not make the diff fail: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for',
+            nargs: 1,
           })
           .option('processed', {
             default: false,

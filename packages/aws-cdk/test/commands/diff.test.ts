@@ -3,10 +3,12 @@ import * as os from 'os';
 import * as path from 'path';
 import type { CloudFormationStackArtifact } from '@aws-cdk/cloud-assembly-api';
 import * as cxschema from '@aws-cdk/cloud-assembly-schema';
+import { Toolkit } from '@aws-cdk/toolkit-lib';
 import type { NestedStackTemplates } from '../../lib/api';
 import { Deployments } from '../../lib/api';
 import type { ChangeSetReport, IoHelper } from '../../lib/api-private';
 import { ChangeSetDescriber, cfnApi, Diagnosis } from '../../lib/api-private';
+import type { DiffOptions } from '../../lib/cli/cdk-toolkit';
 import { CdkToolkit } from '../../lib/cli/cdk-toolkit';
 import { CliIoHost } from '../../lib/cli/io-host';
 import { instanceMockFrom, MockCloudExecutable } from '../_helpers';
@@ -2019,8 +2021,8 @@ describe('--fail-on=destructive', () => {
 
     const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
 
-    expect(output()).toContain('[-] AWS::SNS::Topic MyConstruct/Topic Topic destroy');
-    expect(output()).toContain('A: AWS::SNS::Topic MyConstruct/Topic Topic will be destroyed');
+    expect(output()).toContain('[-] AWS::SNS::Topic A/MyConstruct/Topic Topic destroy');
+    expect(output()).toContain('A: AWS::SNS::Topic A/MyConstruct/Topic Topic will be destroyed');
     expect(exitCode).toBe(1);
   });
 
@@ -2034,8 +2036,8 @@ describe('--fail-on=destructive', () => {
 
     const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
 
-    expect(output()).toContain('[~] AWS::S3::Bucket MyConstruct/Bucket Bucket replace');
-    expect(output()).toContain('A: AWS::S3::Bucket MyConstruct/Bucket Bucket will be replaced');
+    expect(output()).toContain('[~] AWS::S3::Bucket A/MyConstruct/Bucket Bucket replace');
+    expect(output()).toContain('A: AWS::S3::Bucket A/MyConstruct/Bucket Bucket will be replaced');
     expect(exitCode).toBe(1);
   });
 
@@ -2154,5 +2156,261 @@ describe('--fail-on=destructive', () => {
     } finally {
       fs.rmSync(templatePath);
     }
+  });
+});
+
+describe('--allow-change', () => {
+  const role = (actions: string[]) => ({
+    Type: 'AWS::IAM::Role',
+    Properties: {
+      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { Service: 'lambda.amazonaws.com' } }] },
+      Policies: [{ PolicyName: 'Inline', PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }] } }],
+    },
+    Metadata: { 'aws:cdk:path': 'A/MyRole/Resource' },
+  });
+  const fn = (s3Key: string, timeout = 3) => ({
+    Type: 'AWS::Lambda::Function',
+    Properties: { Code: { S3Bucket: 'bucket', S3Key: s3Key }, Timeout: timeout },
+    Metadata: { 'aws:cdk:path': 'A/MyFunction/Resource' },
+  });
+  const deployedTemplate = {
+    Resources: {
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'old-name' }, Metadata: { 'aws:cdk:path': 'A/MyBucket/Resource' } },
+      Topic: { Type: 'AWS::SNS::Topic' },
+      Role: role(['s3:GetObject']),
+      Function: fn('old.zip'),
+    },
+  };
+
+  async function setup(newResources: Record<string, any>, nestedStacks: Record<string, NestedStackTemplates> = {}) {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template: { Resources: newResources } }],
+    }, undefined, ioHost);
+
+    cloudFormation = instanceMockFrom(Deployments);
+    const templates = { deployedRootTemplate: deployedTemplate, nestedStacks };
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue(templates);
+    // When `--allow-change` applies to the `--fail-on` check, the diff is made by toolkit-lib, which creates its own deployments
+    jest.spyOn(Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue(templates);
+    const environment = { account: '123456789012', region: 'here', name: 'aws://123456789012/here' };
+    cloudFormation.resolveEnvironment.mockResolvedValue(environment);
+    jest.spyOn(Deployments.prototype, 'resolveEnvironment').mockResolvedValue(environment);
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  }
+
+  const diff = (failOn: cxschema.RequireApproval, allowChange: string[]) =>
+    toolkit.diff({ stackNames: ['A'], method: 'template', failOn, allowChange });
+
+  test('--fail-on=destructive does not fail when all destructive changes are allowed, and lists them', async () => {
+    const { Topic: _removed, ...resources } = deployedTemplate.Resources;
+    await setup({ ...resources, Bucket: { ...resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    const exitCode = await diff(cxschema.RequireApproval.DESTRUCTIVE, ['A/MyBucket', 'AWS::SNS::Topic']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('[~] AWS::S3::Bucket A/MyBucket Bucket replace');
+    expect(plainTextOutput).toContain('2 change(s) allowed by --allow-change (--fail-on=destructive):');
+    expect(plainTextOutput).toContain("A/MyBucket (allowed by 'A/MyBucket')");
+    expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
+    expect(plainTextOutput).not.toContain('❌');
+    expect(exitCode).toBe(0);
+  });
+
+  test('--fail-on=destructive fails on the destructive changes that are not allowed', async () => {
+    const { Topic: _removed, ...resources } = deployedTemplate.Resources;
+    await setup({ ...resources, Bucket: { ...resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    const exitCode = await diff(cxschema.RequireApproval.DESTRUCTIVE, ['AWS::SNS::Topic']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('❌  Found 1 destructive change(s) (--fail-on=destructive):');
+    expect(plainTextOutput).toContain('A: AWS::S3::Bucket A/MyBucket Bucket will be replaced');
+    expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=any-change does not fail when only allowed properties changed, but still counts the stack', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip') });
+
+    const exitCode = await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('[~] AWS::Lambda::Function A/MyFunction Function');
+    expect(plainTextOutput).toContain('Number of stacks with differences: 1');
+    expect(plainTextOutput).toContain("A/MyFunction#Code (allowed by 'AWS::Lambda::Function#Code')");
+    expect(exitCode).toBe(0);
+  });
+
+  test('--fail-on=any-change fails when other properties changed too', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip', 10) });
+
+    const exitCode = await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=broadening does not fail when the broadening changes are allowed', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    expect(await diff(cxschema.RequireApproval.BROADENING, [])).toBe(1);
+    expect(await diff(cxschema.RequireApproval.BROADENING, ['broadening=A/MyRole'])).toBe(0);
+    expect(output()).toContain("A/MyRole (allowed by 'broadening=A/MyRole')");
+  });
+
+  test('a change allowed for one check still counts for the others', async () => {
+    await setup({ ...deployedTemplate.Resources, Bucket: { ...deployedTemplate.Resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    expect(await diff(cxschema.RequireApproval.DESTRUCTIVE, ['destructive=AWS::S3::Bucket'])).toBe(0);
+    expect(await diff(cxschema.RequireApproval.ANYCHANGE, ['destructive=AWS::S3::Bucket'])).toBe(1);
+  });
+
+  test('allows a change in a nested stack', async () => {
+    await setup(deployedTemplate.Resources, {
+      NestedStack: {
+        physicalName: 'NestedStack',
+        deployedTemplate: { Resources: { NestedTopic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'A/Nested/NestedTopic/Resource' } } } },
+        generatedTemplate: { Resources: {} },
+        nestedStackTemplates: {},
+      },
+    });
+
+    expect(await diff(cxschema.RequireApproval.DESTRUCTIVE, ['A/Nested/**'])).toBe(0);
+    expect(output()).toContain("A/Nested/NestedTopic (allowed by 'A/Nested/**')");
+  });
+
+  test('warns about values from the command line that do not select any resource', async () => {
+    await setup(deployedTemplate.Resources);
+
+    const allowChange = ['MyBucket', 'A/MyBucket', 'AWS::SQS::Queue', 'Other/**'];
+    await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+      allowChange,
+      allowChangeFromCommandLine: allowChange.slice(0, 3),
+    });
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain(
+      "--allow-change 'MyBucket' does not select any resource of the selected stacks. Construct paths start with the stack, as in 'MyStack/MyBucket'.",
+    );
+    expect(plainTextOutput).toMatch(/--allow-change 'AWS::SQS::Queue' does not select any resource of the selected stacks\.$/m);
+    expect(plainTextOutput).not.toContain("--allow-change 'A/MyBucket'");
+    // Values from cdk.json can be meant for other stacks
+    expect(plainTextOutput).not.toContain("--allow-change 'Other/**'");
+  });
+
+  test.each([
+    [{ securityOnly: true }, '--security-only'],
+    [{ quiet: true }, '--quiet'],
+    [{ parameters: { 'A:Param': 'value' } }, 'stack-specific --parameters'],
+  ])('cannot be used with %j yet', async (options: Partial<DiffOptions>, name: string) => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const allowChange = ['broadening=A/MyRole'];
+    const diffWith = (failOn: cxschema.RequireApproval) =>
+      toolkit.diff({ stackNames: ['A'], method: 'template', ...options, failOn, allowChange, allowChangeFromCommandLine: allowChange });
+
+    await expect(diffWith(cxschema.RequireApproval.BROADENING)).rejects.toThrow(`--allow-change cannot be used with ${name} yet`);
+    // Values that do not apply to the check do not matter
+    expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
+  });
+
+  test('values only from cdk.json are not applied with an option that is not supported yet, with a warning', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      quiet: true,
+      failOn: cxschema.RequireApproval.BROADENING,
+      allowChange: ['broadening=A/MyRole'],
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output()).toContain('"allowChange" in cdk.json is not applied to the diff with --quiet yet.');
+  });
+
+  test('prints the same output as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+    // What is printed: messages that a listener drops are not
+    const printedBy = async (allowChange: string[]) => {
+      const printed: string[] = [];
+      const stopObserving = ioHost.observeMessages(({ effective, dropped }) => {
+        if (!dropped) {
+          printed.push(`${effective.level} ${effective.message}`);
+        }
+      });
+      try {
+        await diff(cxschema.RequireApproval.ANYCHANGE, allowChange);
+      } finally {
+        stopObserving();
+      }
+      return printed;
+    };
+
+    const withoutAllowChange = await printedBy([]);
+    const withAllowChange = await printedBy(['AWS::Lambda::Function']);
+
+    expect(withAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')))
+      .toEqual(withoutAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')));
+    expect(withAllowChange.join('\n').split('IAM Statement Changes')).toHaveLength(2);
+  });
+
+  test('prints the diff at the info level, the same as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip') });
+    const levels: Record<string, string> = {};
+    const stopObserving = ioHost.observeMessages(({ effective }) => {
+      if (effective.code) {
+        levels[effective.code] = effective.level;
+      }
+    });
+
+    try {
+      await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+    } finally {
+      stopObserving();
+    }
+
+    expect(levels).toEqual(expect.objectContaining({ CDK_TOOLKIT_I4002: 'info', CDK_TOOLKIT_I4001: 'info' }));
+  });
+
+  test('cannot import existing resources when comparing against a template file', async () => {
+    await setup(deployedTemplate.Resources);
+
+    await expect(toolkit.diff({
+      stackNames: ['A'],
+      templatePath: 'template.json',
+      importExistingResources: true,
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+      allowChange: ['AWS::S3::Bucket'],
+    })).rejects.toThrow('Can only use --import-existing-resources flag when comparing against deployed stacks.');
+  });
+
+  test('diffs the stacks that the CLI selects', async () => {
+    await setup(deployedTemplate.Resources);
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    await toolkit.diff({ stackNames: [], method: 'template', failOn: cxschema.RequireApproval.ANYCHANGE, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      stacks: { strategy: 'pattern-must-match', patterns: ['A'], expand: 'none' },
+    }));
+  });
+
+  test('a value that does not apply to the check leaves the diff to the CLI', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    expect(await diff(cxschema.RequireApproval.ANYCHANGE, ['broadening=A/MyRole'])).toBe(1);
+    expect(toolkitDiff).not.toHaveBeenCalled();
+    expect(await diff(cxschema.RequireApproval.BROADENING, ['broadening=A/MyRole'])).toBe(0);
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ allowChange: ['broadening=A/MyRole'] }));
   });
 });

@@ -1,3 +1,4 @@
+import { Settings } from '../../lib/api/settings';
 import type { Tag } from '../../lib/api/tags';
 import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
 import { Command, commandLineArgumentsToSettings } from '../../lib/cli/user-configuration';
@@ -162,4 +163,41 @@ test('providing a build arg', async () => {
 
   // THEN
   expect(settings.get(['build'])).toEqual('mvn package');
+});
+
+describe('allowChange', () => {
+  test('is read from the command line', async () => {
+    const settings = await commandLineArgumentsToSettings(ioHelper, {
+      _: [Command.DEPLOY],
+      allowChange: ['AWS::ApiGateway::Deployment'],
+    });
+
+    expect(settings.get(['allowChange'])).toEqual(['AWS::ApiGateway::Deployment']);
+  });
+
+  test('keeps the project setting when it is not given on the command line', async () => {
+    const commandLine = await commandLineArgumentsToSettings(ioHelper, parseCommandLineArguments(['deploy']));
+    const merged = new Settings({ allowChange: ['destructive=AWS::Lambda::Version'] }).merge(commandLine);
+
+    expect(merged.get(['allowChange'])).toEqual(['destructive=AWS::Lambda::Version']);
+  });
+
+  test('replaces the project setting when it is given on the command line', async () => {
+    const commandLine = await commandLineArgumentsToSettings(
+      ioHelper,
+      parseCommandLineArguments(['deploy', '--allow-change', 'AWS::ApiGateway::Deployment']),
+    );
+    const merged = new Settings({ allowChange: ['destructive=AWS::Lambda::Version'] }).merge(commandLine);
+
+    expect(merged.get(['allowChange'])).toEqual(['AWS::ApiGateway::Deployment']);
+  });
+
+  test('can be given more than once on the command line, for diff too', async () => {
+    const commandLine = await commandLineArgumentsToSettings(
+      ioHelper,
+      parseCommandLineArguments(['diff', '--allow-change', 'AWS::ApiGateway::Deployment', '--allow-change', 'MyStack/MyFunction#Code']),
+    );
+
+    expect(commandLine.get(['allowChange'])).toEqual(['AWS::ApiGateway::Deployment', 'MyStack/MyFunction#Code']);
+  });
 });
