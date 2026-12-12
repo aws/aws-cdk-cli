@@ -1,7 +1,7 @@
 import type { EventType, IManifestEntry } from '@aws-cdk/cdk-assets-lib';
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
-import type { DestructiveChange, PermissionChangeType } from './diff';
+import type { ChangeCheckResults, DestructiveChange, PermissionChangeType } from './diff';
 import type { ConfirmationRequest } from './types';
 
 // re-export so they are part of the public API
@@ -43,6 +43,13 @@ export interface DeployConfirmationRequest extends ConfirmationRequest {
    * The changes that replace, delete or orphan an existing resource, including in nested stacks
    */
   readonly destructiveChanges: DestructiveChange[];
+
+  /**
+   * What the checks find after the changes allowed by `allowChange` are left out
+   *
+   * @default - `allowChange` was not given
+   */
+  readonly checks?: ChangeCheckResults;
 }
 
 export interface BuildAsset {

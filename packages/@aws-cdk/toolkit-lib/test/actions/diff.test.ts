@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import { CreateChangeSetCommand, DeleteChangeSetCommand, DeleteStackCommand, DescribeChangeSetCommand, DescribeStacksCommand, GetTemplateCommand, ListStacksCommand } from '@aws-sdk/client-cloudformation';
@@ -1089,5 +1090,77 @@ describe('environment annotation', () => {
       code: 'CDK_TOOLKIT_I4002',
       message: expect.not.stringContaining('aws://'),
     }));
+  });
+});
+
+describe('allowChange', () => {
+  const stackDiff = () => ioHost.notifySpy.mock.calls.find(([msg]) => msg.code === 'CDK_TOOLKIT_I4002')?.[0].data;
+  const diffResult = () => ioHost.notifySpy.mock.calls.find(([msg]) => msg.code === 'CDK_TOOLKIT_I4001')?.[0].data;
+  const deployed = (resources: Record<string, any>) => {
+    const template = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '_fixtures', 'stack-with-bucket', 'cdk.out', 'Stack1.template.json'), 'utf-8'));
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: { ...template, Resources: { ...template.Resources, ...resources } },
+      nestedStacks: {},
+    });
+  };
+  const diff = async (allowChange?: string[]) => toolkit.diff(await cdkOutFixture(toolkit, 'stack-with-bucket'), {
+    stacks: { strategy: StackSelectionStrategy.ALL_STACKS },
+    method: DiffMethod.TemplateOnly(),
+    allowChange,
+  });
+
+  test('the stack diff has no checks without allowChange', async () => {
+    await diff();
+
+    expect(stackDiff().checks).toBeUndefined();
+    expect(diffResult().unmatchedAllowChange).toBeUndefined();
+  });
+
+  test('reports what each check finds after the allowed changes are left out', async () => {
+    deployed({ OldTopic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'Stack1/OldTopic/Resource' } } });
+
+    await diff(['Stack1/OldTopic']);
+
+    const data = stackDiff();
+    // The existing fields and the formatted diff are unchanged
+    expect(data.destructiveChanges).toEqual([expect.objectContaining({ logicalId: 'OldTopic' })]);
+    expect(data.formattedDiff.diff).toContain('OldTopic');
+    expect(data.checks).toEqual({
+      hasChanges: false,
+      permissionChanges: 'none',
+      destructiveChanges: [],
+      allowedChanges: {
+        anyChange: [expect.objectContaining({ logicalId: 'OldTopic', rule: 'Stack1/OldTopic' })],
+        broadening: [],
+        destructive: [expect.objectContaining({ logicalId: 'OldTopic', rule: 'Stack1/OldTopic' })],
+      },
+    });
+  });
+
+  test('a change that is not allowed is still a change', async () => {
+    deployed({ OldTopic: { Type: 'AWS::SNS::Topic' }, OldQueue: { Type: 'AWS::SQS::Queue' } });
+
+    await diff(['AWS::SNS::Topic']);
+
+    expect(stackDiff().checks).toEqual(expect.objectContaining({
+      hasChanges: true,
+      destructiveChanges: [expect.objectContaining({ logicalId: 'OldQueue' })],
+    }));
+  });
+
+  test('reports the values that do not select any resource', async () => {
+    deployed({});
+
+    await diff(['AWS::S3::Bucket', 'AWS::SQS::Queue', 'Stack1/Missing']);
+
+    expect(diffResult().unmatchedAllowChange).toEqual(['AWS::SQS::Queue', 'Stack1/Missing']);
+  });
+
+  test('rejects an invalid value before synthesis', async () => {
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const produce = jest.spyOn(cx, 'produce');
+
+    await expect(toolkit.diff(cx, { allowChange: ['destrucitve=AWS::S3::Bucket'] })).rejects.toThrow(/destrucitve/);
+    expect(produce).not.toHaveBeenCalled();
   });
 });

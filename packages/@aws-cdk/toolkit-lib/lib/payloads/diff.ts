@@ -63,6 +63,98 @@ export interface DestructiveChange {
 }
 
 /**
+ * A change that `allowChange` leaves out of a check
+ */
+export interface AllowedChange {
+  /**
+   * The name of the stack (or nested stack) that contains the resource
+   */
+  readonly stackName: string;
+
+  /**
+   * The logical ID of the resource
+   */
+  readonly logicalId: string;
+
+  /**
+   * The CloudFormation resource type, if known
+   */
+  readonly resourceType?: string;
+
+  /**
+   * The construct path of the resource
+   *
+   * @default - no construct path is known for the resource
+   */
+  readonly constructPath?: string;
+
+  /**
+   * The top-level property whose change was allowed
+   *
+   * @default - all changes to the resource were allowed
+   */
+  readonly property?: string;
+
+  /**
+   * The `allowChange` value that allowed the change
+   */
+  readonly rule: string;
+}
+
+/**
+ * The changes that `allowChange` leaves out of each check
+ */
+export interface AllowedChanges {
+  /**
+   * The changes left out of the `any-change` check
+   */
+  readonly anyChange: AllowedChange[];
+
+  /**
+   * The changes left out of the `broadening` check
+   */
+  readonly broadening: AllowedChange[];
+
+  /**
+   * The changes left out of the `destructive` check
+   */
+  readonly destructive: AllowedChange[];
+}
+
+/**
+ * What the checks of `--fail-on` and `--require-approval` find, after the changes that `allowChange` allows
+ * for each check are left out
+ */
+export interface ChangeCheckResults {
+  /**
+   * Whether there are changes that are not allowed for the `any-change` check
+   */
+  readonly hasChanges: boolean;
+
+  /**
+   * Why there are changes for the `any-change` check, although some changes are allowed for it
+   *
+   * @default - every change is allowed, or no change is allowed for the `any-change` check
+   */
+  readonly hasChangesReason?: string;
+
+  /**
+   * The permission changes that are not allowed for the `broadening` check
+   */
+  readonly permissionChanges: PermissionChangeType;
+
+  /**
+   * The destructive changes that are not allowed for the `destructive` check, including in nested stacks
+   */
+  readonly destructiveChanges: DestructiveChange[];
+
+  /**
+   * The changes that are left out of each check
+   */
+  readonly allowedChanges: AllowedChanges;
+}
+
+/**
  * The diff formatted as different types of output
  */
 export interface FormattedDiff {
@@ -112,6 +204,13 @@ export interface StackDiff extends SingleStack {
    * The changes that replace, delete or orphan an existing resource, including in nested stacks
    */
   readonly destructiveChanges: DestructiveChange[];
+
+  /**
+   * What the checks find after the changes allowed by `allowChange` are left out
+   *
+   * @default - `allowChange` was not given
+   */
+  readonly checks?: ChangeCheckResults;
 }
 
 /**
@@ -130,4 +229,11 @@ export interface DiffResult extends Duration {
    * Structural diff of all selected stacks
    */
   readonly diffs: { [name: string]: ITemplateDiff };
+
+  /**
+   * The `allowChange` values that do not select any resource of the selected stacks
+   *
+   * @default - `allowChange` was not given
+   */
+  readonly unmatchedAllowChange?: string[];
 }

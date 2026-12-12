@@ -146,6 +146,19 @@ export interface DiffOptions {
   readonly includeMoves?: boolean;
 
   /**
+   * Changes to leave out of the checks of `--fail-on` and `--require-approval`, as `[CHECKS=]RESOURCE[#PROPERTY]` values
+   *
+   * `RESOURCE` is a resource type (it contains `::`) or a construct path that starts with the stack, and `PROPERTY`
+   * is a property path such as `Code.S3Key`. Both are globs. `CHECKS` is a comma-separated list of `any-change`,
+   * `broadening` and `destructive` that the value applies to, and defaults to all of them.
+   *
+   * The results are reported in the `checks` field of each stack diff (`CDK_TOOLKIT_I4002`). The diff still shows all changes.
+   *
+   * @default - no changes are allowed
+   */
+  readonly allowChange?: string[];
+
+  /**
    * Cancel the synth operation
    *
    * @default - No ability to abort

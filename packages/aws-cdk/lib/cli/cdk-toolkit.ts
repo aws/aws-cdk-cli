@@ -15,16 +15,13 @@ import type { Configuration } from './user-configuration';
 import { PROJECT_CONFIG } from './user-configuration';
 import type { ActionLessRequest, IMessageSpan, IoHelper } from '../../lib/api-private';
 import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration } from '../../lib/api-private';
-import type { AllowedChange, AssetBuildNode, AssetPublishNode, ChangeCheck, Concurrency, MarkerNode, StackNode, Template, WorkGraph, WorkGraphActions } from '../api';
+import type { AssetBuildNode, AssetPublishNode, Concurrency, MarkerNode, StackNode, Template, WorkGraph, WorkGraphActions } from '../api';
 import {
-  ChangeAllowance,
   CloudWatchLogEventMonitor,
   DEFAULT_TOOLKIT_STACK_NAME,
   DiffFormatter,
   findCloudWatchLogGroups,
   findDestructiveChanges,
-  formatAllowedChange,
-  parseAllowChange,
   formatDestructiveChange,
   GarbageCollector,
   removeNonImportResources,
@@ -295,14 +292,9 @@ export class CdkToolkit {
     const quiet = options.quiet || false;
 
     const failOn = options.failOn ?? RequireApproval.NEVER;
-    const allowChange = new ChangeAllowance(options.allowChange ?? []);
     let diffs = 0;
-    // Stacks with changes that are not allowed for the any-change check
-    let checkedDiffs = 0;
     let hasBroadeningChanges = false;
     const destructiveChanges: DestructiveChange[] = [];
-    const allowedChanges: AllowedChange[] = [];
-    const failOnCheck = changeCheckFor(failOn);
     const parameterMap = buildParameterMap(options.parameters);
 
     if (options.templatePath !== undefined) {
@@ -331,20 +323,16 @@ export class CdkToolkit {
           oldTemplate: template,
           newTemplate: stacks.firstStack,
         },
-        allowChange,
       });
 
       if (options.securityOnly) {
-        const securityDiff = formatter.formatSecurityDiff({ quiet, check: failOnCheck });
+        const securityDiff = formatter.formatSecurityDiff({ quiet });
         // Warn, count, and display the diff only if the reported changes are broadening permissions
         if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
+          hasBroadeningChanges = true;
           await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
           await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
           diffs += securityDiff.numStacksWithChanges;
-        }
-        if (securityDiff.checkedPermissionChangeType === PermissionChangeType.BROADENING) {
-          hasBroadeningChanges = true;
-          checkedDiffs += securityDiff.numStacksWithCheckedChanges;
         }
       } else {
         const diff = formatter.formatStackDiff({
@@ -353,18 +341,14 @@ export class CdkToolkit {
           quiet,
         });
         diffs = diff.numStacksWithChanges;
-        checkedDiffs = diff.numStacksWithCheckedChanges;
         await this.ioHost.asIoHelper().defaults.info(diff.formattedDiff);
         if (failOn === RequireApproval.BROADENING) {
-          hasBroadeningChanges = formatter.formatSecurityDiff().checkedPermissionChangeType === PermissionChangeType.BROADENING;
+          hasBroadeningChanges = formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING;
         }
       }
 
       if (failOn === RequireApproval.DESTRUCTIVE) {
-        destructiveChanges.push(...findDestructiveChanges(formatter.diffsForCheck('destructive'), formatter.constructPaths));
-      }
-      if (failOnCheck) {
-        allowedChanges.push(...formatter.allowedChanges(failOnCheck));
+        destructiveChanges.push(...findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths));
       }
     } else {
       const allMappings = options.includeMoves
@@ -409,20 +393,16 @@ export class CdkToolkit {
             mappings,
             environment,
           },
-          allowChange,
         });
 
         if (options.securityOnly) {
-          const securityDiff = formatter.formatSecurityDiff({ quiet, check: failOnCheck });
+          const securityDiff = formatter.formatSecurityDiff({ quiet });
           // Warn, count, and display the diff only if the reported changes are broadening permissions
           if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
+            hasBroadeningChanges = true;
             await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
             await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
             diffs += securityDiff.numStacksWithChanges;
-          }
-          if (securityDiff.checkedPermissionChangeType === PermissionChangeType.BROADENING) {
-            hasBroadeningChanges = true;
-            checkedDiffs += securityDiff.numStacksWithCheckedChanges;
           }
         } else {
           const diff = formatter.formatStackDiff({
@@ -432,35 +412,19 @@ export class CdkToolkit {
           });
           await this.ioHost.asIoHelper().defaults.info(diff.formattedDiff);
           diffs += diff.numStacksWithChanges;
-          checkedDiffs += diff.numStacksWithCheckedChanges;
           if (failOn === RequireApproval.BROADENING
-            && formatter.formatSecurityDiff().checkedPermissionChangeType === PermissionChangeType.BROADENING) {
+            && formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING) {
             hasBroadeningChanges = true;
           }
         }
 
         if (failOn === RequireApproval.DESTRUCTIVE) {
-          destructiveChanges.push(...findDestructiveChanges(formatter.diffsForCheck('destructive'), formatter.constructPaths));
-        }
-        if (failOnCheck) {
-          allowedChanges.push(...formatter.allowedChanges(failOnCheck));
+          destructiveChanges.push(...findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths));
         }
       }
     }
 
     await this.ioHost.asIoHelper().defaults.info(format('\n✨  Number of stacks with differences: %s\n', diffs));
-
-    if (allowedChanges.length > 0) {
-      await this.ioHost.asIoHelper().defaults.info(
-        `${allowedChanges.length} change(s) allowed by --allow-change (--fail-on=${failOn}):\n${allowedChanges.map(c => `  ${formatAllowedChange(c)}`).join('\n')}\n`,
-      );
-    }
-    // Only warn about the values given on the command line: values in cdk.json can be meant for other stacks
-    const fromCommandLine = new Set(options.allowChangeFromCommandLine ?? []);
-    for (const rule of allowChange.unmatchedRules.filter(r => fromCommandLine.has(r))) {
-      const hint = parseAllowChange(rule).matchesType ? '' : " Construct paths start with the stack, as in 'MyStack/MyBucket'.";
-      await this.ioHost.asIoHelper().defaults.warn(`--allow-change '${rule}' does not select any resource of the selected stacks.${hint}`);
-    }
 
     if (destructiveChanges.length > 0) {
       const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
@@ -469,7 +433,7 @@ export class CdkToolkit {
       );
     }
 
-    return diffFails(failOn, checkedDiffs, hasBroadeningChanges, destructiveChanges.length > 0) ? 1 : 0;
+    return diffFails(failOn, diffs, hasBroadeningChanges, destructiveChanges.length > 0) ? 1 : 0;
   }
 
   /**
@@ -553,13 +517,6 @@ export class CdkToolkit {
 
     // execute-change-set is a new flow that we can just delegate to toolkit-lib
     if (options.deploymentMethod?.method === 'execute-change-set') {
-      const check = changeCheckFor(requireApproval);
-      if (check && new ChangeAllowance(options.allowChange ?? []).appliesTo(check)) {
-        throw new ToolkitError(
-          'AllowChangeWithExecuteChangeSet',
-          `--allow-change cannot be used with --method=execute-change-set and --require-approval=${requireApproval}. Remove the values for the ${check} check from --allow-change (and "allowChange" in cdk.json), or deploy with another method.`,
-        );
-      }
       await this.toolkit.deploy(this.props.cloudExecutable, {
         deploymentMethod: options.deploymentMethod,
         stacks: {
@@ -666,7 +623,6 @@ export class CdkToolkit {
       rollback: options.rollback,
       concurrency,
       requireApproval,
-      allowChange: new ChangeAllowance(options.allowChange ?? []),
       assetParallelism: options.assetParallelism,
       userAgentMetadata: options.userAgentMetadata,
       cloudWatchLogMonitor: options.cloudWatchLogMonitor,
@@ -1717,20 +1673,6 @@ export interface DiffOptions {
   readonly failOn?: RequireApproval;
 
   /**
-   * Changes to leave out of the check, as `[CHECKS=]RESOURCE[#PROPERTY]` values
-   *
-   * @default - no changes are allowed
-   */
-  readonly allowChange?: string[];
-
-  /**
-   * The values of `allowChange` that were given on the command line, to warn about if they do not select any resource
-   *
-   * @default - no warnings
-   */
-  readonly allowChangeFromCommandLine?: string[];
-
-  /**
    * Only run diff on broadened security changes
    *
    * @default false
@@ -1904,13 +1846,6 @@ export interface DeployOptions extends CfnDeployOptions, WatchOptions {
    * @default RequireApproval.Broadening
    */
   requireApproval?: RequireApproval;
-
-  /**
-   * Changes to leave out of the check, as `[CHECKS=]RESOURCE[#PROPERTY]` values
-   *
-   * @default - no changes are allowed
-   */
-  readonly allowChange?: string[];
 
   /**
    * Tags to pass to CloudFormation for deployment
@@ -2410,7 +2345,6 @@ interface WorkGraphDeploymentActionsOptions {
   readonly userAgentMetadata?: UserAgentMetadata[];
   readonly assetParallelism?: boolean;
   readonly requireApproval: RequireApproval;
-  readonly allowChange: ChangeAllowance;
   readonly concurrency: number;
   readonly cloudWatchLogMonitor?: CloudWatchLogEventMonitor;
   readonly sdkProvider: SdkProvider;
@@ -2593,14 +2527,8 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
     // timings are still emitted via the normal no-op deploy path below.
     if (this.options.requireApproval !== RequireApproval.NEVER && !prepareResult?.noOp) {
       const isDestructiveApproval = this.options.requireApproval === RequireApproval.DESTRUCTIVE;
-      const check = changeCheckFor(this.options.requireApproval);
-      // Whether all changes of the stack must be known to decide the approval, to leave out the allowed ones.
-      // Without a change set, changes that the templates do not show, such as new parameter values, would go unnoticed.
-      const isAllowingAnyChange = this.options.requireApproval === RequireApproval.ANYCHANGE
-        && this.options.allowChange.appliesTo('any-change')
-        && prepareResult?.changeSet !== undefined;
       // Destructive changes can be in nested stacks too, so read their templates when they decide the approval
-      const { deployedRootTemplate, nestedStacks } = isDestructiveApproval || isAllowingAnyChange
+      const { deployedRootTemplate, nestedStacks } = isDestructiveApproval
         ? await this.deployments.readCurrentTemplateWithNestedStacks(stack)
         : { deployedRootTemplate: await this.deployments.readCurrentTemplate(stack), nestedStacks: undefined };
       const formatter = new DiffFormatter({
@@ -2610,41 +2538,13 @@ class WorkGraphDeploymentActions implements WorkGraphActions {
           changeSet: prepareResult?.changeSet,
           nestedStacks,
         },
-        allowChange: this.options.allowChange,
       });
-      const securityDiff = formatter.formatSecurityDiff({ check });
+      const securityDiff = formatter.formatSecurityDiff();
       // Formatting the stack diff leaves out changes that are likely mangled non-ASCII characters,
       // so do that before looking for destructive changes when they decide the approval
-      const stackDiff = isDestructiveApproval || isAllowingAnyChange ? formatter.formatStackDiff() : undefined;
-      const destructiveChanges = findDestructiveChanges(formatter.diffsForCheck('destructive'), formatter.constructPaths);
-      // Without allowed changes, any update needs approval, even one that is hidden from the diff.
-      // So only skip the approval when every change of the change set is allowed, and the diff has nothing else
-      // (such as changed outputs). Nested stacks have their own change sets, which are not read here.
-      // The reason why the approval is still required although some changes are allowed, if any
-      const anyChangeApprovalReason = !isAllowingAnyChange
-        ? 'the deployment does not use a change set, which is needed to check every change'
-        : Object.keys(nestedStacks ?? {}).length > 0
-          ? 'the stack has nested stacks, whose change sets are not checked'
-          : stackDiff!.numStacksWithCheckedChanges > 0
-            ? 'the stack has other changes that are not allowed'
-            : !this.options.allowChange.isChangeSetAllowed(
-              prepareResult!.changeSet!, 'any-change', formatter.constructPaths[stack.displayName ?? stack.stackName] ?? {})
-              ? 'the change set has changes that are not allowed'
-              : undefined;
-      const hasChanges = anyChangeApprovalReason !== undefined;
-
-      const allowedChanges = check ? formatter.allowedChanges(check) : [];
-      if (allowedChanges.length > 0) {
-        const lines = allowedChanges.map(c => `  ${formatAllowedChange(c)}`);
-        const note = check === 'any-change' && anyChangeApprovalReason
-          ? `Approval is still required because ${anyChangeApprovalReason}.\n`
-          : '';
-        await this.ioHost.asIoHelper().defaults.info(
-          `${chalk.bold(stack.displayName)}: ${allowedChanges.length} change(s) allowed by --allow-change (--require-approval=${this.options.requireApproval}):\n${lines.join('\n')}\n${note}`,
-        );
-      }
-
-      if (requiresApproval(this.options.requireApproval, securityDiff.checkedPermissionChangeType, destructiveChanges.length > 0, hasChanges)) {
+      const stackDiff = isDestructiveApproval ? formatter.formatStackDiff() : undefined;
+      const destructiveChanges = findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths);
+      if (requiresApproval(this.options.requireApproval, securityDiff.permissionChangeType, destructiveChanges.length > 0)) {
         const hasSecurityChanges = securityDiff.permissionChangeType !== PermissionChangeType.NONE;
         // Bare-fact motivation. The I5060 listener registered in `deploy()` adds
         // the `--require-approval` framing for terminal users.
@@ -2867,34 +2767,13 @@ function diffFails(failOn: RequireApproval, numStacksWithChanges: number, hasBro
 }
 
 /**
- * The check of `--allow-change` that a `--fail-on` or `--require-approval` value runs
- */
-function changeCheckFor(requireApproval: RequireApproval): ChangeCheck | undefined {
-  switch (requireApproval) {
-    case RequireApproval.ANYCHANGE:
-      return 'any-change';
-    case RequireApproval.BROADENING:
-      return 'broadening';
-    case RequireApproval.DESTRUCTIVE:
-      return 'destructive';
-    case RequireApproval.NEVER:
-      return undefined;
-  }
-}
-
-/**
  * Determine if manual approval is required or not. Requires approval for
- * - RequireApproval.ANYCHANGE and the changes are not all allowed by `--allow-change`
+ * - RequireApproval.ANYCHANGE
  * - RequireApproval.BROADENING and the changes are indeed broadening permissions
  * - RequireApproval.DESTRUCTIVE and the changes replace, delete or orphan an existing resource
  */
-function requiresApproval(
-  requireApproval: RequireApproval,
-  permissionChangeType: PermissionChangeType,
-  hasDestructiveChanges: boolean,
-  hasChanges: boolean,
-) {
-  return requireApproval === RequireApproval.ANYCHANGE && hasChanges ||
+function requiresApproval(requireApproval: RequireApproval, permissionChangeType: PermissionChangeType, hasDestructiveChanges: boolean) {
+  return requireApproval === RequireApproval.ANYCHANGE ||
     requireApproval === RequireApproval.BROADENING && permissionChangeType === PermissionChangeType.BROADENING ||
     requireApproval === RequireApproval.DESTRUCTIVE && hasDestructiveChanges;
 }

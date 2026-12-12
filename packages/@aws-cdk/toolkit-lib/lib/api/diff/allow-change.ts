@@ -1,6 +1,7 @@
 import type { DescribeChangeSetOutput, Difference, PropertyDifference } from '@aws-cdk/cloudformation-diff';
 import { deepEqual, DifferenceCollection, ResourceDifference, ResourceImpact, resourceReferencePath, TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import picomatch from 'picomatch';
+import type { AllowedChange } from '../../payloads/diff';
 import { ToolkitError } from '../../toolkit/toolkit-error';
 import type { Template } from '../cloudformation';
 
@@ -52,45 +53,6 @@ export interface AllowChangeRule {
    * @default - all changes to the resource are allowed
    */
   readonly property?: string;
-}
-
-/**
- * A change that was left out of a check because of `--allow-change`
- */
-export interface AllowedChange {
-  /**
-   * The name of the stack (or nested stack) that contains the resource
-   */
-  readonly stackName: string;
-
-  /**
-   * The logical ID of the resource
-   */
-  readonly logicalId: string;
-
-  /**
-   * The CloudFormation resource type, if known
-   */
-  readonly resourceType?: string;
-
-  /**
-   * The construct path of the resource
-   *
-   * @default - no construct path is known for the resource
-   */
-  readonly constructPath?: string;
-
-  /**
-   * The top-level property whose change was allowed
-   *
-   * @default - all changes to the resource were allowed
-   */
-  readonly property?: string;
-
-  /**
-   * The `--allow-change` value that allowed the change
-   */
-  readonly rule: string;
 }
 
 /**
