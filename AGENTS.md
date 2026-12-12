@@ -287,6 +287,8 @@ Rules:
 - Always use AWS SDK v3 (`@aws-sdk/client-*`)
 - SDK dependencies use `^3` version range (see `sdkDep()` in `.projenrc.ts`)
 - Use `SdkProvider` for credential resolution — never instantiate SDK clients directly in business logic
+- In `toolkit-lib`, SDK clients are only instantiated in the `SDK` class ([`lib/api/aws-auth/sdk.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/sdk.ts)). To use a new client or API, add it there.
+- Every client created in `SDK` MUST be wrapped in `applyMiddleware(client, <Service>ServiceException)` ([`lib/api/aws-auth/middleware.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/middleware.ts)), passing that client's own base exception class. Without it, the client's throttling errors don't name the throttled API call.
 
 ## PR Conventions
 

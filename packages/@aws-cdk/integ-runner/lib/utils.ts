@@ -2,12 +2,26 @@
 // eslint-disable-next-line no-restricted-imports -- integ-runner is test tooling; exec() spawns an argv array with no shell, so this is safe. Migrating onto the shared subprocess tool is deferred follow-up work.
 import { spawnSync } from 'child_process';
 
+interface ExecOptions {
+  readonly cwd?: string;
+  readonly verbose?: boolean;
+  readonly env?: any;
+  /** Include stderr in the thrown error instead of forwarding it. */
+  readonly quiet?: boolean;
+}
+
+export class QuietExecError extends Error {
+  constructor(readonly commandLine: string[], reason: string, readonly stderr: string) {
+    super(stderr ? `${reason}: ${stderr}` : reason);
+  }
+}
+
 /**
  * Our own execute function which doesn't use shells and strings.
  */
-export function exec(commandLine: string[], options: { cwd?: string; verbose?: boolean; env?: any } = { }): any {
+export function exec(commandLine: string[], options: ExecOptions = { }): any {
   const proc = spawnSync(commandLine[0], commandLine.slice(1), {
-    stdio: ['ignore', 'pipe', options.verbose ? 'inherit' : 'pipe'], // inherit STDERR in verbose mode
+    stdio: ['ignore', 'pipe', options.verbose && !options.quiet ? 'inherit' : 'pipe'],
     env: {
       ...process.env,
       ...options.env,
@@ -19,10 +33,14 @@ export function exec(commandLine: string[], options: { cwd?: string; verbose?: b
     throw proc.error;
   }
   if (proc.status !== 0) {
-    if (process.stderr) { // will be 'null' in verbose mode
+    const reason = `Command exited with ${proc.status ? `status ${proc.status}` : `signal ${proc.signal}`}`;
+    if (options.quiet) {
+      throw new QuietExecError(commandLine, reason, proc.stderr?.toString('utf-8').trim() ?? '');
+    }
+    if (proc.stderr) {
       process.stderr.write(proc.stderr);
     }
-    throw new Error(`Command exited with ${proc.status ? `status ${proc.status}` : `signal ${proc.signal}`}`);
+    throw new Error(reason);
   }
 
   const output = proc.stdout.toString('utf-8').trim();
@@ -48,7 +66,7 @@ type Command = Array<string | Command>;
  * Note that the algorithm will detect sub shells first, exec them and then
  * substitute the return values in.
  */
-export function execWithSubShell(command: Command, options: { cwd?: string; verbose?: boolean; env?: any } = { }): any {
+export function execWithSubShell(command: Command, options: ExecOptions = { }): any {
   const resolvedCommand: string[] = command.map((cmd) => {
     if (Array.isArray(cmd)) {
       return execWithSubShell(cmd, options);

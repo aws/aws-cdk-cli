@@ -542,6 +542,7 @@ __metadata:
     "@jest/globals": "npm:^29.7.0"
     "@jest/types": "npm:^29.6.3"
     "@microsoft/api-extractor": "npm:^7.60.2"
+    "@smithy/core": "npm:^3.24.0"
     "@smithy/middleware-endpoint": "npm:^4.3.0"
     "@smithy/property-provider": "npm:^4.3.0"
     "@smithy/shared-ini-file-loader": "npm:^4.3.0"
@@ -4036,13 +4037,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/core@npm:^3.33.2, @smithy/core@npm:^3.36.0, @smithy/core@npm:^3.38.0, @smithy/core@npm:^3.39.0, @smithy/core@npm:^3.41.1":
-  version: 3.41.1
-  resolution: "@smithy/core@npm:3.41.1"
+"@smithy/core@npm:^3.24.0, @smithy/core@npm:^3.33.2, @smithy/core@npm:^3.36.0, @smithy/core@npm:^3.38.0, @smithy/core@npm:^3.39.0, @smithy/core@npm:^3.41.1":
+  version: 3.42.0
+  resolution: "@smithy/core@npm:3.42.0"
   dependencies:
-    "@smithy/types": "npm:^4.20.0"
+    "@smithy/types": "npm:^4.21.0"
     tslib: "npm:^2.6.2"
-  checksum: 10c0/27807312f079e353ad50160b1b313728e6d2f0405a6c269337e08b873f2cd83e343a3c212fbc0ff7d79ebc0cdd10a3c40e62b43781ff11d7dac596f61b79f325
+  checksum: 10c0/040b121f0772110cd6b2937562ac3a8bdce3c76e1efba5c560dc449a6133fd2de430645ee2b0b260afed18624b1e68ba85ef95f2c6cb93c415ee5ba1fe7c4c3a
   languageName: node
   linkType: hard
 
@@ -4153,7 +4154,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@smithy/types@npm:^4.17.2, @smithy/types@npm:^4.19.0, @smithy/types@npm:^4.20.0, @smithy/types@npm:^4.3.0":
+"@smithy/types@npm:^4.17.2, @smithy/types@npm:^4.19.0, @smithy/types@npm:^4.20.0, @smithy/types@npm:^4.21.0, @smithy/types@npm:^4.3.0":
   version: 4.21.0
   resolution: "@smithy/types@npm:4.21.0"
   dependencies:
@@ -5997,6 +5998,7 @@ __metadata:
     "@aws-sdk/ec2-metadata-service": "npm:^3"
     "@aws-sdk/lib-storage": "npm:^3"
     "@cdklabs/eslint-plugin": "npm:^2.0.30"
+    "@smithy/core": "npm:^3.24.0"
     "@smithy/middleware-endpoint": "npm:^4.3.0"
     "@smithy/property-provider": "npm:^4.3.0"
     "@smithy/shared-ini-file-loader": "npm:^4.3.0"
