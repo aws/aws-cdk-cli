@@ -111,6 +111,9 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
   test.each([
     ['CacheCluster', 'ConfigurationEndpoint', { ConfigurationEndpoint: { Address: 'cache.example.com' } }, 'cache.example.com'],
     ['ReplicationGroup', 'PrimaryEndPoint', { PrimaryEndPoint: { Address: 'primary.example.com' } }, 'primary.example.com'],
+    ['ReplicationGroup', 'ConfigurationEndPoint', { ConfigurationEndPoint: { Address: 'config.example.com' } }, 'config.example.com'],
+    ['ReplicationGroup', 'ReaderEndPoint', { ReaderEndPoint: { Address: 'reader.example.com' } }, 'reader.example.com'],
+    ['ReplicationGroup', 'ReaderEndPoint', { PrimaryEndPoint: { Address: 'primary.example.com' } }, undefined],
     ['ServerlessCache', 'Endpoint', { Endpoint: { Address: 'serverless.example.com' } }, 'serverless.example.com'],
     ['CacheCluster', 'ConfigurationEndpoint', {
       'ConfigurationEndpoint.Address': 'flat.example.com',

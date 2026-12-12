@@ -47,14 +47,14 @@ type HotswapDetector = (
 ) => Promise<HotswapChange[]>;
 
 // CloudFormation uses a dotted attribute name, while Cloud Control returns an endpoint object.
-const ELASTICACHE_ENDPOINT_ATTRIBUTES: ReadonlyMap<string, string> = new Map([
-  ['AWS::ElastiCache::CacheCluster', 'ConfigurationEndpoint.Address'],
-  ['AWS::ElastiCache::ReplicationGroup', 'PrimaryEndPoint.Address'],
-  ['AWS::ElastiCache::ServerlessCache', 'Endpoint.Address'],
+const ELASTICACHE_ENDPOINT_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['AWS::ElastiCache::CacheCluster', ['ConfigurationEndpoint.Address']],
+  ['AWS::ElastiCache::ReplicationGroup', ['PrimaryEndPoint.Address', 'ConfigurationEndPoint.Address', 'ReaderEndPoint.Address']],
+  ['AWS::ElastiCache::ServerlessCache', ['Endpoint.Address']],
 ]);
 
 function resolveElastiCacheEndpoint(resourceType: string, attribute: string, properties: Record<string, unknown>): string | undefined {
-  if (ELASTICACHE_ENDPOINT_ATTRIBUTES.get(resourceType) !== attribute) {
+  if (!ELASTICACHE_ENDPOINT_ATTRIBUTES.get(resourceType)?.includes(attribute)) {
     return undefined;
   }
   const endpoint = properties[attribute.slice(0, -'.Address'.length)];
