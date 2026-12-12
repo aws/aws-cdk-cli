@@ -533,6 +533,12 @@ export class CdkToolkit {
           `${allowed.length} change(s) allowed by --allow-change (--require-approval=${requireApproval}):\n${formatAllowedChanges(allowed)}\n${reason}`,
         );
       }
+      // List the destructive changes that need approval, the same as without `--allow-change`
+      const destructiveChanges = check === 'destructive' ? msg.data.checks?.destructiveChanges ?? [] : [];
+      if (destructiveChanges.length > 0) {
+        const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
+        await this.ioHost.asIoHelper().defaults.warn(`Destructive changes:\n${lines.join('\n')}\n`);
+      }
     });
 
     // execute-change-set is a new flow that we can just delegate to toolkit-lib
@@ -716,11 +722,14 @@ export class CdkToolkit {
 
     const stackDiffs: StackDiff[] = [];
     let unmatchedAllowChange: string[] = [];
+    // The CLI prints the diff at the info level, so keep that for the output of toolkit-lib
     using _stackDiffs = this.ioHost.on(IO.CDK_TOOLKIT_I4002, (msg) => {
       stackDiffs.push(msg.data);
+      return { level: 'info' };
     });
     using _result = this.ioHost.on(IO.CDK_TOOLKIT_I4001, (msg) => {
       unmatchedAllowChange = msg.data.unmatchedAllowChange ?? [];
+      return { level: 'info' };
     });
 
     const methodOptions = {
@@ -784,6 +793,13 @@ export class CdkToolkit {
    */
   private async deployAllowingChanges(options: DeployOptions) {
     await this.useProgressForConcurrency(options);
+    // Answer the questions that the CLI does not ask, the same as without `--allow-change`:
+    // - with `--force`, roll back a stack in a paused fail state, or deploy a replacement with rollback, without asking
+    using _forceRollback = options.force
+      ? this.ioHost.on(IO.CDK_TOOLKIT_I5050, (msg) => ({ respond: true, level: 'warn', message: `${msg.data.motivation} (--force).` }))
+      : undefined;
+    // - delete a stack that has no resources any more without asking
+    using _deleteEmptyStack = this.ioHost.respond(IO.CDK_TOOLKIT_I7010, true);
     const parameters = options.parameters ?? {};
     await this.toolkit.deploy(this.props.cloudExecutable, {
       stacks: options.selector,
@@ -792,9 +808,9 @@ export class CdkToolkit {
       forceDeployment: options.force,
       forceAssetPublishing: options.force,
       rollback: options.rollback,
+      orphanFailedResourcesDuringRollback: options.force,
       reuseAssets: options.reuseAssets,
       concurrency: options.concurrency,
-      traceLogs: options.traceLogs,
       notificationArns: options.notificationArns,
       rollbackConfiguration: options.rollbackConfiguration,
       tags: options.tags,

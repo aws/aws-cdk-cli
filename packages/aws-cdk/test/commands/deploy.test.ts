@@ -384,6 +384,7 @@ describe('--allow-change', () => {
     ioHost.respondOnce(IO.CDK_TOOLKIT_I5060, true, false);
 
     await deploy(RequireApproval.DESTRUCTIVE, ['any-change,broadening=AWS::SNS::Topic']);
+    expect(messages()).toContainEqual(expect.stringContaining('Destructive changes:\n  Test-Stack-A-Display-Name: AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
 
     expect(asked()).toBe(true);
     expect(messages()).toContainEqual(expect.stringContaining('AWS::SNS::Topic Test-Stack-A/OldTopic OldTopic will be destroyed'));
@@ -574,6 +575,7 @@ describe('--allow-change', () => {
       tags: [{ Key: 'Team', Value: 'cdk' }],
       notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
       express: true,
+      traceLogs: true,
     });
 
     expect(toolkitDeploySpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
@@ -586,15 +588,39 @@ describe('--allow-change', () => {
       concurrency: 2,
       forceDeployment: true,
       forceAssetPublishing: true,
+      orphanFailedResourcesDuringRollback: true,
       rollback: false,
       tags: [{ Key: 'Team', Value: 'cdk' }],
       notificationArns: ['arn:aws:sns:us-east-1:123456789012:Topic'],
       express: true,
     }));
+    // Logs are only traced in watch mode
+    expect(toolkitDeploySpy.mock.calls[0][1]?.traceLogs).toBeUndefined();
     expect(cloudFormation.prepareStack).not.toHaveBeenCalled();
     // The "bar" progress does not support concurrency, the same as without `--allow-change`
     expect(ioHost.stackProgress).toBe(StackActivityProgress.EVENTS);
     expect(messages()).toContainEqual(expect.stringContaining('The --concurrency flag does not support --progress "bar"'));
+  });
+
+  test.each([
+    [true, true],
+    [false, undefined],
+  ])('with --force=%s, answers the questions that the CLI does not ask', async (force: boolean, rollbackAnswer: boolean | undefined) => {
+    const answers: Record<string, unknown> = {};
+    jest.spyOn(Toolkit.prototype, 'deploy').mockImplementation(async () => {
+      if (force) {
+        answers.rollback = await ioHost.requestResponse(IO.CDK_TOOLKIT_I5050.req('Roll back first', { motivation: 'Stack is in a paused fail state' }));
+      }
+      answers.deleteEmptyStack = await ioHost.requestResponse(IO.CDK_TOOLKIT_I7010.req('Are you sure you want to delete: Stack', { motivation: 'Destroying' }));
+      return undefined as any;
+    });
+
+    await toolkit.deploy({ selector: selectExact('Test-Stack-A-Display-Name'), requireApproval: RequireApproval.DESTRUCTIVE, allowChange: ['AWS::SNS::Topic'], force });
+
+    expect(answers).toEqual({ rollback: rollbackAnswer, deleteEmptyStack: true });
+    if (force) {
+      expect(messages()).toContainEqual('Stack is in a paused fail state (--force).');
+    }
   });
 
   test('leaves the deployment to the CLI when no value applies to the approval check', async () => {

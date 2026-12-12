@@ -2318,6 +2318,24 @@ describe('--allow-change', () => {
     expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
   });
 
+  test('prints the diff at the info level, the same as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip') });
+    const levels: Record<string, string> = {};
+    const stopObserving = ioHost.observeMessages(({ effective }) => {
+      if (effective.code) {
+        levels[effective.code] = effective.level;
+      }
+    });
+
+    try {
+      await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+    } finally {
+      stopObserving();
+    }
+
+    expect(levels).toEqual(expect.objectContaining({ CDK_TOOLKIT_I4002: 'info', CDK_TOOLKIT_I4001: 'info' }));
+  });
+
   test('cannot import existing resources when comparing against a template file', async () => {
     await setup(deployedTemplate.Resources);
 
