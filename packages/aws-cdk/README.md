@@ -459,7 +459,8 @@ With `--require-approval=any-change`, approval is only skipped when the deployme
 property value that comes from a parameter, so the change set decides. Approval is still required when there
 is no change set (`--method=direct`), when the stack has nested stacks (their changes are in separate change
 sets), and when the diff shows other changes, such as changed outputs. For the same reason, a value never
-allows a change to a nested stack resource (`AWS::CloudFormation::Stack`) for the `any-change` check. Changes that neither the change set nor
+allows a change to a nested stack resource (`AWS::CloudFormation::Stack` or `AWS::Serverless::Application`)
+for the `any-change` check. Changes that neither the change set nor
 the template diff show are not checked, such as notification ARNs, termination protection, stack tags of a
 stack without taggable resources, and new parameter values that are only used in outputs.
 

@@ -12,15 +12,12 @@ integTest(
     // The test deploys with stack tags, which `cdk diff` does not pass, so they are allowed too.
     const diff = (allowChange: string[]) => fixture.cdk(['diff', '--fail-on=any-change', ...allowChange.flatMap(v => ['--allow-change', v]), stackName], {
       modEnv: { ALLOW_CHANGE_CODE_VERSION: '2' },
-      allowErrExit: true,
     });
 
     // THEN - without allowing the code, the diff fails
-    await expect(fixture.cdk(['diff', '--fail-on=any-change', '--allow-change', '**#Tags', stackName], {
-      modEnv: { ALLOW_CHANGE_CODE_VERSION: '2' },
-    })).rejects.toThrow('exited with error');
+    await expect(diff(['**#Tags'])).rejects.toThrow('exited with error');
 
-    // THEN - allowing the code allows the whole update, including the asset metadata
+    // THEN - allowing the code allows the whole update, including the asset metadata, so the diff succeeds
     const allowed = await diff(['AWS::Lambda::Function#Code', '**#Tags']);
     expect(allowed).toContain(`${stackName}/Handler#Code (allowed by 'AWS::Lambda::Function#Code')`);
     expect(allowed).not.toContain('❌');

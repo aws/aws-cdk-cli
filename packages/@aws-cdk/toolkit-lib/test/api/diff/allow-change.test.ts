@@ -628,6 +628,20 @@ describe('assets', () => {
     expect(remaining(['AWS::Lambda::Function#Timeout'])).toEqual(['Fn']);
   });
 
+  test('a rule for a property allows an asset of a property below it, as for a Docker image', () => {
+    const image = (tag: string) => ({
+      Type: 'AWS::Lambda::Function',
+      Properties: { Code: { ImageUri: `repo:${tag}` } },
+      Metadata: { 'aws:asset:path': `asset.${tag}`, 'aws:asset:property': 'Code.ImageUri' },
+    });
+    const diff = fullDiff({ Resources: { Fn: image('old') } }, { Resources: { Fn: image('new') } });
+
+    for (const rule of ['AWS::Lambda::Function#Code', 'AWS::Lambda::Function#Code.ImageUri']) {
+      expect(new ChangeAllowance([rule]).apply(diff, 'MyStack', {}, 'any-change').diff.resources.logicalIds).toEqual([]);
+    }
+    expect(new ChangeAllowance(['AWS::Lambda::Function#Code.Other']).apply(diff, 'MyStack', {}, 'any-change').diff.resources.logicalIds).toEqual(['Fn']);
+  });
+
   test('other metadata changes are not allowed with the asset', () => {
     expect(remaining(['AWS::Lambda::Function#Code'], { other: 'value' })).toEqual(['Fn']);
   });
@@ -665,6 +679,14 @@ describe('assets', () => {
 
     expect(f.checkDeployResults(f.formatStackDiff())).toEqual(expect.objectContaining({ hasChanges: false, hasChangesReason: undefined }));
   });
+});
+
+test('a serverless application is never left out of the any-change check', () => {
+  const app = (version: string) => ({ Type: 'AWS::Serverless::Application', Properties: { Location: { SemanticVersion: version } } });
+  const diff = fullDiff({ Resources: { App: app('1.0.0') } }, { Resources: { App: app('2.0.0') } });
+
+  expect(new ChangeAllowance(['AWS::Serverless::Application']).apply(diff, 'MyStack', {}, 'any-change').diff.resources.logicalIds).toEqual(['App']);
+  expect(new ChangeAllowance(['AWS::Serverless::Application']).apply(diff, 'MyStack', {}, 'destructive').diff.resources.logicalIds).toEqual([]);
 });
 
 test('a nested stack resource is never left out of the any-change check, but can be for the others', () => {

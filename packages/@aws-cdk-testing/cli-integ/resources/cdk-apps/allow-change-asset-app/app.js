@@ -1,5 +1,4 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const cdk = require('aws-cdk-lib/core');
 const lambda = require('aws-cdk-lib/aws-lambda');
@@ -19,7 +18,8 @@ class AllowChangeAssetStack extends cdk.Stack {
   constructor(scope, id, props) {
     super(scope, id, props);
     const version = process.env.ALLOW_CHANGE_CODE_VERSION ?? '1';
-    const codeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'allow-change-asset-'));
+    const codeDir = path.join(__dirname, 'code');
+    fs.mkdirSync(codeDir, { recursive: true });
     fs.writeFileSync(path.join(codeDir, 'index.js'), `exports.handler = async () => ${JSON.stringify(version)};\n`);
     new lambda.Function(this, 'Handler', {
       runtime: lambda.Runtime.NODEJS_LATEST,

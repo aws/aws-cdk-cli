@@ -12,7 +12,10 @@ export type ChangeCheck = 'any-change' | 'broadening' | 'destructive';
 
 const CHANGE_CHECKS: readonly ChangeCheck[] = ['any-change', 'broadening', 'destructive'];
 
-const NESTED_STACK_TYPE = 'AWS::CloudFormation::Stack';
+/**
+ * Resource types that deploy a nested stack, whose contents the diff may not show
+ */
+const NESTED_STACK_TYPES = ['AWS::CloudFormation::Stack', 'AWS::Serverless::Application'];
 
 const ASSET_PROPERTY_METADATA_KEY = 'aws:asset:property';
 
@@ -236,7 +239,7 @@ export class ChangeAllowance {
         // Left out of the diff and of the any-change check, as it only records how the stack was made
         return true;
       }
-      if (resourceChange.ResourceType === NESTED_STACK_TYPE) {
+      if (NESTED_STACK_TYPES.includes(resourceChange.ResourceType ?? '')) {
         // Its contents change in a separate change set, which is not checked
         return false;
       }
@@ -307,7 +310,7 @@ export class ChangeAllowance {
 
       // A change to a nested stack resource can stand for changes to its contents, which the diff may not show
       // (for example when the nested template is not available), so it always counts for the any-change check
-      const isNestedStack = change.oldResourceType === NESTED_STACK_TYPE || change.newResourceType === NESTED_STACK_TYPE;
+      const isNestedStack = [change.oldResourceType, change.newResourceType].some(type => NESTED_STACK_TYPES.includes(type ?? ''));
       const matching = check === 'any-change' && isNestedStack
         ? []
         : rules.filter(r => matchesResource(r, [change.oldResourceType, change.newResourceType], constructPath));
@@ -515,10 +518,19 @@ function isAllowedAssetMetadataChange(oldMetadata: any, newMetadata: any, rules:
 
 /**
  * Whether a property rule allows changes to the property that uses the asset of a resource
+ *
+ * The asset property can be nested, as `Code.ImageUri` for a Docker image, so the rule and the asset property match
+ * when one is at or below the other, as `Code` and `Code.ImageUri`.
  */
 function allowsAsset(rules: AllowChangeRule[], assetProperty: string | undefined): boolean {
-  return typeof assetProperty === 'string' && rules.some(rule =>
-    rule.property !== undefined && picomatch.isMatch(assetProperty, rule.property.split('.')[0], GLOB_OPTIONS));
+  if (typeof assetProperty !== 'string') {
+    return false;
+  }
+  const assetPath = assetProperty.split('.');
+  return rules.some((rule) => {
+    const rulePath = rule.property?.split('.') ?? [];
+    return rulePath.length > 0 && rulePath.slice(0, assetPath.length).every((part, i) => picomatch.isMatch(assetPath[i], part, GLOB_OPTIONS));
+  });
 }
 
 /**
