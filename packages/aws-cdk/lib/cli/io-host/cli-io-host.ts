@@ -905,15 +905,15 @@ export class CliIoHost implements IIoHost, ObservableIoHost {
       // Never require approval
       case RequireApproval.NEVER:
         return true;
-      // Always require approval
+      // Always require approval, unless `--allow-change` allows every change
       case RequireApproval.ANYCHANGE:
-        return false;
-      // Require approval if changes include broadening permissions
+        return msg.data?.checks?.hasChanges === false;
+      // Require approval if changes include broadening permissions that `--allow-change` does not allow
       case RequireApproval.BROADENING:
-        return ['none', 'non-broadening'].includes(msg.data?.permissionChangeType);
-      // Require approval if changes replace, delete or orphan an existing resource
+        return ['none', 'non-broadening'].includes(msg.data?.checks?.permissionChanges ?? msg.data?.permissionChangeType);
+      // Require approval if changes replace, delete or orphan an existing resource, and `--allow-change` does not allow them
       case RequireApproval.DESTRUCTIVE:
-        return !(msg.data?.destructiveChanges?.length > 0);
+        return !((msg.data?.checks?.destructiveChanges ?? msg.data?.destructiveChanges)?.length > 0);
     }
   }
 

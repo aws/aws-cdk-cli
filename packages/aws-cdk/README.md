@@ -457,7 +457,8 @@ property value that comes from a parameter, so the change set decides. Approval 
 is no change set (`--method=direct`), when the stack has nested stacks (their changes are in separate change
 sets), and when the diff shows other changes, such as changed outputs. Stack settings that change sets do not
 report, such as notification ARNs and termination protection, are not checked.
-`--allow-change` values for the `--require-approval` check cannot be used with `--method=execute-change-set`.
+`--allow-change` values for the `--fail-on` check cannot be used with `cdk diff --security-only`, `--quiet`
+or stack-specific `--parameters` (such as `MyStack:MyParam=value`) yet.
 
 #### Disabling Rollback
 

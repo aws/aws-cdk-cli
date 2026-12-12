@@ -1533,6 +1533,57 @@ describe('CliIoHost', () => {
         expect(response).toEqual(true);
       });
 
+      describe('with the checks of --allow-change', () => {
+        const checks = (overrides: Record<string, any>) => ({
+          hasChanges: true,
+          permissionChanges: 'none',
+          destructiveChanges: [],
+          allowedChanges: { anyChange: [], broadening: [], destructive: [] },
+          ...overrides,
+        });
+        const approval = (data: Record<string, any>) => ({
+          time: new Date(),
+          level: 'info' as const,
+          action: 'deploy' as const,
+          code: 'CDK_TOOLKIT_I5060',
+          message: 'test message',
+          data,
+          defaultResponse: true,
+        });
+
+        test.each([
+          [RequireApproval.ANYCHANGE, { checks: checks({ hasChanges: false }) }],
+          [RequireApproval.BROADENING, { permissionChangeType: 'broadening', checks: checks({ permissionChanges: 'none' }) }],
+          [RequireApproval.DESTRUCTIVE, {
+            permissionChangeType: 'none',
+            destructiveChanges: [{ stackName: 'Stack', logicalId: 'Topic', impact: 'WILL_DESTROY' }],
+            checks: checks({ destructiveChanges: [] }),
+          }],
+        ])('%s - do not require approval when the changes are allowed', async (requireApproval, data) => {
+          ioHost.requireDeployApproval = requireApproval;
+          const response = await ioHost.requestResponse(approval(data));
+
+          expect(mockStdout).not.toHaveBeenCalledWith(chalk.cyan('test message') + ' (y/n) ');
+          expect(response).toEqual(true);
+        });
+
+        test.each([
+          [RequireApproval.ANYCHANGE, { checks: checks({ hasChanges: true }) }],
+          [RequireApproval.BROADENING, { permissionChangeType: 'broadening', checks: checks({ permissionChanges: 'broadening' }) }],
+          [RequireApproval.DESTRUCTIVE, {
+            permissionChangeType: 'none',
+            destructiveChanges: [{ stackName: 'Stack', logicalId: 'Topic', impact: 'WILL_DESTROY' }],
+            checks: checks({ destructiveChanges: [{ stackName: 'Stack', logicalId: 'Topic', impact: 'WILL_DESTROY' }] }),
+          }],
+        ])('%s - require approval when the changes are not all allowed', async (requireApproval, data) => {
+          ioHost.requireDeployApproval = requireApproval;
+          const response = await requestResponse('y', approval(data));
+
+          expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('test message') + ' (y/n) ');
+          expect(response).toEqual(true);
+        });
+      });
+
       test('broadening - do not require approval on non-broadening changes', async () => {
         ioHost.requireDeployApproval = RequireApproval.BROADENING;
         const response = await ioHost.requestResponse({

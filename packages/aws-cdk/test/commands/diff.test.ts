@@ -3,10 +3,12 @@ import * as os from 'os';
 import * as path from 'path';
 import type { CloudFormationStackArtifact } from '@aws-cdk/cloud-assembly-api';
 import * as cxschema from '@aws-cdk/cloud-assembly-schema';
+import { Toolkit } from '@aws-cdk/toolkit-lib';
 import type { NestedStackTemplates } from '../../lib/api';
 import { Deployments } from '../../lib/api';
 import type { ChangeSetReport, IoHelper } from '../../lib/api-private';
 import { ChangeSetDescriber, cfnApi, Diagnosis } from '../../lib/api-private';
+import type { DiffOptions } from '../../lib/cli/cdk-toolkit';
 import { CdkToolkit } from '../../lib/cli/cdk-toolkit';
 import { CliIoHost } from '../../lib/cli/io-host';
 import { instanceMockFrom, MockCloudExecutable } from '../_helpers';
@@ -2186,10 +2188,10 @@ describe('--allow-change', () => {
     }, undefined, ioHost);
 
     cloudFormation = instanceMockFrom(Deployments);
-    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
-      deployedRootTemplate: deployedTemplate,
-      nestedStacks,
-    });
+    const templates = { deployedRootTemplate: deployedTemplate, nestedStacks };
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue(templates);
+    // When `--allow-change` applies to the `--fail-on` check, the diff is made by toolkit-lib, which creates its own deployments
+    jest.spyOn(Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue(templates);
 
     toolkit = new CdkToolkit({
       cloudExecutable,
@@ -2286,6 +2288,7 @@ describe('--allow-change', () => {
     await toolkit.diff({
       stackNames: ['A'],
       method: 'template',
+      failOn: cxschema.RequireApproval.ANYCHANGE,
       allowChange,
       allowChangeFromCommandLine: allowChange.slice(0, 3),
     });
@@ -2300,15 +2303,28 @@ describe('--allow-change', () => {
     expect(plainTextOutput).not.toContain("--allow-change 'Other/**'");
   });
 
-  test('--security-only: a change allowed for broadening still fails --fail-on=any-change', async () => {
+  test.each([
+    [{ securityOnly: true }, '--security-only'],
+    [{ quiet: true }, '--quiet'],
+    [{ parameters: { 'A:Param': 'value' } }, 'stack-specific --parameters'],
+  ])('cannot be used with %j yet', async (options: Partial<DiffOptions>, name: string) => {
     await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
 
-    const securityOnly = (failOn: cxschema.RequireApproval) =>
-      toolkit.diff({ stackNames: ['A'], method: 'template', securityOnly: true, failOn, allowChange: ['broadening=A/MyRole'] });
+    const diffWith = (failOn: cxschema.RequireApproval) =>
+      toolkit.diff({ stackNames: ['A'], method: 'template', ...options, failOn, allowChange: ['broadening=A/MyRole'] });
 
-    expect(await securityOnly(cxschema.RequireApproval.BROADENING)).toBe(0);
-    expect(await securityOnly(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
-    // The allowed change is still shown
-    expect(output()).toContain('s3:*');
+    await expect(diffWith(cxschema.RequireApproval.BROADENING)).rejects.toThrow(`--allow-change cannot be used with ${name} yet`);
+    // Values that do not apply to the check do not matter
+    expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
+  });
+
+  test('a value that does not apply to the check leaves the diff to the CLI', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    expect(await diff(cxschema.RequireApproval.ANYCHANGE, ['broadening=A/MyRole'])).toBe(1);
+    expect(toolkitDiff).not.toHaveBeenCalled();
+    expect(await diff(cxschema.RequireApproval.BROADENING, ['broadening=A/MyRole'])).toBe(0);
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ allowChange: ['broadening=A/MyRole'] }));
   });
 });
