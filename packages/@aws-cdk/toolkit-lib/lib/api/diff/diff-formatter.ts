@@ -10,11 +10,11 @@ import {
   type TemplateDiff,
 } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
+import type { ChangeAllowance, ChangeCheck } from './allow-change';
+import { findDestructiveChanges } from './destructive-changes';
 import { PermissionChangeType } from '../../payloads';
 import type { AllowedChange, ChangeCheckResults } from '../../payloads/diff';
 import type { NestedStackTemplates, Template } from '../cloudformation';
-import type { ChangeAllowance, ChangeCheck } from './allow-change';
-import { findDestructiveChanges } from './destructive-changes';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
 
