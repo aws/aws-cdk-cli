@@ -389,8 +389,11 @@ Each value has the form `[CHECKS=]RESOURCE[#PROPERTY]`:
 - `PROPERTY` is a property path, with `.` between property names, as in `Code.S3Key`. A property change is
   only allowed when all of its differences are allowed: `Code.S3Key` allows a change to `Code` that only
   changes `S3Key`. A property rule never allows adding or removing the resource, nor changes to its
-  attributes such as `Metadata` or `DeletionPolicy`, so `MyStack/MyBucket#*` allows every property change
-  of the bucket, including a replacement, but not its deletion.
+  attributes such as `DeletionPolicy`, so `MyStack/MyBucket#*` allows every property change of the bucket,
+  including a replacement, but not its deletion. Of the `Metadata`, a property rule only allows the
+  `aws:asset:*` keys, which CDK updates whenever an asset changes, and only when the rule starts with the
+  property that uses the asset (`aws:asset:property`). So `AWS::Lambda::Function#Code` allows a code-only
+  update of a function, whose code is an asset.
 
 `RESOURCE` and `PROPERTY` are glob patterns, so characters such as `*`, `?`, `[` and `{` have a special
 meaning. They cannot be escaped yet.
