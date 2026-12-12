@@ -4,7 +4,7 @@ import { SecurityGroupRule } from './security-group-rule';
 import type { PropertyChange, ResourceChange } from '../diff/types';
 import { DiffableCollection } from '../diffable';
 import { renderIntrinsics } from '../render-intrinsics';
-import { deepRemoveUndefined, dropIfEmpty, makeComparator } from '../util';
+import { deepRemoveUndefined, definedIn, definedInHeader, dropIfEmpty, makeComparator } from '../util';
 
 export interface SecurityGroupChangesProps {
   ingressRulePropertyChanges: PropertyChange[];
@@ -52,12 +52,13 @@ export class SecurityGroupChanges {
   /**
    * Return a summary table of changes
    *
-   * @param describeSource - how to show the resource that defines a rule, given its logical ID
+   * @param describeSource - how to show the resource that defines a rule, given its logical ID.
+   *   When given, the table has a `Defined in` column with it.
    */
-  public summarize(describeSource: (logicalId: string) => string = (logicalId) => logicalId): string[][] {
+  public summarize(describeSource?: (logicalId: string) => string): string[][] {
     const ret: string[][] = [];
 
-    const header = ['', 'Group', 'Dir', 'Protocol', 'Peer', 'Defined in'];
+    const header = ['', 'Group', 'Dir', 'Protocol', 'Peer', ...definedInHeader(describeSource)];
 
     const inWord = 'In';
     const outWord = 'Out';
@@ -71,7 +72,7 @@ export class SecurityGroupChanges {
         inOut,
         rule.describeProtocol(),
         rule.describePeer(),
-        logicalId ? describeSource(logicalId) : '',
+        ...definedIn(logicalId, describeSource),
       ].map(s => plusMin === '+' ? chalk.green(s) : chalk.red(s));
     };
 

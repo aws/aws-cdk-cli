@@ -10,7 +10,7 @@ import type { MaybeParsed } from '../diff/maybe-parsed';
 import type { PropertyChange, PropertyMap, ResourceChange } from '../diff/types';
 import { DiffableCollection } from '../diffable';
 import { renderIntrinsics } from '../render-intrinsics';
-import { deepRemoveUndefined, dropIfEmpty, flatMap, makeComparator } from '../util';
+import { deepRemoveUndefined, definedIn, definedInHeader, dropIfEmpty, flatMap, makeComparator } from '../util';
 
 export interface IamChangesProps {
   propertyChanges: PropertyChange[];
@@ -84,16 +84,14 @@ export class IamChanges {
   /**
    * Return a summary table of changes
    *
-   * @param describeSource - how to show the resource that defines a statement, given its logical ID
+   * @param describeSource - how to show the resource that defines a statement, given its logical ID.
+   *   When given, the table has a `Defined in` column with it.
    */
-  public summarizeStatements(describeSource: (logicalId: string) => string = (logicalId) => logicalId): string[][] {
+  public summarizeStatements(describeSource?: (logicalId: string) => string): string[][] {
     const ret: string[][] = [];
-    const source = (statement: Statement) => {
-      const logicalId = this.statements.sourceOf(statement);
-      return logicalId ? describeSource(logicalId) : '';
-    };
+    const source = (statement: Statement) => definedIn(this.statements.sourceOf(statement), describeSource);
 
-    const header = ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', 'Defined in'];
+    const header = ['', 'Resource', 'Effect', 'Action', 'Principal', 'Condition', ...definedInHeader(describeSource)];
 
     // First generate all lines, then sort on Resource so that similar resources are together
     for (const statement of this.statements.additions) {
@@ -105,7 +103,7 @@ export class IamChanges {
         renderedStatement.action,
         renderedStatement.principal,
         renderedStatement.condition,
-        source(statement),
+        ...source(statement),
       ].map(s => chalk.green(s)));
     }
     for (const statement of this.statements.removals) {
@@ -117,7 +115,7 @@ export class IamChanges {
         renderedStatement.action,
         renderedStatement.principal,
         renderedStatement.condition,
-        source(statement),
+        ...source(statement),
       ].map(s => chalk.red(s)));
     }
 
@@ -132,22 +130,20 @@ export class IamChanges {
   /**
    * Return a summary table of managed policy changes
    *
-   * @param describeSource - how to show the resource that attaches a managed policy, given its logical ID
+   * @param describeSource - how to show the resource that attaches a managed policy, given its logical ID.
+   *   When given, the table has a `Defined in` column with it.
    */
-  public summarizeManagedPolicies(describeSource: (logicalId: string) => string = (logicalId) => logicalId): string[][] {
+  public summarizeManagedPolicies(describeSource?: (logicalId: string) => string): string[][] {
     const ret: string[][] = [];
-    const header = ['', 'Resource', 'Managed Policy ARN', 'Defined in'];
-    const source = (attachment: ManagedPolicyAttachment) => {
-      const logicalId = this.managedPolicies.sourceOf(attachment);
-      return logicalId ? describeSource(logicalId) : '';
-    };
+    const header = ['', 'Resource', 'Managed Policy ARN', ...definedInHeader(describeSource)];
+    const source = (attachment: ManagedPolicyAttachment) => definedIn(this.managedPolicies.sourceOf(attachment), describeSource);
 
     for (const att of this.managedPolicies.additions) {
       ret.push([
         '+',
         att.identityArn,
         att.managedPolicyArn,
-        source(att),
+        ...source(att),
       ].map(s => chalk.green(s)));
     }
     for (const att of this.managedPolicies.removals) {
@@ -155,7 +151,7 @@ export class IamChanges {
         '-',
         att.identityArn,
         att.managedPolicyArn,
-        source(att),
+        ...source(att),
       ].map(s => chalk.red(s)));
     }
 

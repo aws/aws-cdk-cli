@@ -1148,6 +1148,23 @@ describe('allowChange', () => {
     }));
   });
 
+  test('does not warn about broadening changes that are allowed', async () => {
+    // A new role broadens permissions
+    const cx = await builderFixture(toolkit, 'stack-with-role');
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: { Resources: {} },
+      nestedStacks: {},
+    });
+    const warned = () => ioHost.notifySpy.mock.calls.some(([msg]) => msg.code === 'CDK_TOOLKIT_W4003');
+
+    await toolkit.diff(cx, { stacks: { strategy: StackSelectionStrategy.ALL_STACKS }, method: DiffMethod.TemplateOnly() });
+    expect(warned()).toBe(true);
+
+    ioHost.notifySpy.mockClear();
+    await toolkit.diff(cx, { stacks: { strategy: StackSelectionStrategy.ALL_STACKS }, method: DiffMethod.TemplateOnly(), allowChange: ['**'] });
+    expect(warned()).toBe(false);
+  });
+
   test('reports the values that do not select any resource', async () => {
     deployed({});
 

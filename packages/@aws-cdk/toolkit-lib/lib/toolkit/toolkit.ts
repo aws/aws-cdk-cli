@@ -429,8 +429,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // Security Diff
       const securityDiff = formatter.formatSecurityDiff();
       const formattedSecurityDiff = securityDiff.permissionChangeType !== PermissionChangeType.NONE ? stackDiff.formattedDiff : undefined;
-      // We only warn about BROADENING changes
-      if (securityDiff.permissionChangeType == PermissionChangeType.BROADENING) {
+      // We only warn about BROADENING changes, which leave out the ones that `allowChange` allows
+      const warnedPermissionChangeType = allowChange ? securityDiff.checkedPermissionChangeType : securityDiff.permissionChangeType;
+      if (warnedPermissionChangeType == PermissionChangeType.BROADENING) {
         const warningMessage = 'This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n';
         await diffSpan.notify(IO.CDK_TOOLKIT_W4003.msg(warningMessage));
         await diffSpan.notify(IO.CDK_TOOLKIT_I4004.msg(securityDiff.formattedDiff));
