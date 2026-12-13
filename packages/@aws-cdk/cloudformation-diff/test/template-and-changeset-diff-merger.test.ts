@@ -1,9 +1,102 @@
-import type { ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
+import type { DescribeChangeSetOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import * as utils from './util';
 import { PropertyDifference, ResourceDifference, ResourceImpact, fullDiff } from '../lib';
 import { TemplateAndChangeSetDiffMerger } from '../lib/diff/template-and-changeset-diff-merger';
 
 describe('fullDiff tests that include changeset', () => {
+  describe('stack tag changes', () => {
+    const template = {
+      Resources: {
+        Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'old' }] } },
+      },
+    };
+
+    function changeSet(...targets: NonNullable<ResourceChangeDetail['Target']>[]): DescribeChangeSetOutput {
+      return {
+        $metadata: {},
+        Changes: [{
+          Type: 'Resource',
+          ResourceChange: {
+            Action: 'Modify',
+            LogicalResourceId: 'Topic',
+            ResourceType: 'AWS::SNS::Topic',
+            Replacement: 'False',
+            Scope: ['Tags'],
+            Details: targets.map(Target => ({ Target, Evaluation: 'Static' })),
+          },
+        }],
+      };
+    }
+
+    test('shows multiple stack tag changes alongside a resource tag change', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const result = fullDiff(template, updated, changeSet(
+        { Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: '123', AfterValue: '456', RequiresRecreation: 'Never' },
+        { Attribute: 'Tags', Path: '/Tags/1', AfterValue: '{"Key":"added","Value":"new"}', RequiresRecreation: 'Never' },
+        { Attribute: 'Tags', Path: '/Tags/2', BeforeValue: '{"Key":"removed","Value":"old"}', RequiresRecreation: 'Never' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges['Stack tags'].oldValue).toEqual({
+        '/Tags/0/Value': '123',
+        '/Tags/2': { Key: 'removed', Value: 'old' },
+      });
+      expect(topic.otherChanges['Stack tags'].newValue).toEqual({
+        '/Tags/0/Value': '456',
+        '/Tags/1': { Key: 'added', Value: 'new' },
+      });
+    });
+
+    test('reports removal of all stack tags even when the templates match', () => {
+      const result = fullDiff(template, template, changeSet(
+        {
+          Attribute: 'Tags',
+          Path: '/Tags',
+          BeforeValue: '[{"Key":"stack","Value":"old"}]',
+          AttributeChangeType: 'Remove',
+          RequiresRecreation: 'Never',
+        },
+        { Attribute: 'Tags', BeforeValue: 'ambiguous' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.isUpdate).toBe(true);
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+      expect(topic.otherChanges['Stack tags'].oldValue).toEqual({ '/Tags': [{ Key: 'stack', Value: 'old' }] });
+      expect(topic.otherChanges['Stack tags'].newValue).toBeUndefined();
+    });
+
+    test('reports a tag change when CloudFormation supplies no values', () => {
+      const result = fullDiff(template, template, changeSet({ Attribute: 'Tags', RequiresRecreation: 'Never' }));
+      expect(result.resources.get('Topic').otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+    });
+
+    test('does not report a resource tag as a stack tag', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const result = fullDiff(template, updated, changeSet(
+        { Attribute: 'Tags', Path: '/Properties/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges).toEqual({});
+
+      const ambiguous = fullDiff(template, updated, changeSet({ Attribute: 'Tags' })).resources.get('Topic');
+      expect(ambiguous.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+    });
+
+    test('reports no differences for matching templates and an empty change set', () => {
+      expect(fullDiff(template, template, { $metadata: {}, Changes: [] }).resources.differenceCount).toBe(0);
+    });
+  });
+
   test('changeset overrides spec replacements', () => {
     // GIVEN
     const currentTemplate = {

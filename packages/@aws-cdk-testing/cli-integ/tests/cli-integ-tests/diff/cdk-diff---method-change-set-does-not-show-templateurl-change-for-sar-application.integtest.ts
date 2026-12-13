@@ -17,7 +17,9 @@ integTest(
     await fixture.cdkDeploy('sar-application');
 
     // WHEN - diff the unchanged app using a change set
-    const diff = await fixture.cdk(['diff', '--method=change-set', stackName]);
+    const diff = await fixture.cdk(['diff', '--method=change-set', stackName], {
+      modEnv: { DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags) },
+    });
 
     // THEN
     expect(diff).not.toContain('TemplateURL');
