@@ -140,11 +140,13 @@ describe('socket timeout', () => {
     ['SSMClient', ssm, (s: SDK) => s.ssm()],
   ])('gives %s the long hold value', (name, module: any, build) => {
     const spy = jest.spyOn(module, name).mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
+    try {
+      build(sdk);
 
-    build(sdk);
-
-    expect((spy.mock.calls[0][0] as any).requestHandler).toEqual({ ...sdkRequestHandler(agent), socketTimeout: 900_000 });
-    spy.mockRestore();
+      expect((spy.mock.calls[0][0] as any).requestHandler).toEqual({ ...sdkRequestHandler(agent), socketTimeout: 900_000 });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test.each([
@@ -167,11 +169,13 @@ describe('socket timeout', () => {
     ['CloudWatchLogsClient', logs, (s: SDK) => s.cloudWatchLogs()],
   ])('keeps the shared value for %s', (name, module: any, build) => {
     const spy = jest.spyOn(module, name).mockImplementation(() => ({ middlewareStack: { add: jest.fn() } }) as any);
+    try {
+      build(sdk);
 
-    build(sdk);
-
-    expect((spy.mock.calls[0][0] as any).requestHandler).toEqual(sdkRequestHandler(agent));
-    spy.mockRestore();
+      expect((spy.mock.calls[0][0] as any).requestHandler).toEqual(sdkRequestHandler(agent));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
