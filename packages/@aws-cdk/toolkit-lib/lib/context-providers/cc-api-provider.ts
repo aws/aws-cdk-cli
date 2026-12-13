@@ -5,7 +5,7 @@ import type { ICloudControlClient, SdkProvider } from '../api/aws-auth/private';
 import { initContextProviderSdk } from '../api/aws-auth/private';
 import type { ContextProviderPlugin } from '../api/plugin';
 import { ContextProviderError, NoResultsFoundError } from '../toolkit/toolkit-error';
-import { findJsonValue, getResultObj } from '../util';
+import { getResultObj } from '../util';
 
 export class CcApiContextProviderPlugin implements ContextProviderPlugin {
   constructor(private readonly aws: SdkProvider) {
@@ -119,7 +119,7 @@ export class CcApiContextProviderPlugin implements ContextProviderPlugin {
             .map(foundResourceFromCcApi)
             .filter((r) => {
               return Object.entries(propertyMatch).every(([propPath, expected]) => {
-                const actual = findJsonValue(r.properties, propPath);
+                const actual = propertyAtPath(r.properties, propPath);
                 return propertyMatchesFilter(actual, expected);
               });
             }),
@@ -156,6 +156,13 @@ function foundResourceFromCcApi(desc: ResourceDescription): FoundResource {
     identifier: desc.Identifier ?? '*MISSING*',
     properties: JSON.parse(desc.Properties ?? '{}'),
   };
+}
+
+/**
+ * Get the value at a '.'-delimited property path, or `undefined` if the resource does not have it
+ */
+function propertyAtPath(properties: unknown, path: string): unknown {
+  return path.split('.').reduce((obj: any, key) => obj?.[key], properties);
 }
 
 /**

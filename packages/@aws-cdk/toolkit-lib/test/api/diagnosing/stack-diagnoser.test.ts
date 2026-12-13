@@ -296,6 +296,78 @@ describe('CloudFormationStackDiagnoser', () => {
       expect(fakeTracer.stackCalls.length + fakeTracer.resourceCalls.length).toBeGreaterThan(0);
     });
 
+    test('explains a nested change set that exceeds the resources per operation quota', async () => {
+      fakeCfn.createStackSync({ StackName: 'ParentStack', StackStatus: 'UPDATE_COMPLETE' });
+      fakeCfn.createStackSync({ StackName: 'NestedStack', StackStatus: 'UPDATE_COMPLETE' });
+      fakeCfn.createChangeSetSync({
+        StackName: 'NestedStack',
+        ChangeSetName: 'nested-cs',
+        Status: 'FAILED',
+        StatusReason: 'Limit on the number of resources in a single stack operation exceeded',
+      });
+
+      const nestedCsId = fakeCfn.accessStack('NestedStack').changeSets[0].id;
+
+      fakeCfn.createChangeSetSync({
+        StackName: 'ParentStack',
+        ChangeSetName: 'parent-cs',
+        Status: 'FAILED',
+        StatusReason: `Nested change set ${nestedCsId} was not successfully created: Currently in FAILED.`,
+        Changes: [{
+          Type: 'Resource',
+          ResourceChange: {
+            Action: 'Modify',
+            LogicalResourceId: 'NestedStackResource',
+            ResourceType: 'AWS::CloudFormation::Stack',
+            PhysicalResourceId: 'NestedStack',
+            ChangeSetId: nestedCsId,
+          },
+        }],
+      });
+
+      const diagnosis = await makeDiagnoser().diagnoseFromFresh('ParentStack');
+
+      const problem = assertProblem(diagnosis);
+      expect(problem.problems[0].additionalContext).toEqual([
+        expect.objectContaining({ source: 'CloudFormation quota' }),
+      ]);
+      expect(() => diagnosis.throwOnError()).toThrow(/Split the change into several smaller deployments/);
+    });
+
+    test('does not add quota context to other nested change set failures', async () => {
+      fakeCfn.createStackSync({ StackName: 'ParentStack', StackStatus: 'UPDATE_COMPLETE' });
+      fakeCfn.createStackSync({ StackName: 'NestedStack', StackStatus: 'UPDATE_COMPLETE' });
+      fakeCfn.createChangeSetSync({
+        StackName: 'NestedStack',
+        ChangeSetName: 'nested-cs',
+        Status: 'FAILED',
+        StatusReason: 'Some nested error',
+      });
+
+      const nestedCsId = fakeCfn.accessStack('NestedStack').changeSets[0].id;
+
+      fakeCfn.createChangeSetSync({
+        StackName: 'ParentStack',
+        ChangeSetName: 'parent-cs',
+        Status: 'FAILED',
+        StatusReason: `Nested change set ${nestedCsId} failed`,
+        Changes: [{
+          Type: 'Resource',
+          ResourceChange: {
+            Action: 'Modify',
+            LogicalResourceId: 'NestedStackResource',
+            ResourceType: 'AWS::CloudFormation::Stack',
+            PhysicalResourceId: 'NestedStack',
+            ChangeSetId: nestedCsId,
+          },
+        }],
+      });
+
+      const problem = assertProblem(await makeDiagnoser().diagnoseFromFresh('ParentStack'));
+
+      expect(problem.problems[0].additionalContext).toBeUndefined();
+    });
+
     test('finds the failed nested change set on a later page, describing without property values', async () => {
       // GIVEN - the parent change set lists the failed nested stack on its second page
       fakeCfn.createStackSync({ StackName: 'ParentStack', StackStatus: 'CREATE_COMPLETE' });

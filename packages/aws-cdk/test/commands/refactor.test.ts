@@ -366,6 +366,19 @@ describe('refusals', () => {
     );
   });
 
+  test.each([
+    ['uses the old mappings key', { mappings: [{ account: ACCOUNT, region: REGION, resources: { 'Stack1.OldName': 'Stack1.NewName' } }] }],
+    ['has an empty environments value', { environments: '' }],
+    ['has an entry without resources', { environments: [{ account: ACCOUNT, region: REGION }] }],
+  ])('an override file that %s is rejected before doing anything', async (_, content) => {
+    const toolkit = await makeToolkit([{ stackName: 'Stack1', env: ENV, template: { Resources: {} } }]);
+    const overrideFile = writeOverrideFile(content);
+
+    await expect(toolkit.refactor({ dryRun: true, overrideFile })).rejects.toThrow(
+      "Expected an 'environments' array",
+    );
+  });
+
   test('a refactor that adds or removes resources is rejected', async () => {
     givenDeployedStacks({ Stack1: { Resources: { MyBucket: bucket('Stack1/MyBucket/Resource') } } });
 

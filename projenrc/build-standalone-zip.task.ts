@@ -34,7 +34,7 @@ async function main() {
 
     // Zip up the `node_modules/` directory
     const zipFileName = 'aws-cdk-cli.zip';
-    cp.execSync(`zip -q -r ${zipFileName} node_modules/`, { cwd: outdir, stdio: ['ignore', 'inherit', 'inherit'] });
+    cp.execSync(`zip -q -r -y ${zipFileName} node_modules/`, { cwd: outdir, stdio: ['ignore', 'inherit', 'inherit'] });
 
     await fs.mkdir('dist/standalone', { recursive: true });
     await fs.rm(path.join('dist/standalone/', zipFileName), { force: true });

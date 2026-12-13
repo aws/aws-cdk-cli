@@ -37,6 +37,7 @@ const MIGRATE_SUPPORTED_LANGUAGES: readonly string[] = cdk_from_cfn.supported_la
  * @param stack - The yaml or json template for the stack
  * @param language - The language to generate the CDK app in
  * @param outputPath - The path at which to generate the CDK app
+ * @returns The path to the generated stack file, or to the zip file when `compress` is set
  */
 export async function generateCdkApp(
   ioHelper: IoHelper,
@@ -45,7 +46,7 @@ export async function generateCdkApp(
   language: string,
   outputPath?: string,
   compress?: boolean,
-): Promise<void> {
+): Promise<string> {
   const resolvedOutputPath = path.join(outputPath ?? process.cwd(), stackName);
   const formattedStackName = decamelize(stackName);
 
@@ -91,7 +92,9 @@ export async function generateCdkApp(
     if (compress) {
       await zipDirectory(resolvedOutputPath, `${resolvedOutputPath}.zip`);
       fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
+      return `${resolvedOutputPath}.zip`;
     }
+    return stackFileName;
   } catch (error) {
     fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
     throw error;
@@ -468,6 +471,13 @@ export function printBar(width: number, progress: number) {
  */
 export async function printDots(message: string, timeoutx4: number) {
   if (!process.env.MIGRATE_INTEG_TEST) {
+    if (!process.stdout.isTTY) {
+      // The dots are animated by rewriting the line, which needs a terminal. Show only the message for the same amount of time.
+      rewriteLine(message);
+      await new Promise((resolve) => setTimeout(resolve, 4 * timeoutx4));
+      return;
+    }
+
     rewriteLine(message + ' .');
     await new Promise((resolve) => setTimeout(resolve, timeoutx4));
 
@@ -483,15 +493,37 @@ export async function printDots(message: string, timeoutx4: number) {
 }
 
 /**
+ * The last message `rewriteLine` wrote to an output that is not a terminal.
+ */
+let lastLineWithoutTerminal: string | undefined;
+
+/**
+ * Forgets the last message `rewriteLine` wrote to an output that is not a terminal.
+ *
+ * @internal For tests only.
+ */
+export function resetRewriteLine() {
+  lastLineWithoutTerminal = undefined;
+}
+
+/**
  * Rewrites the current line on the console and writes a new message to it.
  * This is a helper funciton for printDots and printBar.
+ *
+ * Only a terminal can rewrite a line. When the output is not a terminal, for example in CI or when it is redirected
+ * to a file, the message is written on a line of its own instead, unless it repeats the previous message.
  *
  * @param message - The message to display
  */
 export function rewriteLine(message: string) {
-  process.stdout.clearLine(0);
-  process.stdout.cursorTo(0);
-  process.stdout.write(message);
+  if (process.stdout.isTTY) {
+    process.stdout.clearLine(0);
+    process.stdout.cursorTo(0);
+    process.stdout.write(message);
+  } else if (message !== lastLineWithoutTerminal) {
+    lastLineWithoutTerminal = message;
+    process.stdout.write(`${message}\n`);
+  }
 }
 
 /**
@@ -827,9 +859,21 @@ export class CfnTemplateGeneratorProvider {
     }
     resourceList = deduplicateResources(resourceList);
 
-    return process.env.MIGRATE_INTEG_TEST
-      ? resourceIdentifiers(resourceList)
-      : resourceIdentifiers(excludeManaged(resourceList));
+    if (process.env.MIGRATE_INTEG_TEST) {
+      return resourceIdentifiers(resourceList);
+    }
+
+    const unmanagedResources = excludeManaged(resourceList);
+    if (unmanagedResources.length === 0) {
+      const matching = filters.length > 0
+        ? `All ${resourceList.length} resources matching filters ${filters.join(' ')}`
+        : `All ${resourceList.length} scanned resources`;
+      throw new ToolkitError(
+        'NoUnmanagedResourcesFound',
+        `${matching} are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.`,
+      );
+    }
+    return resourceIdentifiers(unmanagedResources);
   }
 
   /**

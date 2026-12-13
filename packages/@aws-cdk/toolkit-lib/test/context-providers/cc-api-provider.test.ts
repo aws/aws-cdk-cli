@@ -216,6 +216,31 @@ test.each([
   expect(results.length).toEqual(0);
 });
 
+test('propertyMatch does not match resources that lack the property', async () => {
+  // GIVEN
+  mockCloudControlClient.on(ListResourcesCommand).resolves({
+    ResourceDescriptions: [
+      { Identifier: 'standalone-db', Properties: '{"DBInstanceArn":"arn:aws:rds:us-east-1:123456789012:db:standalone-db"}' },
+      { Identifier: 'null-endpoint-db', Properties: '{"DBInstanceArn":"arn:aws:rds:us-east-1:123456789012:db:null-endpoint-db","DBClusterIdentifier":"my-cluster","Endpoint":null}' },
+      { Identifier: 'no-endpoint-db', Properties: '{"DBInstanceArn":"arn:aws:rds:us-east-1:123456789012:db:no-endpoint-db","DBClusterIdentifier":"my-cluster"}' },
+      { Identifier: 'cluster-db', Properties: '{"DBInstanceArn":"arn:aws:rds:us-east-1:123456789012:db:cluster-db","DBClusterIdentifier":"my-cluster","Endpoint":{"Port":"5432"}}' },
+    ],
+  });
+
+  // WHEN
+  const results = await provider.getValue({
+    account: '123456789012',
+    region: 'us-east-1',
+    typeName: 'AWS::RDS::DBInstance',
+    propertyMatch: { 'DBClusterIdentifier': 'my-cluster', 'Endpoint.Port': '5432' },
+    propertiesToReturn: ['DBInstanceArn'],
+  });
+
+  // THEN
+  expect(results).toEqual([
+    { DBInstanceArn: 'arn:aws:rds:us-east-1:123456789012:db:cluster-db', Identifier: 'cluster-db' },
+  ]);
+});
 
 test.each([
   ['at-least-one'],

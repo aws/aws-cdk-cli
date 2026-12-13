@@ -4,6 +4,7 @@ import type { ChangeSetResourceError } from './changeset-error-fetcher';
 import { ChangeSetResourceErrorFetcher } from './changeset-error-fetcher';
 import { attributedCloudTrailContexts, investigateStackViaCloudTrail } from './cloudtrail-investigation';
 import { Diagnosis } from './diagnosis';
+import { explainKnownError } from './known-errors';
 import { investigateResource } from './resource-investigation';
 import type { AdditionalDiagnosticContext, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
 import type { ICloudFormationClient, SDK } from '../aws-auth/sdk';
@@ -464,6 +465,7 @@ export class CloudFormationStackDiagnoser {
 
     const allContext = [
       ...hookContext,
+      ...explainKnownError(err),
       ...additionalContext,
       ...(err.warnings?.length ? [{ source: 'Warnings', messages: err.warnings }] : []),
     ];

@@ -3,6 +3,7 @@ import type { MappingGroup } from '..';
 import type { SdkProvider } from '../../../api/aws-auth/sdk-provider';
 import { groupStacks, RefactoringContext } from '../../../api/refactoring';
 import { ToolkitError } from '../../../toolkit/toolkit-error';
+import { isObject } from '../../../util';
 
 export function parseMappingGroups(s: string) {
   const mappingGroups = doParse();
@@ -27,11 +28,11 @@ export function parseMappingGroups(s: string) {
 
   function doParse(): MappingGroup[] {
     const content = JSON.parse(s);
-    if (content.environments || !Array.isArray(content.environments)) {
-      return content.environments;
-    } else {
-      throw new ToolkitError('MissingEnvironmentsArray', "Expected an 'environments' array");
+    const environments = content?.environments;
+    if (!Array.isArray(environments) || !environments.every((group) => isObject(group?.resources))) {
+      throw new ToolkitError('MissingEnvironmentsArray', "Expected an 'environments' array whose entries each have a 'resources' object");
     }
+    return environments;
   }
 }
 

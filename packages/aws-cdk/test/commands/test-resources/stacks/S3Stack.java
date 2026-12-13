@@ -39,7 +39,7 @@ class GoodJavaStack extends Stack {
                         .build())
                 .build();
 
-        s3Bucket.applyRemovalPolicy(RemovalPolicy.RETAIN);
+        s3Bucket.getCfnOptions().setDeletionPolicy(CfnDeletionPolicy.RETAIN);
 
         this.websiteUrl = s3Bucket.getAttrWebsiteUrl();
         CfnOutput.Builder.create(this, "CfnOutputWebsiteURL")

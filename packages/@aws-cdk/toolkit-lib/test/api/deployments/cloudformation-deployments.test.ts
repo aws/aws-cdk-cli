@@ -1,6 +1,7 @@
 import { AssetManifest } from '@aws-cdk/cdk-assets-lib';
 import {
   ContinueUpdateRollbackCommand,
+  DeleteChangeSetCommand,
   DescribeStackEventsCommand,
   type DescribeStackEventsCommandInput,
   DescribeStacksCommand,
@@ -195,6 +196,58 @@ test('prepareStack returns undefined for non-success results', async () => {
 
   // THEN
   expect(result).toBeUndefined();
+});
+
+test('prepareStack deletes an empty change set when the caller will execute', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: true,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+    changeSet: { ChangeSetName: 'my-cs', Status: 'FAILED' },
+  });
+  givenStacks({ boop: { template: {} } });
+
+  // WHEN
+  const result = await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set', changeSetName: 'my-cs' },
+    willExecuteChangeSet: true,
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommandTimes(DeleteChangeSetCommand, 1);
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(DeleteChangeSetCommand, { StackName: 'boop', ChangeSetName: 'my-cs' });
+  expect(result).toEqual(expect.objectContaining({ noOp: true }));
+  expect(result?.changeSet).toBeUndefined();
+});
+
+test('prepareStack makes no CloudFormation calls for an unchanged stack', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: true,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+  });
+  givenStacks({ boop: { template: {} } });
+  const lookup = jest.spyOn(CloudFormationStack, 'lookup');
+
+  // WHEN
+  await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set' },
+    willExecuteChangeSet: true,
+  });
+
+  // THEN
+  expect(lookup).not.toHaveBeenCalled();
+  expect(mockCloudFormationClient).not.toHaveReceivedCommand(DeleteChangeSetCommand);
 });
 
 test('prepareStack forwards stackEventPollingInterval to cleanupChangeSet as the stabilization interval', async () => {

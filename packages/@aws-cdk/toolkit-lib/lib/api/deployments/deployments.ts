@@ -483,9 +483,10 @@ export class Deployments {
     // Clean up empty change sets that are about to be superseded by the
     // executing second phase. A user-requested --no-execute keeps its change
     // set even when empty: the change set is the user's final artifact.
-    if (result.noOp && options.willExecuteChangeSet) {
+    if (result.noOp && result.changeSet && options.willExecuteChangeSet) {
       const changeSetName = options.deploymentMethod.changeSetName ?? DEFAULT_DEPLOY_CHANGE_SET_NAME;
       await this.cleanupChangeSet(options.stack, changeSetName, options.stackEventPollingInterval);
+      return { ...result, changeSet: undefined };
     }
 
     return result;
