@@ -255,7 +255,10 @@ function deleteDirectoryOnRelease(lock: IReadLock, directory: string): IReadLock
  * with TypeScript type definitions to use it in aws-cdk, so returning an
  * explicit cleanup function is easier.
  *
- * Shell execution has a lower per-variable limit on Windows because cmd.exe ignores larger inherited variables.
+ * On Windows, cmd.exe ignores inherited variables longer than 8191 characters.
+ * Use a conservative byte budget for shell execution.
+ *
+ * @see https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/command-line-string-limitation
  */
 export function writeContextToEnv(env: Env, context: Context, mode: 'shell' | 'process') {
   let contextOverflowLocation = null;
