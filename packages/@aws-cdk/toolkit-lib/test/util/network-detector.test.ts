@@ -32,7 +32,7 @@ describe('NetworkDetector', () => {
     };
 
     mockRequest.mockImplementation((_url, _options, callback) => {
-      setTimeout(() => callback({ statusCode: 200 }), 0);
+      setTimeout(() => callback({ statusCode: 200, resume: jest.fn() }), 0);
       return mockReq;
     });
 
@@ -44,6 +44,27 @@ describe('NetworkDetector', () => {
     expect(result).toBe(true); // Should return true for successful HTTP response
   });
 
+  test('consumes the response so a keep-alive socket is released', async () => {
+    const mockReq = {
+      on: jest.fn(),
+      end: jest.fn(),
+      destroy: jest.fn(),
+    };
+    const res = { statusCode: 200, resume: jest.fn() };
+
+    mockRequest.mockImplementation((_url, _options, callback) => {
+      setTimeout(() => callback(res), 0);
+      return mockReq;
+    });
+
+    mockFs.existsSync.mockReturnValue(false);
+    (mockFs.ensureFile as jest.Mock).mockResolvedValue(undefined);
+    (mockFs.writeJSON as jest.Mock).mockResolvedValue(undefined);
+
+    await NetworkDetector.hasConnectivity();
+    expect(res.resume).toHaveBeenCalled();
+  });
+
   test('returns false when server responds with server error', async () => {
     const mockReq = {
       on: jest.fn(),
@@ -52,7 +73,7 @@ describe('NetworkDetector', () => {
     };
 
     mockRequest.mockImplementation((_url, _options, callback) => {
-      setTimeout(() => callback({ statusCode: 500 }), 0);
+      setTimeout(() => callback({ statusCode: 500, resume: jest.fn() }), 0);
       return mockReq;
     });
 
@@ -110,7 +131,7 @@ describe('NetworkDetector', () => {
     };
 
     mockRequest.mockImplementation((_url, _options, callback) => {
-      setTimeout(() => callback({ statusCode: 200 }), 0);
+      setTimeout(() => callback({ statusCode: 200, resume: jest.fn() }), 0);
       return mockReq;
     });
 
@@ -133,7 +154,7 @@ describe('NetworkDetector', () => {
     };
 
     mockRequest.mockImplementation((_url, _options, callback) => {
-      setTimeout(() => callback({ statusCode: 200 }), 0);
+      setTimeout(() => callback({ statusCode: 200, resume: jest.fn() }), 0);
       return mockReq;
     });
 
@@ -153,7 +174,7 @@ describe('NetworkDetector', () => {
     };
 
     mockRequest.mockImplementation((_url, _options, callback) => {
-      setTimeout(() => callback({ statusCode: 200 }), 0);
+      setTimeout(() => callback({ statusCode: 200, resume: jest.fn() }), 0);
       return mockReq;
     });
 

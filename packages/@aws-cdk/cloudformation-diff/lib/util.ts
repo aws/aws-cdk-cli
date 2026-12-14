@@ -59,3 +59,17 @@ export function flatMap<T, U>(xs: T[], f: (x: T) => U[]): U[] {
   }
   return ret;
 }
+
+/**
+ * The `Defined in` header, if the resource that defines a change is shown
+ */
+export function definedInHeader(describeSource: ((logicalId: string) => string) | undefined): string[] {
+  return describeSource ? ['Defined in'] : [];
+}
+
+/**
+ * The `Defined in` cell for the resource that defines a change, if the resource is shown
+ */
+export function definedIn(logicalId: string | undefined, describeSource: ((logicalId: string) => string) | undefined): string[] {
+  return describeSource ? [logicalId ? describeSource(logicalId) : ''] : [];
+}

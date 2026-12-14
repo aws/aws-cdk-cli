@@ -326,6 +326,21 @@ export interface DeployOptions extends BaseDeployOptions {
   readonly parameters?: StackParameters;
 
   /**
+   * Changes to leave out of the `any-change`, `broadening` and `destructive` checks, as `[CHECKS=]RESOURCE[#PROPERTY]` values
+   *
+   * `RESOURCE` is a resource type (it contains `::`) or a construct path that starts with the stack, and `PROPERTY`
+   * is a property path such as `Code.S3Key`. Both are globs. `CHECKS` is a comma-separated list of `any-change`,
+   * `broadening` and `destructive` that the value applies to, and defaults to all of them.
+   *
+   * The checks decide whether there are any changes, permission changes that broaden access, and changes that
+   * replace, delete or orphan a resource. Their results are reported in the `checks` field of the deploy confirmation request (`CDK_TOOLKIT_I5060`).
+   * The diff still shows all changes.
+   *
+   * @default - no changes are allowed
+   */
+  readonly allowChange?: string[];
+
+  /**
    * Path to file where stack outputs will be written after a successful deploy as JSON
    * @default - Outputs are not written to any file
    */

@@ -95,11 +95,16 @@ describe('constructs version', () => {
     const commonEnv = { ...process.env, CDK_DISABLE_VERSION_CHECK: '1', CI: 'true', TERM: 'dumb', NO_COLOR: '1' };
     const execOptions = { timeout: 30_000, killSignal: 9 };
 
-    await execAsync(`node ${cdkBin} init app --language typescript --project-name awesome-app --generate-only`, {
-      cwd: workDir,
-      env: commonEnv,
-      ...execOptions,
-    });
+    try {
+      await execAsync(`node ${cdkBin} init app --language typescript --project-name awesome-app --generate-only`, {
+        cwd: workDir,
+        env: commonEnv,
+        ...execOptions,
+      });
+    } catch (err: any) {
+      // With CI=true the CLI logs to stdout, which the default error message leaves out
+      throw new Error(`cdk init failed (code: ${err.code}, signal: ${err.signal}, killed: ${err.killed})\nstdout:\n${err.stdout}\nstderr:\n${err.stderr}`);
+    }
 
     const stackFile = await fs.readFile(path.join(workDir, 'lib', 'awesome-app-stack.ts'), 'utf-8');
     expect(stackFile).toContain('export class AwesomeAppStack');

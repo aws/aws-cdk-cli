@@ -116,6 +116,14 @@ export const IO = {
     description: 'The diff for a single stack',
     interface: 'StackDiff',
   }),
+  CDK_TOOLKIT_W4003: make.warn({
+    code: 'CDK_TOOLKIT_W4003',
+    description: 'The diff of a stack includes changes that broaden permissions',
+  }),
+  CDK_TOOLKIT_I4004: make.info({
+    code: 'CDK_TOOLKIT_I4004',
+    description: 'The security changes of a stack that broaden permissions, shown before its diff',
+  }),
 
   // 4: Drift (45xx - 49xx)
   CDK_TOOLKIT_I4500: make.trace<StackSelectionDetails>({

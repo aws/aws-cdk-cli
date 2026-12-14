@@ -57,7 +57,7 @@ jobs:
         run: corepack enable
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: lts/*
           package-manager-cache: false
@@ -125,7 +125,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -141,6 +141,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -158,7 +159,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -257,7 +258,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -273,6 +274,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -290,7 +292,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -379,7 +381,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -395,6 +397,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -412,7 +415,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -498,7 +501,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -514,6 +517,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -531,7 +535,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -631,7 +635,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -647,6 +651,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -664,7 +669,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -791,7 +796,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -807,6 +812,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -824,7 +830,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -965,7 +971,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -981,6 +987,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -998,7 +1005,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1129,7 +1136,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -1145,6 +1152,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1162,7 +1170,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1290,7 +1298,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -1306,6 +1314,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1323,7 +1332,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1465,7 +1474,7 @@ jobs:
           path: .projen
       - name: Setup Node.js
         id: setup_node_js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -1481,6 +1490,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1498,7 +1508,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.2
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
