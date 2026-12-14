@@ -314,6 +314,49 @@ describe('CloudFormationStackDiagnoser', () => {
           containing: 'Could not retrieve additional details about the validation failure',
           level: 'warn',
         });
+        // the next step is spelled out, same as for the change set path
+        ioHost.expectMessage({
+          containing: "re-bootstrap your environment by running 'cdk bootstrap'",
+          level: 'warn',
+        });
+      });
+
+      test('the warning shows the current bootstrap version when it can be looked up', async () => {
+        createValidationFailedStack();
+        mockCloudFormationClient.on(DescribeEventsCommand).rejects(new Error('not authorized to perform: cloudformation:DescribeEvents'));
+        const diagnoser = new CloudFormationStackDiagnoser({
+          sdk,
+          sourceTracer: fakeTracer,
+          ioHelper: ioHost.asHelper('diagnose'),
+          topLevelStackHierarchicalId: 'TestStack',
+          envResources: { lookupToolkit: jest.fn().mockResolvedValue({ version: 29 }) } as any,
+        });
+
+        await diagnoser.diagnoseFromFresh('MyStack');
+
+        ioHost.expectMessage({
+          containing: 'Bootstrap toolkit stack version 30 or later is needed; current version: 29.',
+          level: 'warn',
+        });
+      });
+
+      test('the warning says the bootstrap version is unknown when it cannot be looked up', async () => {
+        createValidationFailedStack();
+        mockCloudFormationClient.on(DescribeEventsCommand).rejects(new Error('not authorized to perform: cloudformation:DescribeEvents'));
+        const diagnoser = new CloudFormationStackDiagnoser({
+          sdk,
+          sourceTracer: fakeTracer,
+          ioHelper: ioHost.asHelper('diagnose'),
+          topLevelStackHierarchicalId: 'TestStack',
+          envResources: { lookupToolkit: jest.fn().mockRejectedValue(new Error('no toolkit stack')) } as any,
+        });
+
+        await diagnoser.diagnoseFromFresh('MyStack');
+
+        ioHost.expectMessage({
+          containing: 'Bootstrap toolkit stack version 30 or later is needed; current version: unknown.',
+          level: 'warn',
+        });
       });
     });
 

@@ -1,7 +1,7 @@
 import type { ChangeSetSummary, HookResultSummary, Stack } from '@aws-sdk/client-cloudformation';
 import { ChangeSetStatus, ChangeType, DetailedStatus } from '@aws-sdk/client-cloudformation';
 import type { ChangeSetResourceError } from './changeset-error-fetcher';
-import { ChangeSetResourceErrorFetcher, resourceErrorFromOperationEvent } from './changeset-error-fetcher';
+import { ChangeSetResourceErrorFetcher, describeEventsUnavailableAdvice, resourceErrorFromOperationEvent } from './changeset-error-fetcher';
 import { attributedCloudTrailContexts, investigateStackViaCloudTrail } from './cloudtrail-investigation';
 import { Diagnosis } from './diagnosis';
 import { explainKnownError } from './known-errors';
@@ -294,7 +294,8 @@ export class CloudFormationStackDiagnoser {
         .filter((ev) => ev.EventType === 'VALIDATION_ERROR')
         .map(resourceErrorFromOperationEvent);
     } catch (e: any) {
-      await this.props.ioHelper.defaults.warn(`Could not retrieve additional details about the validation failure (${e.message}). Make sure you have permissions to call the DescribeEvents API.`);
+      const advice = await describeEventsUnavailableAdvice(this.props.envResources);
+      await this.props.ioHelper.defaults.warn(`Could not retrieve additional details about the validation failure (${e.message}). ${advice}`);
       return [];
     }
   }
