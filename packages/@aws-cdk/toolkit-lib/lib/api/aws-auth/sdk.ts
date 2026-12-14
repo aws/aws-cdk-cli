@@ -1267,6 +1267,7 @@ export class SDK {
   }
 
   public s3(): IS3Client {
+    // keeps the shared 300 s socket timeout: every S3 body here is on disk or in memory, or read straight through
     const client = applyMiddleware(new S3Client({
       ...this.config,
       // Use path-style addressing for explicit opt-in or loopback endpoints.
