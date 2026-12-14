@@ -1,5 +1,6 @@
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import chalk from 'chalk';
+import { ChangeAllowance } from '../../../lib/api/diff/allow-change';
 import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
 
 function stripAnsi(s: string): string {
@@ -490,6 +491,23 @@ describe('termination protection', () => {
       '\n' +
       '(CDK metadata changes were hidden, run cdk diff --strict to show)',
     );
+  });
+
+  test('counts the change for the checks, even when every template change is allowed', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: {},
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: { terminationProtection: false },
+      },
+      allowChange: new ChangeAllowance(['AWS::SQS::Queue']),
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result).toEqual(expect.objectContaining({ numStacksWithChanges: 1, numStacksWithCheckedChanges: 1 }));
+    expect(formatter.allowedChanges('any-change')).toHaveLength(1);
   });
 
   test('shows the stack header and change in quiet mode', () => {
