@@ -286,6 +286,94 @@ describe('CloudFormationStackDiagnoser', () => {
         expect(fakeTracer.resourceCalls.map((c) => c.logicalId)).toEqual(['BucketA', 'BucketB']);
       });
 
+      test('queries and traces against the nested stack when the nested stack failed validation', async () => {
+        const opNested = 'op-nested-dddd';
+        fakeCfn.createStackSync({ StackName: 'RootStack', StackStatus: 'ROLLBACK_COMPLETE' });
+        fakeCfn.createStackSync({ StackName: 'NestedChild', StackStatus: 'CREATE_FAILED' });
+        const root = fakeCfn.accessStack('RootStack');
+        const nested = fakeCfn.accessStack('NestedChild');
+
+        // The root stack's events, newest first: its resource for the nested stack, then the rollback
+        root.events.unshift({
+          StackId: root.id,
+          StackName: 'RootStack',
+          EventId: 'root-create-in-progress',
+          LogicalResourceId: 'RootStack',
+          PhysicalResourceId: root.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_IN_PROGRESS',
+          OperationId: opCreate,
+          Timestamp: new Date('2026-06-25T18:32:10Z'),
+        });
+        root.events.unshift({
+          StackId: root.id,
+          StackName: 'RootStack',
+          EventId: 'nested-resource-in-progress',
+          LogicalResourceId: 'NestedResource',
+          PhysicalResourceId: nested.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_IN_PROGRESS',
+          OperationId: opCreate,
+          Timestamp: new Date('2026-06-25T18:32:11Z'),
+        });
+        root.events.unshift({
+          StackId: root.id,
+          StackName: 'RootStack',
+          EventId: 'nested-resource-failed',
+          LogicalResourceId: 'NestedResource',
+          PhysicalResourceId: nested.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_FAILED',
+          OperationId: opCreate,
+          Timestamp: new Date('2026-06-25T18:32:13Z'),
+        });
+        root.events.unshift({
+          StackId: root.id,
+          StackName: 'RootStack',
+          EventId: 'root-rollback-complete',
+          LogicalResourceId: 'RootStack',
+          PhysicalResourceId: root.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'ROLLBACK_COMPLETE',
+          OperationId: opRollback,
+          Timestamp: new Date('2026-06-25T18:32:16Z'),
+        });
+
+        // The nested stack failed validation in its own operation, which has its own ID
+        nested.events.unshift({
+          StackId: nested.id,
+          StackName: 'NestedChild',
+          EventId: 'nested-validation-failed',
+          LogicalResourceId: 'NestedChild',
+          PhysicalResourceId: nested.id,
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_FAILED',
+          ResourceStatusReason: 'Validation failed with 1 error(s). Call DescribeEvents to retrieve the full list of issues.',
+          DetailedStatus: 'VALIDATION_FAILED',
+          OperationId: opNested,
+          Timestamp: new Date('2026-06-25T18:32:12Z'),
+        });
+        nested.operationEvents.push(
+          validationError(opNested, 'NestedBucket', 'Resource of type \'AWS::S3::Bucket\' with identifier \'n\' already exists.', '/Resources/NestedBucket'),
+        );
+        fakeTracer.traceToReturn = { constructPath: 'Root/Nested/Bucket/Resource', creationStackTrace: ['new Bucket (/app/lib/nested.ts:5:3)'] };
+
+        const result = await makeDiagnoser().diagnoseFromFresh('RootStack');
+
+        const problem = assertProblem(result);
+        expect(problem.problems).toEqual([
+          expect.objectContaining({
+            logicalId: 'NestedBucket',
+            stackArn: nested.id,
+            parentStackLogicalIds: ['NestedResource'],
+            sourceTrace: fakeTracer.traceToReturn,
+          }),
+        ]);
+        expect(fakeTracer.resourceCalls).toEqual([
+          { stackName: nested.id, nestedStackLogicalIds: ['NestedResource'], logicalId: 'NestedBucket' },
+        ]);
+      });
+
       test('reports no problem when DescribeEvents has no validation errors for the operation', async () => {
         createValidationFailedStack();
 

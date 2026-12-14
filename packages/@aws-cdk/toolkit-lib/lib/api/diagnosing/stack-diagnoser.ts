@@ -255,14 +255,16 @@ export class CloudFormationStackDiagnoser {
     // that already exists). That produces no resource-level events in the stack event stream, only a
     // generic stack-level "Validation failed" event marked with the `VALIDATION_FAILED` detailed status.
     // The per-resource details are in `DescribeEvents`, queried by the operation that failed.
-    const validationFailedOperationId = polled
-      .map((e) => e.event)
-      .find((ev) => ev.DetailedStatus === DetailedStatus.VALIDATION_FAILED && ev.OperationId)?.OperationId;
-    if (poller.errors.isEmpty() && validationFailedOperationId) {
-      const validationErrors = await this.fetchOperationValidationErrors(stack, validationFailedOperationId);
+    //
+    // The polled events can also come from nested stacks, and a nested stack's operation has its own
+    // ID. So the event says which stack to query and which template to trace the errors against.
+    const validationFailed = polled.find((e) => e.event.DetailedStatus === DetailedStatus.VALIDATION_FAILED && e.event.OperationId);
+    if (poller.errors.isEmpty() && validationFailed) {
+      const failedStackId = validationFailed.event.StackId ?? stack.StackId ?? '';
+      const validationErrors = await this.fetchOperationValidationErrors(failedStackId, validationFailed.event.OperationId!);
       if (validationErrors.length > 0) {
-        const stackId = stack.StackId ?? '';
-        const resourceErrors = validationErrors.map((e) => resourceErrorFromEarlyValidationError(stackId, this.parentStackLogicalIds, e));
+        const parentLogicalIds = validationFailed.parentStackLogicalIds;
+        const resourceErrors = validationErrors.map((e) => resourceErrorFromEarlyValidationError(failedStackId, parentLogicalIds, e));
         return Diagnosis.problem(
           {
             type: 'deployment',
@@ -283,10 +285,10 @@ export class CloudFormationStackDiagnoser {
    * Best effort: if the API call fails (for example for lack of permissions), warn and
    * return an empty list so the caller falls back to the generic error.
    */
-  private async fetchOperationValidationErrors(stack: Stack, operationId: string): Promise<ChangeSetResourceError[]> {
+  private async fetchOperationValidationErrors(stackId: string, operationId: string): Promise<ChangeSetResourceError[]> {
     try {
       const events = await this.cfn.paginatedDescribeEvents({
-        StackName: stack.StackId!,
+        StackName: stackId,
         OperationId: operationId,
         Filters: { FailedEvents: true },
       });
