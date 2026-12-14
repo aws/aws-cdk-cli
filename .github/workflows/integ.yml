@@ -141,6 +141,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -273,6 +274,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -395,6 +397,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -514,6 +517,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -647,6 +651,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -807,6 +812,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -981,6 +987,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1145,6 +1152,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1306,6 +1314,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
@@ -1481,6 +1490,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli-integ"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: Prepare Verdaccio
         id: prepare_verdaccio
         run: chmod +x .projen/prepare-verdaccio.sh && .projen/prepare-verdaccio.sh
