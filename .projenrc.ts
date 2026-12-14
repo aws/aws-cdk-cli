@@ -371,6 +371,7 @@ const repoProject = new yarn.Monorepo({
         run: [
           'git config --global user.name "aws-cdk-cli"',
           'git config --global user.email "noreply@example.com"',
+          'git config --global init.defaultBranch main',
         ].join('\n'),
       },
     ],

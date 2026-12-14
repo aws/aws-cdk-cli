@@ -34,6 +34,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: build
         run: yarn projen build
       - name: Find mutations
