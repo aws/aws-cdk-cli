@@ -44,6 +44,30 @@ test('get value without private zone', async () => {
   });
 });
 
+test('domain name is matched case-insensitively', async () => {
+  // GIVEN: Route 53 always returns zone names in lowercase
+  mockRoute53Client.on(ListHostedZonesByNameCommand).resolves({
+    HostedZones: [{
+      Id: 'foo',
+      Name: 'mixed.example.com.',
+      CallerReference: 'xyz',
+    }],
+  });
+
+  // WHEN
+  const result = await new HostedZoneContextProviderPlugin(mockSDK, mockMsg).getValue({
+    domainName: 'Mixed.Example.COM',
+    account: '1234',
+    region: 'rgn',
+  });
+
+  expect(result).toEqual({
+    Id: 'foo',
+    Name: 'mixed.example.com.',
+  });
+  expect(mockRoute53Client).toHaveReceivedCommandWith(ListHostedZonesByNameCommand, { DNSName: 'mixed.example.com' });
+});
+
 test('get value with private zone', async () => {
   // GIVEN
   mockRoute53Client.on(ListHostedZonesByNameCommand).resolves({

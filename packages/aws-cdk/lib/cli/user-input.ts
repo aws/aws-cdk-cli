@@ -855,6 +855,13 @@ export interface DeployOptions {
   readonly requireApproval?: string;
 
   /**
+   * Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for
+   *
+   * @default - undefined
+   */
+  readonly allowChange?: Array<string>;
+
+  /**
    * ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.
    *
    * @default - undefined
@@ -1535,6 +1542,13 @@ export interface DiffOptions {
    * @default - undefined
    */
   readonly failOn?: string;
+
+  /**
+   * Allow a change, so that it does not make the diff fail: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for
+   *
+   * @default - undefined
+   */
+  readonly allowChange?: Array<string>;
 
   /**
    * Whether to compare against the template with Transforms already processed

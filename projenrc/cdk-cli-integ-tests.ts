@@ -91,6 +91,7 @@ function gitIdentityStep(): github.workflows.JobStep {
     run: [
       'git config --global user.name "aws-cdk-cli-integ"',
       'git config --global user.email "noreply@example.com"',
+      'git config --global init.defaultBranch main',
     ].join('\n'),
   };
 }

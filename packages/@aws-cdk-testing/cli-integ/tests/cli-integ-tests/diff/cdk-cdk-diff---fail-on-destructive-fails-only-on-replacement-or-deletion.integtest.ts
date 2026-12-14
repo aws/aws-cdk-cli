@@ -35,8 +35,8 @@ integTest(
       allowErrExit: true,
     });
     expect(destructiveDiff).toContain('Found 2 destructive change(s)');
-    expect(destructiveDiff).toMatch(/: AWS::SQS::Queue ReplacedQueue ReplacedQueue\w+ will be replaced/);
-    expect(destructiveDiff).toMatch(/: AWS::SQS::Queue RemovedQueue RemovedQueue\w+ will be destroyed/);
+    expect(destructiveDiff).toMatch(/: AWS::SQS::Queue \S+\/ReplacedQueue ReplacedQueue\w+ will be replaced/);
+    expect(destructiveDiff).toMatch(/: AWS::SQS::Queue \S+\/RemovedQueue RemovedQueue\w+ will be destroyed/);
     expect(destructiveDiff).not.toMatch(/UpdatedQueue\w* will be/);
 
     // The same diff succeeds without the option
