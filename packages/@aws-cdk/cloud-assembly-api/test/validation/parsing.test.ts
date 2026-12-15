@@ -95,6 +95,9 @@ describe('isSuppressibleViolation', () => {
     ['a fatal violation', { severity: 'fatal' }, false],
     ['a fatal violation in any casing', { severity: 'FATAL' }, false],
     ['an error annotation', { severity: 'error', ruleMetadata: { 'cdk:annotation': 'true' } }, false],
+    // Nor a finding that came out of a deployment. No acknowledgement mechanism, must not advertise one.
+    ['a deploy-time warning', { severity: 'warning', ruleMetadata: { 'cdk:fromDeploy': 'true' } }, false],
+    ['a deploy-time finding without a severity', { ruleMetadata: { 'cdk:fromDeploy': 'true' } }, false],
   ])('%s -> %s', (_what, violation, expected) => {
     expect(isSuppressibleViolation(violation)).toBe(expected);
   });

@@ -653,6 +653,7 @@ class FullCloudFormationDeployment {
       templates: await this.changeSetTemplates(),
     }).waitAndThrowOnProblem({
       diagnoser: this.diagnoser,
+      stackArtifact: this.stackArtifact,
     });
   }
 
