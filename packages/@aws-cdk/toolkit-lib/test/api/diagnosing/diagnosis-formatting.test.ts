@@ -1,8 +1,9 @@
 import type { DiagnosedStack, StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
 import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
-import { hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
+import { formatEarlyValidationViolations, hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
 import type { ActionLessMessage } from '../../../lib/api/io/private';
 import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
+import { testStack } from '../../_helpers/assembly';
 
 function toDiagnosis(result: StackDiagnosis): Diagnosis {
   switch (result.type) {
@@ -367,6 +368,109 @@ describe('StackDiagnosis.throwOnError', () => {
       deploymentErrorCode: 'ErrorDiagnosisFailed',
       message: 'could not look',
     }));
+  });
+});
+
+describe('formatEarlyValidationViolations', () => {
+  const stack = testStack({ stackName: 'MyStack' });
+
+  const problemWithWarning = Diagnosis.problem(
+    { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
+    [tracedError({ logicalId: 'BadPolicy', message: 'Required property [PolicyDocument] not found', errorCode: 'PropertyValidation' })],
+  ).withWarnings([
+    tracedError({ logicalId: 'MyBucket', message: 'Bucket name may already be taken', errorCode: 'NameConflictValidation' }),
+  ]).result;
+
+  test('renders problems as fatal violations and warnings as warning violations', () => {
+    const violations = formatEarlyValidationViolations(problemWithWarning, stack, {});
+
+    expect(violations).toEqual([
+      expect.objectContaining({ severity: 'fatal', ruleName: 'PropertyValidation' }),
+      expect.objectContaining({ severity: 'warning', ruleName: 'NameConflictValidation' }),
+    ]);
+  });
+
+  test('marks every violation as coming from a deployment when asked', () => {
+    const violations = formatEarlyValidationViolations(problemWithWarning, stack, { fromDeploy: true });
+
+    expect(violations.map((v) => v.ruleMetadata)).toEqual([
+      { 'cdk:fromDeploy': 'true' },
+      { 'cdk:fromDeploy': 'true' },
+    ]);
+  });
+
+  test('leaves the deployment marker off by default, so `cdk validate` warnings stay acknowledgeable', () => {
+    const violations = formatEarlyValidationViolations(problemWithWarning, stack, {});
+
+    expect(violations.map((v) => v.ruleMetadata)).toEqual([undefined, undefined]);
+  });
+
+  test('drops the warnings but keeps the problems when warnings are hidden', () => {
+    const violations = formatEarlyValidationViolations(problemWithWarning, stack, { removeWarnings: true });
+
+    expect(violations).toEqual([
+      expect.objectContaining({ severity: 'fatal', ruleName: 'PropertyValidation' }),
+    ]);
+  });
+
+  test('a healthy diagnosis contributes nothing but its warnings', () => {
+    const diagnosis = Diagnosis.noProblem().withWarnings([tracedError({ message: 'Bucket name may already be taken' })]).result;
+
+    const violations = formatEarlyValidationViolations(diagnosis, stack, { fromDeploy: true });
+
+    expect(violations).toEqual([expect.objectContaining({ severity: 'warning' })]);
+  });
+
+  test('a diagnosis that itself failed contributes nothing', () => {
+    // There are no problems to report on an `error-diagnosing` result, and reading `problems` off
+    // of it must not blow up.
+    const diagnosis = Diagnosis.errorDiagnosing('could not reach DescribeEvents').result;
+
+    expect(formatEarlyValidationViolations(diagnosis, stack, { fromDeploy: true })).toEqual([]);
+  });
+
+  test('a diagnosis with nothing at all yields no violations', () => {
+    expect(formatEarlyValidationViolations(Diagnosis.noProblem().result, stack, { fromDeploy: true })).toEqual([]);
+  });
+});
+
+describe('throwOnError({ detailsReportedSeparately })', () => {
+  const earlyValidationFailure = Diagnosis.problem(
+    { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
+    [tracedError({ logicalId: 'BadPolicy', message: 'Required property [PolicyDocument] not found' })],
+  );
+
+  test('an early validation failure throws the caption only, leaving the details to the report', () => {
+    expect(() => earlyValidationFailure.throwOnError({ detailsReportedSeparately: true })).toThrow(expect.objectContaining({
+      message: 'Early validation failed for change set cdk-deploy-cs',
+      deploymentErrorCode: 'EarlyValidationFailure',
+    }));
+  });
+
+  test.each([undefined, { detailsReportedSeparately: false }])('an early validation failure throws the details with %p', (options) => {
+    expect(() => earlyValidationFailure.throwOnError(options)).toThrow(/Required property \[PolicyDocument\] not found/);
+  });
+
+  test('a change set failure keeps its details: they are not reported separately', () => {
+    const diagnosis = Diagnosis.problem(
+      { type: 'change-set', changeSetName: 'cdk-deploy-cs', changeSetStatus: 'FAILED', statusReason: 'Template error' },
+      [tracedError({ message: 'Invalid property' })],
+    );
+
+    expect(() => diagnosis.throwOnError({ detailsReportedSeparately: true })).toThrow(/Invalid property/);
+  });
+
+  test('a deployment failure keeps its details: they are not reported separately', () => {
+    const diagnosis = Diagnosis.problem(
+      { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
+      [tracedError({ message: 'Access Denied' })],
+    );
+
+    expect(() => diagnosis.throwOnError({ detailsReportedSeparately: true })).toThrow(/Access Denied/);
+  });
+
+  test('a healthy diagnosis still does not throw', () => {
+    expect(() => Diagnosis.noProblem().throwOnError({ detailsReportedSeparately: true })).not.toThrow();
   });
 });
 

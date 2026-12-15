@@ -571,6 +571,11 @@ export const IO = {
     description: 'Online validation could not be completed for a stack',
   }),
 
+  CDK_TOOLKIT_I9602: make.info({
+    code: 'CDK_TOOLKIT_I9602',
+    description: 'Online validation failed',
+  }),
+
   // Notices
   CDK_TOOLKIT_I0100: make.info({
     code: 'CDK_TOOLKIT_I0100',

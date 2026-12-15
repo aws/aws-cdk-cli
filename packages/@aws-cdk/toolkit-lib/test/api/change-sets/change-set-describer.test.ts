@@ -1,9 +1,12 @@
 import type { DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
 import { DescribeChangeSetCommand } from '@aws-sdk/client-cloudformation';
+import type { TracedResourceError } from '../../../lib/actions/diagnose';
 import type { ICloudFormationClient } from '../../../lib/api/aws-auth/private';
 import type { ChangeSetDescriberProps } from '../../../lib/api/change-sets';
 import { ChangeSetDescriber } from '../../../lib/api/change-sets';
+import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
 import type { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
+import { testStack } from '../../_helpers/assembly';
 import { jsonWithStackName, parameterValueChange } from '../../_helpers/json-parameter';
 import { MockSdk, mockCloudFormationClient, restoreSdkMocksToDefault } from '../../_helpers/mock-sdk';
 import { TestIoHost } from '../../_helpers/test-io-host';
@@ -11,6 +14,27 @@ import { TestIoHost } from '../../_helpers/test-io-host';
 const ioHost = new TestIoHost();
 const ioHelper = ioHost.asHelper('diff');
 const diagnoser = { diagnoseChangeSet: async () => ({ type: 'no-problem' }) } as unknown as CloudFormationStackDiagnoser;
+
+/**
+ * A diagnoser that always returns the given diagnosis, whatever the change set looks like.
+ */
+function diagnoserReturning(diagnosis: Diagnosis): CloudFormationStackDiagnoser {
+  return { diagnoseChangeSet: async () => diagnosis } as unknown as CloudFormationStackDiagnoser;
+}
+
+function tracedError(overrides: Partial<TracedResourceError> = {}): TracedResourceError {
+  return {
+    stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/my-stack/guid',
+    topLevelStackHierarchicalId: 'my-stack',
+    parentStackLogicalIds: [],
+    logicalId: 'MyBucket',
+    resourceType: 'AWS::S3::Bucket',
+    message: 'bucket name may be taken',
+    errorCode: 'NameConflictValidation',
+    sourceTrace: undefined,
+    ...overrides,
+  };
+}
 
 /**
  * The warning CloudFormation adds to `StatusReason` when it dropped data from a response that was
@@ -384,6 +408,148 @@ describe('ChangeSetDescriber', () => {
 
     // THEN - changes from both pages are present
     expect(description.Changes?.map((c) => c.ResourceChange?.LogicalResourceId).sort()).toEqual(['First', 'Second']);
+  });
+
+  describe('waitAndThrowOnProblem', () => {
+    const stackArtifact = testStack({ stackName: 'my-stack' });
+
+    const failedChangeSet: Partial<DescribeChangeSetCommandOutput> = {
+      Status: 'FAILED',
+      StatusReason: '(AWS::EarlyValidation::SomeError). Blah blah blah.',
+      ChangeSetName: 'my-change-set',
+      Changes: [],
+    };
+
+    const problem = Diagnosis.problem(
+      { type: 'early-validation', changeSetName: 'my-change-set' },
+      [tracedError({ logicalId: 'MyQueue', resourceType: 'AWS::SQS::Queue', message: 'Required property [QueueName] not found', errorCode: 'PropertyValidation' })],
+    );
+
+    const warning = tracedError({ logicalId: 'MyBucket', message: 'bucket name may be taken' });
+
+    /**
+     * An IoHost that strips the ANSI codes the validation report formatter adds, so the assertions
+     * can look at the rendered text.
+     */
+    let reportHost: TestIoHost;
+
+    /**
+     * The validation report of the findings, as the user would see it.
+     */
+    function reportedViolations(): string | undefined {
+      return reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_I9602')?.message;
+    }
+
+    beforeEach(() => {
+      reportHost = new TestIoHost('info', true);
+      mockCloudFormationClient.on(DescribeChangeSetCommand).resolves(failedChangeSet);
+    });
+
+    function reportingDescriber() {
+      return describer({ ioHelper: reportHost.asHelper('deploy') });
+    }
+
+    test('reports the findings of a failed change set as a validation report', async () => {
+      // WHEN
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(problem),
+        stackArtifact,
+      })).rejects.toThrow();
+
+      // THEN - the finding, at fatal severity, attributed to the resource it came from
+      expect(reportedViolations()).toContain('FATAL Required property [QueueName] not found (CloudFormation)');
+      expect(reportedViolations()).toContain('my-stack/MyQueue (MyQueue)');
+    });
+
+    test('the reported findings are not presented as acknowledgeable', async () => {
+      // GIVEN - currently cannot acknowledge warnings is deploy, `--hide-online-warnings` only for validate
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(problem.withWarnings([warning])),
+        stackArtifact,
+      })).rejects.toThrow();
+
+      // THEN
+      expect(reportedViolations()).toContain('Rule CloudFormation::PropertyValidation');
+      expect(reportedViolations()).toContain('Rule CloudFormation::NameConflictValidation');
+      expect(reportedViolations()).not.toContain('--hide-online-warnings');
+    });
+
+    test('throws the caption only, because the details went out in the report', async () => {
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(problem),
+        stackArtifact,
+      })).rejects.toThrow(expect.objectContaining({
+        message: 'Early validation failed for change set my-change-set',
+        deploymentErrorCode: 'PropertyValidation',
+      }));
+    });
+
+    test('reports the warnings of a change set that failed to create, alongside its problems', async () => {
+      // WHEN
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(problem.withWarnings([warning])),
+        stackArtifact,
+      })).rejects.toThrow();
+
+      // THEN - both severities, the fatal one first
+      expect(reportedViolations()).toContain('FATAL Required property [QueueName] not found');
+      expect(reportedViolations()).toContain('WARNING bucket name may be taken');
+    });
+
+    test('reports the warnings of a change set that was created successfully, without failing', async () => {
+      // GIVEN - a change set that created fine but whose events carried a WARN-level finding
+      mockCloudFormationClient.on(DescribeChangeSetCommand).resolves({ Status: 'CREATE_COMPLETE', ChangeSetName: 'my-change-set', Changes: [] });
+
+      // WHEN
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(Diagnosis.noProblem().withWarnings([warning])),
+        stackArtifact,
+      })).resolves.toBeDefined();
+
+      // THEN
+      expect(reportedViolations()).toContain('WARNING bucket name may be taken');
+    });
+
+    test('reports the findings before throwing', async () => {
+      // GIVEN - a caller that renders messages as they arrive sees nothing if we throw first
+      let notifiedBeforeThrow = false;
+
+      // WHEN
+      await reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(problem),
+        stackArtifact,
+      }).catch(() => {
+        notifiedBeforeThrow = reportHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_I9602');
+      });
+
+      // THEN
+      expect(notifiedBeforeThrow).toBe(true);
+    });
+
+    test('reports nothing for a change set that created cleanly', async () => {
+      // GIVEN
+      mockCloudFormationClient.on(DescribeChangeSetCommand).resolves({ Status: 'CREATE_COMPLETE', ChangeSetName: 'my-change-set', Changes: [] });
+
+      // WHEN
+      await reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(Diagnosis.noProblem()),
+        stackArtifact,
+      });
+
+      // THEN
+      expect(reportedViolations()).toBeUndefined();
+    });
+
+    test('reports nothing when the diagnosis itself failed', async () => {
+      // WHEN
+      await expect(reportingDescriber().waitAndThrowOnProblem({
+        diagnoser: diagnoserReturning(Diagnosis.errorDiagnosing('could not reach DescribeEvents')),
+        stackArtifact,
+      })).rejects.toThrow('could not reach DescribeEvents');
+
+      // THEN
+      expect(reportedViolations()).toBeUndefined();
+    });
   });
 });
 

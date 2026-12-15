@@ -271,6 +271,7 @@ async function createChangeSetAndCleanup(
       templates: { deployed: options.deployedTemplate, generated: options.stack.template },
     }).waitAndThrowOnProblem({
       diagnoser: options.diagnoser,
+      stackArtifact: options.stack,
     });
   } catch (e) {
     // Surface why the change set failed. createDiffChangeSet (the only caller)

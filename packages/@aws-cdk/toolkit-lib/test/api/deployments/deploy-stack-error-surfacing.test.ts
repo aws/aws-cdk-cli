@@ -118,6 +118,51 @@ test('a failing update of an existing stack still reports the CloudFormation fai
   await expect(deployment).rejects.not.toThrow(/does not hold a stack/);
 });
 
+describe('a change set that fails early validation', () => {
+  // An IoHost that strips the ANSI codes the validation report formatter adds, so the assertions
+  // can look at the rendered text.
+  let reportHost: TestIoHost;
+
+  beforeEach(() => {
+    reportHost = new TestIoHost('info', true);
+    fakeCfn.createStackSync({ StackName: 'freshstack' });
+    fakeCfn.overrideEarlyValidationErrors = [
+      {
+        logicalId: 'Bad',
+        resourceType: 'Test::Fake::Resource',
+        validationStatusReason: 'Resource already exists',
+        validationPath: '/Resources/Bad',
+        validationName: 'NAME_CONFLICT_VALIDATION',
+      },
+    ];
+  });
+
+  function failingDeployment() {
+    return advanceTime(deployStack({
+      ...standardDeployStackArguments(FAILING_STACK),
+      deploymentMethod: { method: 'change-set' },
+    }, reportHost.asHelper('deploy')));
+  }
+
+  test('reports its findings as a validation report', async () => {
+    // WHEN
+    await expect(failingDeployment()).rejects.toThrow();
+
+    // THEN - the finding is attributed to the resource it came from, and named by its rule rather
+    // than offered up for acknowledgement (there is no way to acknowledge it on a deployment)
+    const report = reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_I9602');
+    expect(report?.message).toContain('FATAL Resource already exists (CloudFormation)');
+    expect(report?.message).toContain('freshstack/Bad (Bad)');
+    expect(report?.message).not.toContain('--hide-online-warnings');
+  });
+
+  test('fails with the caption, leaving the findings to the report', async () => {
+    // GIVEN - the findings are reported separately, so repeating them in the error would print
+    // every one of them twice
+    await expect(failingDeployment()).rejects.toThrow(/^Early validation failed for change set /);
+  });
+});
+
 test('a failed lookup while diagnosing leaves the deployment error intact', async () => {
   // GIVEN - describing the deployed stack fails while we are trying to diagnose why the deployment
   // failed. Diagnosis is best-effort, so this must not replace the deployment error.
