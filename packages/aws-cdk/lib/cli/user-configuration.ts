@@ -390,16 +390,18 @@ async function parseStringContextListToObject(ioHelper: IoHelper, argv: Argument
   const context: any = {};
 
   for (const assignment of (argv as any).context || []) {
-    const parts = assignment.split(/=(.*)/, 2);
-    if (parts.length === 2) {
-      await ioHelper.defaults.debug('CLI argument context: %s=%s', parts[0], parts[1]);
-      if (parts[0].match(/^aws:.+/)) {
+    const separator = assignment.indexOf('=');
+    if (separator !== -1) {
+      const key = assignment.slice(0, separator);
+      const value = assignment.slice(separator + 1);
+      await ioHelper.defaults.debug('CLI argument context: %s=%s', key, value);
+      if (key.match(/^aws:.+/)) {
         throw new ToolkitError(
           'ReservedContextPrefix',
-          `User-provided context cannot use keys prefixed with 'aws:', but ${parts[0]} was provided.`,
+          `User-provided context cannot use keys prefixed with 'aws:', but ${key} was provided.`,
         );
       }
-      context[parts[0]] = parts[1];
+      context[key] = value;
     } else {
       await ioHelper.defaults.warn(
         'Context argument is not an assignment (key=value): %s',
@@ -434,12 +436,14 @@ async function parseStringTagsListToObject(
   const tags: Tag[] = [];
 
   for (const assignment of nonEmptyTags) {
-    const parts = assignment.split(/=(.*)/, 2);
-    if (parts.length === 2) {
-      await ioHelper.defaults.debug('CLI argument tags: %s=%s', parts[0], parts[1]);
+    const separator = assignment.indexOf('=');
+    if (separator !== -1) {
+      const key = assignment.slice(0, separator);
+      const value = assignment.slice(separator + 1);
+      await ioHelper.defaults.debug('CLI argument tags: %s=%s', key, value);
       tags.push({
-        Key: parts[0],
-        Value: parts[1],
+        Key: key,
+        Value: value,
       });
     } else {
       await ioHelper.defaults.warn('Tags argument is not an assignment (key=value): %s', assignment);

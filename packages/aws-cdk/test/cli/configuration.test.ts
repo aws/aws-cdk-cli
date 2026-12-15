@@ -26,6 +26,16 @@ test('can parse string context from command line arguments with equals sign in v
   expect(settings2.get(['context']).foo).toEqual( 'bar=');
 });
 
+test('can parse string context from command line arguments with newlines in value', async () => {
+  // GIVEN
+  const settings = await commandLineArgumentsToSettings(ioHelper, { context: ['pem=line1\nline2\n', 'foo=bar\r\nbaz', 'cr=a\rb'], _: [Command.DEPLOY] });
+
+  // THEN
+  expect(settings.get(['context']).pem).toEqual('line1\nline2\n');
+  expect(settings.get(['context']).foo).toEqual('bar\r\nbaz');
+  expect(settings.get(['context']).cr).toEqual('a\rb');
+});
+
 describe('the debug flags map to separate debugApp/debugCli settings', () => {
   // The `debugApp` setting gates the CDK_DEBUG environment variable.
   // `--debug` implies both targets (resolved during argument parsing);
@@ -77,6 +87,15 @@ test('can parse tag values from command line arguments with equals sign in value
   // THEN
   expect(settings1.get(['tags']).find((tag: Tag) => tag.Key === 'foo').Value).toEqual('=bar=');
   expect(settings2.get(['tags']).find((tag: Tag) => tag.Key === 'foo').Value).toEqual('bar=');
+});
+
+test('can parse tag values from command line arguments with newlines in value', async () => {
+  // GIVEN
+  const settings = await commandLineArgumentsToSettings(ioHelper, { tags: ['note=a\nb\n', 'other=c\r\nd'], _: [Command.DEPLOY] });
+
+  // THEN
+  expect(settings.get(['tags']).find((tag: Tag) => tag.Key === 'note').Value).toEqual('a\nb\n');
+  expect(settings.get(['tags']).find((tag: Tag) => tag.Key === 'other').Value).toEqual('c\r\nd');
 });
 
 test('bundling stacks defaults to an empty list', async () => {
