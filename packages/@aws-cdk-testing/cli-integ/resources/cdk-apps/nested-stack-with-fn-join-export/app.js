@@ -1,5 +1,5 @@
 const cdk = require('aws-cdk-lib');
-const { aws_cloudformation: cfn, aws_sns: sns, aws_ssm: ssm } = cdk;
+const { aws_sns: sns, aws_ssm: ssm } = cdk;
 
 /**
  * When IncludeNestedStacks is true, CloudFormation validates all nested stacks
@@ -8,7 +8,7 @@ const { aws_cloudformation: cfn, aws_sns: sns, aws_ssm: ssm } = cdk;
  * "duplicate Export names" error when 2+ such exports exist across nested stacks.
  */
 
-class NestedStackWithFnJoinExports extends cfn.NestedStack {
+class NestedStackWithFnJoinExports extends cdk.NestedStack {
   constructor(scope, id, props) {
     super(scope, id, props);
     const topic = new sns.Topic(this, 'Topic');

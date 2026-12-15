@@ -1,13 +1,12 @@
 if (process.env.PACKAGE_LAYOUT_VERSION === '1') {
-  var cfn = require('@aws-cdk/aws-cloudformation');
+  var { NestedStack } = require('@aws-cdk/aws-cloudformation');
   var sns = require('@aws-cdk/aws-sns');
   var { Stack, CfnParameter } = require('@aws-cdk/core');
 } else {
   var {
-    aws_cloudformation: cfn,
     aws_sns: sns,
   } = require('aws-cdk-lib');
-  var { Stack, CfnParameter } = require('aws-cdk-lib');
+  var { Stack, CfnParameter, NestedStack } = require('aws-cdk-lib');
 }
 
 class StackWithNestedStack extends Stack {
@@ -17,7 +16,7 @@ class StackWithNestedStack extends Stack {
   }
 }
 
-class MyNestedStack extends cfn.NestedStack {
+class MyNestedStack extends NestedStack {
   constructor(scope, id) {
     super(scope, id);
 
@@ -25,7 +24,7 @@ class MyNestedStack extends cfn.NestedStack {
   }
 }
 
-class DoublyNestedStack extends cfn.NestedStack {
+class DoublyNestedStack extends NestedStack {
   constructor(scope, id) {
     super(scope, id);
 
@@ -50,7 +49,7 @@ class StackWithNestedStackUsingParameters extends Stack {
   }
 }
 
-class MyNestedStackUsingParameters extends cfn.NestedStack {
+class MyNestedStackUsingParameters extends NestedStack {
   constructor(scope, id, props) {
     super(scope, id, props);
 

@@ -489,7 +489,7 @@ class LambdaStack extends cdk.Stack {
     });
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler'
     });
@@ -542,7 +542,7 @@ class DriftableStack extends cdk.Stack {
     });
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler',
       description: 'This is my function!',
@@ -612,7 +612,7 @@ class SessionTagsStack extends cdk.Stack {
 
     // Lambda Function to test AssetPublishingRole
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler'
     });
@@ -653,7 +653,7 @@ class LambdaHotswapStack extends cdk.Stack {
     super(parent, id, props);
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler',
       description: process.env.DYNAMIC_LAMBDA_PROPERTY_VALUE ?? "description",

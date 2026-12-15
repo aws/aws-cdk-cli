@@ -1,5 +1,4 @@
-const { Stack, App } = require('aws-cdk-lib/core');
-const { NestedStack } = require('aws-cdk-lib/aws-cloudformation');
+const { Stack, App, NestedStack } = require('aws-cdk-lib/core');
 const iam = require('aws-cdk-lib/aws-iam');
 const sns = require('aws-cdk-lib/aws-sns');
 
