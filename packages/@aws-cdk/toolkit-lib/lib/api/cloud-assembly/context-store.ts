@@ -38,9 +38,9 @@ export interface IContextStore {
  *
  * - Any context values passed to the constructor (expected
  *   to come from the command line, treated as ephemeral).
- * - The `context` key in `<appDirectory>/cdk.json` (or `cdk.yaml`).
+ * - The `context` key in the first of `<appDirectory>/cdk.json`, `cdk.yaml` or `cdk.yml` that exists.
  * - `<appDirectory>/cdk.context.json`.
- * - The `context` key in `~/.cdk.json` (or `~/.cdk.yaml`).
+ * - The `context` key in the first of `~/.cdk.json`, `~/.cdk.yaml` or `~/.cdk.yml` that exists.
  *
  * Updates will be written to `<appDirectory>/cdk.context.json`.
  */
