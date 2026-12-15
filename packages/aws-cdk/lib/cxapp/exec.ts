@@ -9,7 +9,7 @@ import type { IoHelper } from '../../lib/api-private';
 import type { SdkProvider, IReadLock } from '../api';
 import { RWLock, guessExecutable, prepareDefaultEnvironment, writeContextToEnv, synthParametersFromSettings, execInChildProcess } from '../api';
 import type { Configuration } from '../cli/user-configuration';
-import { PROJECT_CONFIG, USER_DEFAULTS } from '../cli/user-configuration';
+import { PROJECT_CONFIG, PROJECT_CONFIG_YAML, USER_DEFAULTS, USER_DEFAULTS_YAML } from '../cli/user-configuration';
 import { tryReadJson } from '../cli/util/fs-util';
 import { versionNumber } from '../cli/version';
 
@@ -50,7 +50,7 @@ export async function execProgram(aws: SdkProvider, ioHelper: IoHelper, config: 
 
   let app = config.settings.get(['app']);
   if (!app) {
-    throw new ToolkitError('AppRequired', `--app is required either in command-line, in ${PROJECT_CONFIG} or in ${USER_DEFAULTS}`);
+    throw new ToolkitError('AppRequired', `--app is required either in command-line, in ${PROJECT_CONFIG} (or ${PROJECT_CONFIG_YAML}) or in ${USER_DEFAULTS} (or ${USER_DEFAULTS_YAML})`);
   }
 
   // bypass "synth" if app points to a cloud assembly

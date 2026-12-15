@@ -227,5 +227,9 @@ describe('setConfigValues', () => {
       app: 'node bin/app.js',
       context: { 'a-flag': true },
     });
+    // The commented-out entries are the whole point of using YAML
+    const after = await fs.readFile(p('cdk.yaml'), 'utf-8');
+    expect(after).toContain('# flags');
+    expect(after).toContain('# "a-flag": false');
   });
 });

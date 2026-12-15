@@ -134,7 +134,7 @@ export class FlagOperations {
 
     const isUsingTsNode = this.app.includes('ts-node');
     if (isUsingTsNode && !this.app.includes('-T') && !this.app.includes('--transpileOnly')) {
-      await this.ioHelper.defaults.info('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to cdk.json\'s "app" command to make this operation faster.');
+      await this.ioHelper.defaults.info('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to the "app" command in your CDK configuration file to make this operation faster.');
     }
 
     const unconfiguredFlags = this.flags.filter(flag =>

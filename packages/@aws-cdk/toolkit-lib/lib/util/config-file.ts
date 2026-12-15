@@ -180,7 +180,11 @@ export async function setConfigValues(
     // which setIn cannot descend into
     const parent = doc.getIn(keyPath, true);
     if (yaml.isScalar(parent) && parent.value == null) {
-      doc.setIn(keyPath, doc.createNode({}));
+      const replacement = doc.createNode({}) as yaml.YAMLMap;
+      // Entries commented out under the key are attached to the null scalar, and would be lost with it
+      replacement.comment = parent.comment;
+      replacement.commentBefore = parent.commentBefore;
+      doc.setIn(keyPath, replacement);
     }
     for (const [key, value] of Object.entries(values)) {
       doc.setIn([...keyPath, key], value);
