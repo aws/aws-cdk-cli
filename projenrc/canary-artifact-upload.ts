@@ -16,11 +16,23 @@ export interface CanaryArtifactUploadProps {
   readonly cliPackageName: string;
 
   /**
+   * The workspace directory of the `@aws-cdk-testing/cli-integ` package, relative
+   * to the repo root (e.g. `packages/@aws-cdk-testing/cli-integ`). The packed
+   * tarball is expected at `<integWorkspaceDirectory>/dist/js/*.tgz`.
+   */
+  readonly integWorkspaceDirectory: string;
+
+  /**
+   * The nx package name of the integ tests to build/pack (e.g. `@aws-cdk-testing/cli-integ`).
+   */
+  readonly integPackageName: string;
+
+  /**
    * The name (or GitHub expression) of the shared S3 bucket in the cdk-ops /
-   * canary account to upload the CLI tarball to.
+   * canary account to upload the tarballs to.
    *
    * The bucket is owned by cdk-ops (its `CanaryArtifacts` bucket) and grants
-   * the repo OIDC role write access to the `cli/*` prefix.
+   * the repo OIDC role write access to the `cli/*` and `cli-integ/*` prefixes.
    */
   readonly bucketName: string;
 
@@ -28,7 +40,7 @@ export interface CanaryArtifactUploadProps {
    * The role (or GitHub expression) to assume via OIDC for the upload. This is
    * the dedicated canary publishing role in the cdk-ops account. Its trust
    * policy must trust this repo's GitHub OIDC provider directly, and it must be
-   * granted `s3:PutObject` on the bucket's `cli/*` prefix.
+   * granted `s3:PutObject` on the bucket's `cli/*` and `cli-integ/*` prefixes.
    */
   readonly roleToAssume: string;
 
@@ -47,25 +59,32 @@ export interface CanaryArtifactUploadProps {
 }
 
 /**
- * Emits the CLI artifact consumed by the cdk-ops daily Windows canary.
+ * Emits the CLI and integ test artifacts consumed by the cdk-ops daily Windows canary.
  *
- * On every push to `main`, this builds + packs the `aws-cdk` CLI and uploads,
- * to a shared S3 bucket in the cdk-ops account:
+ * On every push to `main`, this builds + packs the `aws-cdk` CLI and the
+ * `@aws-cdk-testing/cli-integ` tests, and uploads, to a shared S3 bucket in the
+ * cdk-ops account:
  *
- *   - `cli/<sha>.tgz`     -- the packed npm tarball for the built commit
- *   - `cli/latest.json`   -- `{ sha, cliVersion, builtAt }` pointer object
+ *   - `cli/<sha>.tgz`       -- the packed npm tarball of the CLI for the built commit
+ *   - `cli-integ/<sha>.tgz` -- the packed npm tarball of the integ tests for the same commit
+ *   - `cli/latest.json`     -- `{ sha, cliVersion, builtAt }` pointer object
  *
- * The cdk-ops canary reads `cli/latest.json`, downloads `cli/<sha>.tgz`, and
- * runs `run-suite --cli-version=<tarball> --framework-version=latest
- * cli-integ-tests` on Windows. The tarball MUST be the real `npm pack` output
- * for `aws-cdk` (installable from a path), which is what the build produces at
- * `<cliWorkspaceDirectory>/dist/js/*.tgz`.
+ * The cdk-ops canary reads `cli/latest.json`, downloads both tarballs, installs
+ * the integ tests from theirs, and runs `run-suite --cli-version=<tarball>
+ * --framework-version=latest cli-integ-tests` on Windows. Taking the tests from
+ * the same commit as the CLI means a change to the CLI output and the matching
+ * change to its tests are always tested together. The tarballs MUST be the real
+ * `npm pack` output (installable from a path), which is what the builds produce
+ * at `<workspaceDirectory>/dist/js/*.tgz`.
+ *
+ * `cli/latest.json` is uploaded last, so it only ever points to a commit whose
+ * tarballs are both in place.
  *
  * This is NOT a release gate -- it does not block anything and does not wait on
- * tests. It only emits the artifact for continuous daily monitoring of `main`.
+ * tests. It only emits the artifacts for continuous daily monitoring of `main`.
  *
  * The GitHub OIDC token directly assumes the dedicated canary publishing role
- *  in the cdk-ops account, which holds the `cli/*` write grant.
+ *  in the cdk-ops account, which holds the `cli/*` and `cli-integ/*` write grants.
  */
 export class CanaryArtifactUpload extends Component {
   public readonly workflow: github.GithubWorkflow;
@@ -83,12 +102,12 @@ export class CanaryArtifactUpload extends Component {
     this.workflow = repo.github.addWorkflow('cli-canary-artifact');
     this.workflow.on({
       push: { branches: ['main'] },
-      // Allow manual re-emission of the artifact for the current main.
+      // Allow manual re-emission of the artifacts for the current main.
       workflowDispatch: {},
     });
 
     this.workflow.addJob('upload', {
-      name: 'Build and upload CLI tarball for the Windows canary',
+      name: 'Build and upload CLI and integ test tarballs for the Windows canary',
       runsOn: ['ubuntu-latest'],
       permissions: {
         contents: JobPermission.READ,
@@ -103,18 +122,21 @@ export class CanaryArtifactUpload extends Component {
           run: `yarn nx run ${props.cliPackageName}:build`,
         },
         {
-          name: 'Resolve the packed tarball',
+          name: 'Build and pack the integ tests',
+          run: `yarn nx run ${props.integPackageName}:build`,
+        },
+        {
+          name: 'Resolve the packed CLI tarball',
           id: 'tarball',
           run: [
-            `TARBALL="$(ls ${props.cliWorkspaceDirectory}/dist/js/*.tgz)"`,
-            'COUNT="$(echo "$TARBALL" | wc -l | tr -d " ")"',
-            'if [ "$COUNT" != "1" ] || [ -z "$TARBALL" ]; then',
-            '  echo "::error::Expected exactly one CLI tarball, found: $TARBALL"',
-            '  exit 1',
-            'fi',
-            'echo "path=$TARBALL" >> "$GITHUB_OUTPUT"',
+            ...resolveTarball(props.cliWorkspaceDirectory, 'CLI'),
             `echo "version=$(node -p "require('./${props.cliWorkspaceDirectory}/package.json').version")" >> "$GITHUB_OUTPUT"`,
           ].join('\n'),
+        },
+        {
+          name: 'Resolve the packed integ tests tarball',
+          id: 'integ_tarball',
+          run: resolveTarball(props.integWorkspaceDirectory, 'integ tests').join('\n'),
         },
         {
           name: 'Mask role ARN in logs',
@@ -135,10 +157,11 @@ export class CanaryArtifactUpload extends Component {
           },
         },
         {
-          name: 'Upload CLI tarball and latest pointer',
+          name: 'Upload CLI and integ test tarballs and latest pointer',
           env: {
             BUCKET_NAME: props.bucketName,
             TARBALL_PATH: '${{ steps.tarball.outputs.path }}',
+            INTEG_TARBALL_PATH: '${{ steps.integ_tarball.outputs.path }}',
             CLI_VERSION: '${{ steps.tarball.outputs.version }}',
           },
           run: [
@@ -150,7 +173,11 @@ export class CanaryArtifactUpload extends Component {
             'echo "Uploading CLI tarball to s3://$BUCKET_NAME/cli/$SHA.tgz"',
             'aws s3 cp "$TARBALL_PATH" "s3://$BUCKET_NAME/cli/$SHA.tgz"',
             '',
-            // Build the pointer object the canary reads to find the tarball.
+            'echo "Uploading integ tests tarball to s3://$BUCKET_NAME/cli-integ/$SHA.tgz"',
+            'aws s3 cp "$INTEG_TARBALL_PATH" "s3://$BUCKET_NAME/cli-integ/$SHA.tgz"',
+            '',
+            // Build the pointer object the canary reads to find the tarballs.
+            // Uploaded last, so it never points to a commit with a missing tarball.
             'printf \'{"sha":"%s","cliVersion":"%s","builtAt":%s}\\n\' \\',
             '  "$SHA" "$CLI_VERSION" "$BUILT_AT" > latest.json',
             'echo "latest.json contents:"',
@@ -161,4 +188,20 @@ export class CanaryArtifactUpload extends Component {
       ],
     });
   }
+}
+
+/**
+ * Shell lines that find the single packed tarball in `<workspaceDirectory>/dist/js`
+ * and write its path to the step's `path` output.
+ */
+function resolveTarball(workspaceDirectory: string, description: string): string[] {
+  return [
+    `TARBALL="$(ls ${workspaceDirectory}/dist/js/*.tgz)"`,
+    'COUNT="$(echo "$TARBALL" | wc -l | tr -d " ")"',
+    'if [ "$COUNT" != "1" ] || [ -z "$TARBALL" ]; then',
+    `  echo "::error::Expected exactly one ${description} tarball, found: $TARBALL"`,
+    '  exit 1',
+    'fi',
+    'echo "path=$TARBALL" >> "$GITHUB_OUTPUT"',
+  ];
 }

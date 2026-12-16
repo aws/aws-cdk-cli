@@ -8,7 +8,7 @@ on:
   workflow_dispatch: {}
 jobs:
   upload:
-    name: Build and upload CLI tarball for the Windows canary
+    name: Build and upload CLI and integ test tarballs for the Windows canary
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -33,7 +33,10 @@ jobs:
       - name: Build and pack the CLI
         id: build_and_pack_the_cli
         run: yarn nx run aws-cdk:build
-      - name: Resolve the packed tarball
+      - name: Build and pack the integ tests
+        id: build_and_pack_the_integ_tests
+        run: yarn nx run @aws-cdk-testing/cli-integ:build
+      - name: Resolve the packed CLI tarball
         id: tarball
         run: |-
           TARBALL="$(ls packages/aws-cdk/dist/js/*.tgz)"
@@ -44,6 +47,16 @@ jobs:
           fi
           echo "path=$TARBALL" >> "$GITHUB_OUTPUT"
           echo "version=$(node -p "require('./packages/aws-cdk/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Resolve the packed integ tests tarball
+        id: integ_tarball
+        run: |-
+          TARBALL="$(ls packages/@aws-cdk-testing/cli-integ/dist/js/*.tgz)"
+          COUNT="$(echo "$TARBALL" | wc -l | tr -d " ")"
+          if [ "$COUNT" != "1" ] || [ -z "$TARBALL" ]; then
+            echo "::error::Expected exactly one integ tests tarball, found: $TARBALL"
+            exit 1
+          fi
+          echo "path=$TARBALL" >> "$GITHUB_OUTPUT"
       - name: Mask role ARN in logs
         id: mask_role_arn_in_logs
         env:
@@ -57,11 +70,12 @@ jobs:
           role-to-assume: ${{ vars.CANARY_ARTIFACT_ROLE_ARN }}
           role-session-name: cli-canary-upload@aws-cdk-cli
           mask-aws-account-id: true
-      - name: Upload CLI tarball and latest pointer
-        id: upload_cli_tarball_and_latest_pointer
+      - name: Upload CLI and integ test tarballs and latest pointer
+        id: upload_cli_and_integ_test_tarballs_and_latest_pointer
         env:
           BUCKET_NAME: ${{ vars.CANARY_ARTIFACT_BUCKET_NAME }}
           TARBALL_PATH: ${{ steps.tarball.outputs.path }}
+          INTEG_TARBALL_PATH: ${{ steps.integ_tarball.outputs.path }}
           CLI_VERSION: ${{ steps.tarball.outputs.version }}
         run: |-
           echo "::add-mask::$BUCKET_NAME"
@@ -70,6 +84,9 @@ jobs:
 
           echo "Uploading CLI tarball to s3://$BUCKET_NAME/cli/$SHA.tgz"
           aws s3 cp "$TARBALL_PATH" "s3://$BUCKET_NAME/cli/$SHA.tgz"
+
+          echo "Uploading integ tests tarball to s3://$BUCKET_NAME/cli-integ/$SHA.tgz"
+          aws s3 cp "$INTEG_TARBALL_PATH" "s3://$BUCKET_NAME/cli-integ/$SHA.tgz"
 
           printf '{"sha":"%s","cliVersion":"%s","builtAt":%s}\n' \
             "$SHA" "$CLI_VERSION" "$BUILT_AT" > latest.json
