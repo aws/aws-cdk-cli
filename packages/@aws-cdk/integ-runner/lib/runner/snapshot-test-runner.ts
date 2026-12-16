@@ -75,7 +75,8 @@ export class IntegSnapshotRunner {
 
       // Skipping bundling can change more than the asset hash (e.g. the S3 key extension, or how
       // assets dedupe), so only trust a diff produced without bundling if it finds no differences,
-      // and the test (still) doesn't compare asset hashes.
+      // and the test (still) doesn't compare asset hashes. Trade-off: a snapshot-only run of a test without
+      // `diffAssets` that compares clean never bundles, so it won't catch broken bundling.
       if (!bundling && (actualSuite.diffAssets || diagnostics.diagnostics.length)) {
         bundling = true;
         actualSuite = await actual.synthForSnapshotComparison(enableLookupsGuess, bundling);
