@@ -54,8 +54,8 @@ export class ChangeSetResourceErrorFetcher {
 
     return {
       type: 'resource-errors',
-      errors: operationEvents.filter(ev => ev.ValidationFailureMode !== 'WARN').map(changeSetResourceError),
-      warnings: operationEvents.filter(ev => ev.ValidationFailureMode === 'WARN').map(changeSetResourceError),
+      errors: operationEvents.filter(ev => ev.ValidationFailureMode !== 'WARN').map(resourceErrorFromOperationEvent),
+      warnings: operationEvents.filter(ev => ev.ValidationFailureMode === 'WARN').map(resourceErrorFromOperationEvent),
     };
   }
 
@@ -91,18 +91,6 @@ export async function describeEventsUnavailableAdvice(envResources?: Environment
  * Convert a `DescribeEvents` operation event into a resource error
  */
 export function resourceErrorFromOperationEvent(ev: OperationEvent): ChangeSetResourceError {
-  return {
-    eventType: ev.EventType ?? '',
-    logicalId: ev.LogicalResourceId ?? '',
-    message: ev.ValidationStatusReason ?? '',
-    physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
-    validationName: ev.ValidationName ?? '',
-    documentPath: ev.ValidationPath ?? '',
-    resourceType: ev.ResourceType,
-  };
-}
-
-function changeSetResourceError(ev: OperationEvent): ChangeSetResourceError {
   return {
     eventType: ev.EventType ?? '',
     logicalId: ev.LogicalResourceId ?? '',
