@@ -275,12 +275,9 @@ export class CdkTestApp {
     return undefined;
   }
 
-  public async synthForSnapshotComparison(enableLookupsGuess: LegacyEnableLookups) {
+  public async synthForSnapshotComparison(enableLookupsGuess: LegacyEnableLookups, bundling: boolean) {
     this.configureLegacyEnableLookups(enableLookupsGuess);
-    // Asset hashes are only compared for tests that ask for it (`diffAssets`), and bundling can be
-    // slow (Docker builds, package installs), so only bundle once we know it is needed.
-    const suite = await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling: false });
-    const bundling = Object.values(suite.testSuite).some((testCase) => testCase.diffAssets);
+    const suite = await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling });
 
     // Check if the enableLookups value has changed between the golden
     // snapshot and the actual snapshot. If it has, we need to re-synth the
@@ -288,11 +285,8 @@ export class CdkTestApp {
     //
     // See `synthActualSnapshot` for a description of why this is necessary.
     const actualEnableLookups = suite.enableLookups ?? false;
-    const lookupsChanged = actualEnableLookups !== this._legacyEnableLookups && this._legacyEnableLookups !== 'dont-care';
-    if (lookupsChanged) {
+    if (actualEnableLookups !== this._legacyEnableLookups && this._legacyEnableLookups !== 'dont-care') {
       this.configureLegacyEnableLookups(actualEnableLookups);
-    }
-    if (lookupsChanged || bundling) {
       return this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling });
     }
     return suite;
