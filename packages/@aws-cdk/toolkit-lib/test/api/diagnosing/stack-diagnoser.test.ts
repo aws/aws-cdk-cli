@@ -2,6 +2,7 @@ import type { Change, OperationEvent } from '@aws-sdk/client-cloudformation';
 import {
   ChangeSetStatus,
   DescribeChangeSetCommand,
+  DescribeEventsCommand,
   GetHookResultCommand,
   ListHookResultsCommand,
   ListStackResourcesCommand,
