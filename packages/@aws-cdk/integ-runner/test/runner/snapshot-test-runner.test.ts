@@ -50,6 +50,25 @@ afterEach(() => {
 });
 
 describe('IntegTest runSnapshotTests', () => {
+  test('does not bundle assets if no test case compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot-assets.js', 'xxxxx.test-with-snapshot-assets.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({ bundling: false }));
+  });
+
+  test('synthesizes again with bundling if a test case compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(2);
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(1, expect.objectContaining({ bundling: false }));
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(2, expect.objectContaining({ bundling: true }));
+  });
+
   test('with defaults no diff', async () => {
     // WHEN
     const results = await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');

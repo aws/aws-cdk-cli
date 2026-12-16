@@ -362,6 +362,7 @@ export async function assemblyFromDirectory(assemblyDir: string, ioHelper: IoHel
  * elsewhere.
  */
 export function settingsFromSynthOptions(synthOpts: AppSynthOptions | undefined = {}, how: 'withDefaults' | 'onlyThese'): Settings {
+  const { bundlingForStacks, ...otherOpts } = synthOpts;
   return new Settings({
     ...how === 'withDefaults' ? {
       debug: false,
@@ -371,7 +372,9 @@ export function settingsFromSynthOptions(synthOpts: AppSynthOptions | undefined 
       assetStaging: true,
       validation: true,
     } : {},
-    ...synthOpts,
+    ...otherOpts,
+    // The setting that turns into context is called 'bundlingStacks' (like in cdk.json), and is always a list
+    ...bundlingForStacks !== undefined ? { bundlingStacks: Array.isArray(bundlingForStacks) ? bundlingForStacks : [bundlingForStacks] } : {},
   }, true);
 }
 

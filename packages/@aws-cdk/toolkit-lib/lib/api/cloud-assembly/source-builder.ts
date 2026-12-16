@@ -330,9 +330,12 @@ export interface AppSynthOptions {
   /**
    * Select which stacks should have asset bundling enabled
    *
+   * Glob patterns, matched against the construct paths of the stacks. An empty
+   * list disables bundling for all stacks.
+   *
    * @default ["**"] - all stacks
    */
-  readonly bundlingForStacks?: string;
+  readonly bundlingForStacks?: string | string[];
 
   /**
    * Validate stacks during synthesis.

@@ -277,7 +277,10 @@ export class CdkTestApp {
 
   public async synthForSnapshotComparison(enableLookupsGuess: LegacyEnableLookups) {
     this.configureLegacyEnableLookups(enableLookupsGuess);
-    const suite = await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env);
+    // Asset hashes are only compared for tests that ask for it (`diffAssets`), and bundling can be
+    // slow (Docker builds, package installs), so only bundle once we know it is needed.
+    const suite = await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling: false });
+    const bundling = Object.values(suite.testSuite).some((testCase) => testCase.diffAssets);
 
     // Check if the enableLookups value has changed between the golden
     // snapshot and the actual snapshot. If it has, we need to re-synth the
@@ -285,9 +288,12 @@ export class CdkTestApp {
     //
     // See `synthActualSnapshot` for a description of why this is necessary.
     const actualEnableLookups = suite.enableLookups ?? false;
-    if (actualEnableLookups !== this._legacyEnableLookups && this._legacyEnableLookups !== 'dont-care') {
+    const lookupsChanged = actualEnableLookups !== this._legacyEnableLookups && this._legacyEnableLookups !== 'dont-care';
+    if (lookupsChanged) {
       this.configureLegacyEnableLookups(actualEnableLookups);
-      return this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env);
+    }
+    if (lookupsChanged || bundling) {
+      return this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling });
     }
     return suite;
   }
@@ -363,6 +369,7 @@ export class CdkTestApp {
     purpose: SynthesisPurpose,
     context: Record<string, any>,
     env: Record<string, string>,
+    options: { readonly bundling?: boolean } = {},
   ): Promise<IntegTestSuite | LegacyIntegTestSuite> {
     const output = this.outputDirectory;
 
@@ -375,6 +382,7 @@ export class CdkTestApp {
 
     await this.cdk.synth({
       purpose,
+      bundling: options.bundling,
       app: this.appCommand,
       context,
       env,

@@ -119,7 +119,7 @@ export class AssemblyManifestReader {
     const assets: string[] = [];
     for (const artifact of Object.values(this.manifest.artifacts ?? {})) {
       if (artifact.type === ArtifactType.ASSET_MANIFEST && (artifact.properties as AssetManifestProperties)?.file === `${stackId}.assets.json`) {
-        assets.push(...this.assetsFromAssetManifest(artifact).map(asset => asset.id.assetId));
+        assets.push(...this.assetsFromAssetManifest(artifact, { includeUnstaged: true }).map(asset => asset.id.assetId));
       } else if (artifact.type === ArtifactType.AWS_CLOUDFORMATION_STACK) {
         assets.push(...this.assetsFromAssemblyManifest(artifact).map(asset => asset.id));
       }
@@ -183,19 +183,26 @@ export class AssemblyManifestReader {
   /**
    * Get a list of assets from the asset manifest
    */
-  private assetsFromAssetManifest(artifact: ArtifactManifest): (FileManifestEntry | DockerImageManifestEntry)[] {
+  private assetsFromAssetManifest(
+    artifact: ArtifactManifest,
+    options: { readonly includeUnstaged?: boolean } = {},
+  ): (FileManifestEntry | DockerImageManifestEntry)[] {
     const assets: (FileManifestEntry | DockerImageManifestEntry)[] = [];
     const fileName = (artifact.properties as AssetManifestProperties).file;
     const assetManifest = AssetManifest.fromFile(path.join(this.directory, fileName));
+    // Assets that are not staged into the assembly (because their bundling was skipped, or staging is
+    // disabled) refer to their source by absolute path. They are only included if asked for: they are not
+    // part of the assembly directory, so they must never be removed from it.
+    const isAsset = (p: string) => p.startsWith('asset.') || (options.includeUnstaged === true && path.isAbsolute(p));
     assetManifest.entries.forEach(entry => {
       if (entry.type === 'file') {
         const source = (entry as FileManifestEntry).source;
-        if (source.path && (source.path.startsWith('asset.') || source.path.endsWith('nested.template.json'))) {
+        if (source.path && (isAsset(source.path) || source.path.endsWith('nested.template.json'))) {
           assets.push(entry as FileManifestEntry);
         }
       } else if (entry.type === 'docker-image') {
         const source = (entry as DockerImageManifestEntry).source;
-        if (source.directory && source.directory.startsWith('asset.')) {
+        if (source.directory && isAsset(source.directory)) {
           assets.push(entry as DockerImageManifestEntry);
         }
       }

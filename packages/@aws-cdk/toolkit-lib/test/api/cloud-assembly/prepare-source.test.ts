@@ -2,7 +2,7 @@ import os from 'os';
 import * as path from 'path';
 import * as cxapi from '@aws-cdk/cx-api';
 import * as fs from 'fs-extra';
-import { frameworkSupportsContextOverflow, writeContextToEnv } from '../../../lib/api/cloud-assembly/private/prepare-source';
+import { frameworkSupportsContextOverflow, parametersFromSynthOptions, writeContextToEnv } from '../../../lib/api/cloud-assembly/private/prepare-source';
 import type { ConstructTreeNode } from '../../../lib/api/tree';
 
 describe('writeContextToEnv', () => {
@@ -266,5 +266,19 @@ describe('frameworkSupportsContextOverflow', () => {
       },
     };
     expect(frameworkSupportsContextOverflow(tree)).toBe(true);
+  });
+});
+
+describe('parametersFromSynthOptions', () => {
+  test('bundles all stacks by default', () => {
+    expect(parametersFromSynthOptions({}).context['aws:cdk:bundling-stacks']).toEqual(['**']);
+  });
+
+  test.each([
+    ['MyStack', ['MyStack']],
+    [['A', 'B/*'], ['A', 'B/*']],
+    [[], []],
+  ])('bundlingForStacks %j selects the stacks to bundle', (bundlingForStacks, expected) => {
+    expect(parametersFromSynthOptions({ bundlingForStacks }).context['aws:cdk:bundling-stacks']).toEqual(expected);
   });
 });

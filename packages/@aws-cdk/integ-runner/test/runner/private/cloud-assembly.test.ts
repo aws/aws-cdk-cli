@@ -296,3 +296,48 @@ describe('cloud assembly manifest reader', () => {
     ]);
   });
 });
+
+describe('assets in an asset manifest', () => {
+  let tmpDir: string;
+  beforeEach(() => {
+    tmpDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-assembly-test-')));
+    const fileAsset = (sourcePath: string) => ({
+      source: { path: sourcePath, packaging: 'zip' },
+      destinations: { current: { bucketName: 'bucket', objectKey: 'key' } },
+    });
+    fs.writeFileSync(path.join(tmpDir, 'test-stack.assets.json'), JSON.stringify({
+      version: '17.0.0',
+      files: {
+        staged: fileAsset('asset.staged'),
+        // An asset whose bundling was skipped is not staged, and refers to its source directory
+        unstaged: fileAsset('/path/to/source'),
+        template: fileAsset('test-stack.template.json'),
+      },
+    }));
+    fs.writeFileSync(path.join(tmpDir, 'manifest.json'), JSON.stringify({
+      version: '17.0.0',
+      artifacts: {
+        'test-stack.assets': {
+          type: 'cdk:asset-manifest',
+          properties: { file: 'test-stack.assets.json' },
+        },
+      },
+    }));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test('asset ids include assets that are not staged into the assembly', () => {
+    const manifest = AssemblyManifestReader.fromPath(tmpDir);
+
+    expect(manifest.getAssetIdsForStack('test-stack')).toEqual(['staged', 'unstaged']);
+  });
+
+  test('asset locations only include assets in the assembly', () => {
+    const manifest = AssemblyManifestReader.fromPath(tmpDir);
+
+    expect(manifest.getAssetLocationsForStack('test-stack')).toEqual(['asset.staged']);
+  });
+});
