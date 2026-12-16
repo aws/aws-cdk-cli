@@ -36,6 +36,13 @@ export interface ExecutionEnvironmentOptions {
    * This will make a call to STS, which is not always desirable e.g. if the env is explicitly specified.
    */
   readonly resolveDefaultAppEnv: boolean;
+
+  /**
+   * Keep a temporary outdir after a successful execution
+   *
+   * @default false
+   */
+  readonly keepTemporaryOutdir?: boolean;
 }
 
 export class ExecutionEnvironment implements AsyncDisposable {
@@ -48,8 +55,9 @@ export class ExecutionEnvironment implements AsyncDisposable {
    * A temporary directory will be created if none is supplied, which will be cleaned
    * up when this object is disposed.
    *
-   * If `markSuccessful()` is called, the writer lock is converted to a reader lock
-   * and temporary directories will not be cleaned up anymore.
+   * If `markSuccessful()` is called, the writer lock is converted to a reader lock.
+   * A temporary directory is then deleted when that reader lock is released,
+   * unless `keepTemporaryOutdir` is set.
    */
   public static async create(services: ToolkitServices, options: ExecutionEnvironmentOptions) {
     let outDirIsTemporary = false;
@@ -70,6 +78,7 @@ export class ExecutionEnvironment implements AsyncDisposable {
     const opts = {
       outdir,
       resolveDefaultAppEnv: options.resolveDefaultAppEnv,
+      keepTemporaryOutdir: options.keepTemporaryOutdir ?? false,
     };
 
     return new ExecutionEnvironment(services, opts, {
@@ -80,9 +89,11 @@ export class ExecutionEnvironment implements AsyncDisposable {
 
   /**
    * Should the outdir be disposed of.
+   *
+   * After a successful execution, this object no longer disposes the outdir.
    */
-  public get shouldDisposeOutDir(): boolean {
-    return this.shouldClean;
+  private get shouldDisposeOutDir(): boolean {
+    return this.shouldClean && !this.successful;
   }
 
   /**
@@ -95,7 +106,8 @@ export class ExecutionEnvironment implements AsyncDisposable {
   private readonly sdkProvider: SdkProvider;
   private readonly debugFn: (msg: string) => Promise<void>;
   private lock: IWriteLock | undefined;
-  private shouldClean: boolean;
+  private readonly shouldClean: boolean;
+  private successful = false;
 
   private constructor(
     services: ToolkitServices,
@@ -124,6 +136,8 @@ export class ExecutionEnvironment implements AsyncDisposable {
 
   /**
    * Mark the execution as successful, which stops the writer lock from being released upon disposal
+   *
+   * Releasing the returned reader lock deletes a temporary outdir, unless `keepTemporaryOutdir` is set.
    */
   public async markSuccessful() {
     if (!this.lock) {
@@ -131,7 +145,11 @@ export class ExecutionEnvironment implements AsyncDisposable {
     }
     const readLock = await this.lock.convertToReaderLock();
     this.lock = undefined;
-    this.shouldClean = false;
+    this.successful = true;
+
+    if (this.shouldClean && !this.options.keepTemporaryOutdir) {
+      return { readLock: deleteDirectoryOnRelease(readLock, this.outdir) };
+    }
     return { readLock };
   }
 
@@ -219,31 +237,35 @@ export class ExecutionEnvironment implements AsyncDisposable {
 }
 
 /**
- * Serializes the given context to a set if environment variables environment variables
- *
- * Needs to know the size of the rest of the env because that's necessary to do
- * an overflow computation on Windows. This function will mutate the given
- * environment in-place. It should be called as the very last operation on the
- * environment, because afterwards is might be at the maximum size.
+ * Wrap a reader lock so that releasing it also deletes the locked directory
+ */
+function deleteDirectoryOnRelease(lock: IReadLock, directory: string): IReadLock {
+  return {
+    release: async () => {
+      await lock.release();
+      await fs.rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * Serializes the given context to environment variables, with oversized context in a temporary file.
  *
  * This *would* have returned an `IAsyncDisposable` but that requires messing
  * with TypeScript type definitions to use it in aws-cdk, so returning an
  * explicit cleanup function is easier.
  *
- * `completeness` indicates whether this `env` block represents the full `env`
- * that will be passed to a subprocess, or whether it will be mixed into
- * `process.env` later.
+ * On Windows, cmd.exe ignores inherited variables longer than 8191 characters.
+ * Use a conservative byte budget for shell execution.
+ *
+ * @see https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/command-line-string-limitation
  */
-export function writeContextToEnv(env: Env, context: Context, completeness: 'add-process-env-later' | 'env-is-complete') {
+export function writeContextToEnv(env: Env, context: Context, mode: 'shell' | 'process') {
   let contextOverflowLocation = null;
 
-  // On Windows, all envvars together must fit in a 32k block (<https://devblogs.microsoft.com/oldnewthing/20100203-00>)
-  // On Linux, a single entry may not exceed 131k; but we're treating it as all together because that's safe
-  // and it's a single execution path for both platforms.
-  const envVariableSizeLimit = os.platform() === 'win32' ? 32760 : 131072;
-
-  const completeEnv = { ...completeness === 'add-process-env-later' ? process.env : {}, ...env };
-  const [smallContext, overflow] = splitBySize(context, spaceAvailableForContext(completeEnv, envVariableSizeLimit));
+  // These are per-variable limits; unrelated variables do not consume the context's budget.
+  const envVariableSizeLimit = os.platform() === 'win32' ? (mode === 'shell' ? 8191 : 32760) : 131072;
+  const [smallContext, overflow] = splitBySize(context, spaceAvailableForContext(envVariableSizeLimit));
 
   // Store the safe part in the environment variable
   env[cxapi.CONTEXT_ENV] = JSON.stringify(smallContext);

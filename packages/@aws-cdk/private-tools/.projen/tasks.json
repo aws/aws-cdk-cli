@@ -46,14 +46,14 @@
           "execArgs": [
             "yarn",
             "dlx",
-            "npm-check-updates@20",
+            "npm-check-updates@22",
             "--upgrade",
             "--target=minor",
             "--cooldown=3",
             "--peer",
             "--no-deprecated",
             "--dep=dev,prod,peer,optional",
-            "--filter=@cdklabs/eslint-plugin,@types/cross-spawn,@types/jest,@types/yazl,eslint-config-prettier,eslint-import-resolver-typescript,eslint-plugin-import,eslint-plugin-jest,eslint-plugin-jsdoc,eslint-plugin-prettier,jest,jszip,nx,projen,timezone-mock,ts-jest"
+            "--filter=@cdklabs/eslint-plugin,@types/cross-spawn,@types/jest,@types/yazl,eslint-config-prettier,eslint-import-resolver-typescript,eslint-plugin-import,eslint-plugin-jest,eslint-plugin-jsdoc,eslint-plugin-prettier,jest,jszip,nx,projen,timezone-mock,ts-jest,cross-spawn"
           ]
         }
       ]

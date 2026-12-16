@@ -203,11 +203,15 @@ and `GetTemplate` (when the `ChangeSetName` parameter is used).
 
 ### DescribeEvents
 
-1. **Only** supports queries with `ChangeSetName` + `Filters.FailedEvents=true`.
-   Any other combination throws `ValidationError`.
-2. Returns `OperationEvents` containing early validation errors that were
-   primed on the change set via `overrideEarlyValidationErrors`.
-3. Each returned `OperationEvent` includes `EventType`, `LogicalResourceId`,
+1. **Only** supports queries with `Filters.FailedEvents=true` and either
+   `ChangeSetName`, or `StackName` + `OperationId`. Any other combination
+   throws `ValidationError`.
+2. With `ChangeSetName`, returns `OperationEvents` containing early validation
+   errors that were primed on the change set via `overrideEarlyValidationErrors`.
+3. With `StackName` + `OperationId`, returns the events in the stack's
+   `operationEvents` array (set it directly on `accessStack(name)`) that have
+   the given `OperationId`. This models a stack operation that failed validation.
+4. Each returned `OperationEvent` includes `EventType`, `LogicalResourceId`,
    `ResourceType`, `ValidationStatusReason`, `ValidationPath`, and
    `ValidationName`.
 

@@ -1,9 +1,10 @@
 import type { ChangeSetSummary, HookResultSummary, Stack } from '@aws-sdk/client-cloudformation';
-import { ChangeSetStatus, ChangeType } from '@aws-sdk/client-cloudformation';
+import { ChangeSetStatus, ChangeType, DetailedStatus } from '@aws-sdk/client-cloudformation';
 import type { ChangeSetResourceError } from './changeset-error-fetcher';
-import { ChangeSetResourceErrorFetcher } from './changeset-error-fetcher';
+import { ChangeSetResourceErrorFetcher, describeEventsUnavailableAdvice, resourceErrorFromOperationEvent } from './changeset-error-fetcher';
 import { attributedCloudTrailContexts, investigateStackViaCloudTrail } from './cloudtrail-investigation';
 import { Diagnosis } from './diagnosis';
+import { explainKnownError } from './known-errors';
 import { investigateResource } from './resource-investigation';
 import type { AdditionalDiagnosticContext, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
 import type { ICloudFormationClient, SDK } from '../aws-auth/sdk';
@@ -247,11 +248,58 @@ export class CloudFormationStackDiagnoser {
       initialPollRange: PollRange.mostRecentDeploymentAttempt(),
     });
 
-    // We don't need the resulting events of polling. Polling will automatically update the error collection,
-    // which is the thing we care about.
-    await poller.poll();
+    // Polling automatically updates the error collection, which is the main thing we care about.
+    const polled = await poller.poll();
+
+    // A stack operation can fail CloudFormation's own pre-provisioning validation (e.g. a resource name
+    // that already exists). That produces no resource-level events in the stack event stream, only a
+    // generic stack-level "Validation failed" event marked with the `VALIDATION_FAILED` detailed status.
+    // The per-resource details are in `DescribeEvents`, queried by the operation that failed.
+    //
+    // The polled events can also come from nested stacks, and a nested stack's operation has its own
+    // ID. So the event says which stack to query and which template to trace the errors against.
+    const validationFailed = polled.find((e) => e.event.DetailedStatus === DetailedStatus.VALIDATION_FAILED && e.event.OperationId);
+    if (poller.errors.isEmpty() && validationFailed) {
+      const failedStackId = validationFailed.event.StackId ?? stack.StackId ?? '';
+      const validationErrors = await this.fetchOperationValidationErrors(failedStackId, validationFailed.event.OperationId!);
+      if (validationErrors.length > 0) {
+        const parentLogicalIds = validationFailed.parentStackLogicalIds;
+        const resourceErrors = validationErrors.map((e) => resourceErrorFromEarlyValidationError(failedStackId, parentLogicalIds, e));
+        return Diagnosis.problem(
+          {
+            type: 'deployment',
+            stackStatus: stack.StackStatus ?? '',
+            statusReason: stack.StackStatusReason ?? '',
+          },
+          await this.enhanceErrors(resourceErrors),
+        );
+      }
+    }
 
     return this.diagnoseFromErrorCollection(poller.errors, stack, false, { rollbackEnabled: this.rollbackEnabled });
+  }
+
+  /**
+   * Fetch the validation errors of a failed stack operation, via `DescribeEvents`
+   *
+   * Best effort: if the API call fails (for example for lack of permissions), warn and
+   * return an empty list so the caller falls back to the generic error.
+   */
+  private async fetchOperationValidationErrors(stackId: string, operationId: string): Promise<ChangeSetResourceError[]> {
+    try {
+      const events = await this.cfn.paginatedDescribeEvents({
+        StackName: stackId,
+        OperationId: operationId,
+        Filters: { FailedEvents: true },
+      });
+      return events
+        .filter((ev) => ev.EventType === 'VALIDATION_ERROR')
+        .map(resourceErrorFromOperationEvent);
+    } catch (e: any) {
+      const advice = await describeEventsUnavailableAdvice(this.props.envResources);
+      await this.props.ioHelper.defaults.warn(`Could not retrieve additional details about the validation failure (${e.message}). ${advice}`);
+      return [];
+    }
   }
 
   private async _diagnoseChangeSetFailureFromStackName(stack: Stack): Promise<Diagnosis> {
@@ -496,6 +544,7 @@ export class CloudFormationStackDiagnoser {
 
     const allContext = [
       ...hookContext,
+      ...explainKnownError(err),
       ...additionalContext,
       ...(err.warnings?.length ? [{ source: 'Warnings', messages: err.warnings }] : []),
     ];

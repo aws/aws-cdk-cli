@@ -20,6 +20,7 @@ import { cdkCliErrorName } from './telemetry/error';
 import type { ErrorDetails } from './telemetry/schema';
 import type { Command } from './user-configuration';
 import { Configuration } from './user-configuration';
+import { validateAllowChange } from './util/allow-change';
 import { trapErrors } from './util/trap-errors';
 import { isDeveloperBuildVersion, versionWithBuild, versionNumber } from './version';
 import { asIoHelper, ciSystemIsStdErrSafe, isCI, guessAgent } from '../../lib/api-private';
@@ -384,6 +385,8 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
           securityOnly: args.securityOnly,
           // --fail is an alias for --fail-on=any-change, and the feature flag decides the default
           failOn: args.failOn ?? ((args.fail ?? !enableDiffNoFail) ? RequireApproval.ANYCHANGE : RequireApproval.NEVER),
+          allowChange: validateAllowChange(configuration.settings.get(['allowChange'])),
+          allowChangeFromCommandLine: validateAllowChange(args.allowChange),
           compareAgainstProcessedTemplate: args.processed,
           quiet: args.quiet,
           method: diffMethod,
@@ -489,6 +492,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
           notificationArns: args.notificationArns,
           rollbackConfiguration,
           requireApproval: configuration.settings.get(['requireApproval']),
+          allowChange: validateAllowChange(configuration.settings.get(['allowChange'])),
           reuseAssets: args['build-exclude'],
           tags: configuration.settings.get(['tags']),
           deploymentMethod: determineDeploymentMethod(args, configuration),

@@ -24,7 +24,7 @@ jobs:
       - name: Enable corepack
         run: corepack enable
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: lts/*
           package-manager-cache: false
@@ -34,6 +34,7 @@ jobs:
         run: |-
           git config --global user.name "aws-cdk-cli"
           git config --global user.email "noreply@example.com"
+          git config --global init.defaultBranch main
       - name: build
         run: yarn projen build
       - name: Find mutations

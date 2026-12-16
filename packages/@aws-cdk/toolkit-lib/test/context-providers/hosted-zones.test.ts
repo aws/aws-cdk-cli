@@ -7,7 +7,7 @@ import { TestIoHost } from '../_helpers/test-io-host';
 
 const mockSDK = new (class extends MockSdkProvider {
   public forEnvironment(): Promise<SdkForEnvironment> {
-    return Promise.resolve({ sdk: new SDK(FAKE_CREDENTIAL_CHAIN, mockSDK.defaultRegion, {}, new TestIoHost().asHelper('deploy')), didAssumeRole: false });
+    return Promise.resolve({ sdk: new SDK(FAKE_CREDENTIAL_CHAIN, mockSDK.defaultRegion, {}, new TestIoHost().asHelper('deploy'), {}), didAssumeRole: false });
   }
 })();
 
@@ -42,6 +42,30 @@ test('get value without private zone', async () => {
     Id: 'foo',
     Name: 'example.com.',
   });
+});
+
+test('domain name is matched case-insensitively', async () => {
+  // GIVEN: Route 53 always returns zone names in lowercase
+  mockRoute53Client.on(ListHostedZonesByNameCommand).resolves({
+    HostedZones: [{
+      Id: 'foo',
+      Name: 'mixed.example.com.',
+      CallerReference: 'xyz',
+    }],
+  });
+
+  // WHEN
+  const result = await new HostedZoneContextProviderPlugin(mockSDK, mockMsg).getValue({
+    domainName: 'Mixed.Example.COM',
+    account: '1234',
+    region: 'rgn',
+  });
+
+  expect(result).toEqual({
+    Id: 'foo',
+    Name: 'mixed.example.com.',
+  });
+  expect(mockRoute53Client).toHaveReceivedCommandWith(ListHostedZonesByNameCommand, { DNSName: 'mixed.example.com' });
 });
 
 test('get value with private zone', async () => {

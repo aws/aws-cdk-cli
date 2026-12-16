@@ -67,12 +67,17 @@ function sdkDep(name: string) {
 
 /**
  * Same as `sdkDepForLib`, but for smithy
+ *
+ * The minimum is 4.3.0 because that's where AdaptiveRetryStrategy starts accepting the `maxAttempts`
+ * and `backoff` options we pass:
+ * https://github.com/smithy-lang/smithy-typescript/pull/1922/changes#diff-9fc896562a39cfba7f662ba86c13f140d4245ee45884b3fe9d79769e00a40ff7R14
+ * https://github.com/smithy-lang/smithy-typescript/blob/%40smithy/util-retry%404.3.0/packages/util-retry/CHANGELOG.md?plain=1#L3-L8
  */
 function smithyDep(name: string) {
   if (!name.startsWith('@smithy/')) {
     throw new Error('Must be a Smithy package');
   }
-  return `${name}@^4`;
+  return `${name}@^4.3.0`;
 }
 
 const BUNDLED_LICENSES = [
@@ -95,7 +100,7 @@ const BUNDLED_LICENSES = [
  */
 function configureProject<A extends pj.typescript.TypeScriptProject>(x: A): A {
   // currently supported min node version
-  x.package.addEngine('node', '>= 18.0.0');
+  x.package.addEngine('node', '>= 22.0.0');
 
   x.addDevDeps(
     'jest-junit@^16',
@@ -366,6 +371,7 @@ const repoProject = new yarn.Monorepo({
         run: [
           'git config --global user.name "aws-cdk-cli"',
           'git config --global user.email "noreply@example.com"',
+          'git config --global init.defaultBranch main',
         ].join('\n'),
       },
     ],
@@ -451,7 +457,7 @@ function genericCdkProps(props: GenericProps = {}) {
       jestConfig: sharedJestConfig(),
       preserveDefaultReporters: false,
     },
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     prettierOptions: {
       settings: {
         printWidth: 120,
@@ -675,7 +681,7 @@ const yarnCling = configureProject(
     srcdir: 'lib',
     deps: ['@yarnpkg/parsers', 'semver'],
     devDeps: ['@types/semver', 'fast-check'],
-    minNodeVersion: '20',
+    minNodeVersion: '22',
     jestOptions: jestOptionsForProject({
       jestConfig: {
         coverageThreshold: {
@@ -703,7 +709,7 @@ const yargsGen = configureProject(
     srcdir: 'lib',
     deps: ['@cdklabs/typewriter', 'prettier@^2.8', 'lodash.clonedeep'],
     devDeps: ['@types/semver', '@types/yarnpkg__lockfile', '@types/lodash.clonedeep', '@types/prettier@^2'],
-    minNodeVersion: '20', // Necessary for 'structuredClone'
+    minNodeVersion: '22', // Necessary for 'structuredClone'
   }),
 );
 
@@ -747,7 +753,7 @@ const tools = defineTools({
   parent: repo,
   tools: {
     'subprocess': {
-      deps: ['cross-spawn@^7.0.6'],
+      deps: ['cross-spawn'],
       devDeps: ['@types/cross-spawn'],
     },
     'zip': {
@@ -977,6 +983,7 @@ const toolkitLib = configureProject(
       smithyDep('@smithy/middleware-endpoint'),
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'cdk-from-cfn',
@@ -1407,6 +1414,7 @@ const cli = configureProject(
       smithyDep('@smithy/property-provider'),
       smithyDep('@smithy/shared-ini-file-loader'),
       smithyDep('@smithy/types'),
+      '@smithy/core@^3.24.0',
       smithyDep('@smithy/util-retry'),
       smithyDep('@smithy/util-waiter'),
       'camelcase@^6', // Non-ESM
@@ -1938,7 +1946,7 @@ new CdkCliIntegTestsWorkflow(repo, {
     pool: '${{ vars.CDK_INTEG_ATMOSPHERE_POOL }}',
   },
   additionalNodeVersionsToTest: [
-    '20', '22', '24',
+    '22', '24', '26',
   ],
 });
 
@@ -1990,7 +1998,7 @@ repoProject.github?.tryFindWorkflow('pull-request-lint')?.file?.patch(
 );
 
 // enforce same node types everywhere
-[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^20'));
+[repo, ...repo.subprojects].forEach(p => p.addDevDeps('@types/node@^22'));
 
 (repo
   .with(new YarnVersion('4.17.1')) as yarn.Monorepo)

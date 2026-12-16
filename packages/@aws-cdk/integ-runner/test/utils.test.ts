@@ -92,6 +92,27 @@ describe('execWithSubShell', () => {
     // THEN
     expect(() => execWithSubShell(['failing', 'command'])).toThrow('Command exited with status 1');
   });
+
+  test('captures stderr from a failing subcommand in quiet mode', () => {
+    const write = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const mockSpawnSync = jest.spyOn(child_process, 'spawnSync').mockReturnValue({
+        status: 128,
+        stdout: Buffer.from(''),
+        stderr: Buffer.from('fatal: invalid ref\n'),
+      } as any);
+
+      expect(() => execWithSubShell(['git', 'checkout', ['git', 'merge-base', 'HEAD', 'main']], { quiet: true, verbose: true }))
+        .toThrow('Command exited with status 128: fatal: invalid ref');
+      expect(mockSpawnSync).toHaveBeenCalledTimes(1);
+      expect(mockSpawnSync).toHaveBeenCalledWith('git', ['merge-base', 'HEAD', 'main'], expect.objectContaining({
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }));
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      write.mockRestore();
+    }
+  });
 });
 
 describe('renderCommand', () => {

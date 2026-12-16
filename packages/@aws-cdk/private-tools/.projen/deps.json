@@ -19,7 +19,7 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -111,7 +111,6 @@
     },
     {
       "name": "cross-spawn",
-      "version": "^7.0.6",
       "type": "runtime"
     },
     {

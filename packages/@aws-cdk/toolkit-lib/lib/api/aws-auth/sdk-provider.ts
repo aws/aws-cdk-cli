@@ -5,15 +5,17 @@ import { EnvironmentUtils, UNKNOWN_ACCOUNT, UNKNOWN_REGION } from '@aws-cdk/clou
 import type { ContextLookupRoleOptions } from '@aws-cdk/cloud-assembly-schema';
 import type { AssumeRoleCommandInput } from '@aws-sdk/client-sts';
 import { fromTemporaryCredentials } from '@aws-sdk/credential-providers';
-import { AwsCliCompatible } from './awscli-compatible';
+import { AwsCliCompatible, resolveProfile } from './awscli-compatible';
 import type { RequestHandlerSettings } from './base-credentials';
 import { cached } from './cached';
 import { CredentialPlugins } from './credential-plugins';
 import { makeCachingProvider } from './provider-caching';
+import { retrySettings } from './retry';
 import { SDK } from './sdk';
 import type { UserAgentMetadata } from './sdk';
 import type { ISdkLogger } from './sdk-logger';
 import { callTrace, traceMemberMethods } from './tracing';
+import type { SdkRetrySettings } from './types';
 import { AuthenticationError } from '../../toolkit/toolkit-error';
 import { formatErrorMessage } from '../../util';
 import type { IoHelper } from '../io/private';
@@ -51,6 +53,11 @@ export interface SdkProviderOptions {
    * @default - no additional tokens
    */
   readonly userAgentMetadata?: UserAgentMetadata[];
+
+  /**
+   * Retry settings configured by the user, see `retrySettings`
+   */
+  readonly retry: SdkRetrySettings;
 }
 
 const CACHED_ACCOUNT = Symbol('cached_account');
@@ -111,17 +118,19 @@ export class SdkProvider {
    * Create a new SdkProvider which gets its defaults in a way that behaves like the AWS CLI does
    *
    * The AWS SDK for JS behaves slightly differently from the AWS CLI in a number of ways; see the
-   * class `AwsCliCompatible` for the details.
+   * class `AwsCliCompatible` for the details. Retry settings are read from the environment and the
+   * profile, see `retrySettings`.
    *
    * @param options - Options for the default SDK provider
    * @param profile - Profile to read from ~/.aws
    * @param region - Region override. Takes priority over environment variables, profile config, and the us-east-1 default.
    * @returns a configured SdkProvider
    */
-  public static async withAwsCliCompatibleDefaults(options: SdkProviderOptions, profile?: string, region?: string) {
+  public static async withAwsCliCompatibleDefaults(options: Omit<SdkProviderOptions, 'retry'>, profile?: string, region?: string) {
     callTrace(SdkProvider.withAwsCliCompatibleDefaults.name, SdkProvider.constructor.name, options.logger);
     const config = await new AwsCliCompatible(options.ioHelper, options.requestHandler ?? {}, options.logger).baseConfig(profile, region);
-    return new SdkProvider(config.credentialProvider, config.defaultRegion, options);
+    const retry = await retrySettings(resolveProfile(profile));
+    return new SdkProvider(config.credentialProvider, config.defaultRegion, { ...options, retry });
   }
 
   public readonly defaultRegion: string;
@@ -131,6 +140,7 @@ export class SdkProvider {
   private readonly ioHelper: IoHelper;
   private readonly logger?: ISdkLogger;
   private readonly userAgentMetadata: UserAgentMetadata[];
+  private readonly retrySettings: SdkRetrySettings;
 
   public constructor(
     defaultCredentialProvider: SDKv3CompatibleCredentialProvider,
@@ -143,6 +153,7 @@ export class SdkProvider {
     this.ioHelper = options.ioHelper;
     this.logger = options.logger;
     this.userAgentMetadata = options.userAgentMetadata ?? [];
+    this.retrySettings = options.retry;
     this.plugins = new CredentialPlugins(options.pluginHost ?? new PluginHost(), this.ioHelper);
   }
 
@@ -415,7 +426,7 @@ export class SdkProvider {
     credProvider: SDKv3CompatibleCredentialProvider,
     region: string,
   ) {
-    const sdk = new SDK(credProvider, region, this.requestHandler, this.ioHelper, this.logger);
+    const sdk = new SDK(credProvider, region, this.requestHandler, this.ioHelper, this.retrySettings, this.logger);
     for (const metadata of this.userAgentMetadata) {
       sdk.appendCustomUserAgent(metadata);
     }

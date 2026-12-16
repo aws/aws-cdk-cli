@@ -75,6 +75,8 @@ Please let us know by [opening an issue](https://github.com/aws/aws-cdk-cli/issu
 | `CDK_TOOLKIT_I4000` | Diff stacks is starting | `trace` | {@link StackSelectionDetails} |
 | `CDK_TOOLKIT_I4001` | Output of the diff command | `result` | {@link DiffResult} |
 | `CDK_TOOLKIT_I4002` | The diff for a single stack | `result` | {@link StackDiff} |
+| `CDK_TOOLKIT_W4003` | The diff of a stack includes changes that broaden permissions | `warn` | n/a |
+| `CDK_TOOLKIT_I4004` | The security changes of a stack that broaden permissions, shown before its diff | `info` | n/a |
 | `CDK_TOOLKIT_I4500` | Drift detection is starting | `trace` | {@link StackSelectionDetails} |
 | `CDK_TOOLKIT_I4592` | Results of the drift | `result` | {@link Duration} |
 | `CDK_TOOLKIT_I4590` | Results of a stack drift | `result` | {@link DriftResultPayload} |

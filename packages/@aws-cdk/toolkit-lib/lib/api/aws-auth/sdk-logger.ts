@@ -119,15 +119,12 @@ function formatApiCall(content: any): string | undefined {
     return undefined;
   }
 
-  const service = content.clientName.replace(/Client$/, '');
-  const api = content.commandName.replace(/Command$/, '');
-
   const parts = [];
-  if ((content.metadata?.attempts ?? 0) > 1) {
-    parts.push(`[${content.metadata?.attempts} attempts, ${content.metadata?.totalRetryDelay}ms retry]`);
+  if (content.metadata && (content.metadata.attempts ?? 0) > 1) {
+    parts.push(`[${formatAttempts(content.metadata)}]`);
   }
 
-  parts.push(`${service}.${api}(${JSON.stringify(content.input, replacerBufferWithInfo)})`);
+  parts.push(`${formatApiName(content.clientName, content.commandName)}(${JSON.stringify(content.input, replacerBufferWithInfo)})`);
 
   if (isSdkApiCallSuccess(content)) {
     parts.push('-> OK');
@@ -136,6 +133,20 @@ function formatApiCall(content: any): string | undefined {
   }
 
   return parts.join(' ');
+}
+
+/**
+ * The API an SDK call goes to, e.g. `CloudFormation.DescribeStacks`
+ */
+export function formatApiName(clientName: string, commandName: string): string {
+  return `${clientName.replace(/Client$/, '')}.${commandName.replace(/Command$/, '')}`;
+}
+
+/**
+ * How many attempts an SDK call took, and how long it waited between them
+ */
+export function formatAttempts(metadata: { attempts?: number; totalRetryDelay?: number }): string {
+  return `${metadata.attempts} attempts, ${metadata.totalRetryDelay}ms retry`;
 }
 
 interface SdkApiCallBase {

@@ -91,6 +91,7 @@ function gitIdentityStep(): github.workflows.JobStep {
     run: [
       'git config --global user.name "aws-cdk-cli-integ"',
       'git config --global user.email "noreply@example.com"',
+      'git config --global init.defaultBranch main',
     ].join('\n'),
   };
 }
@@ -584,11 +585,10 @@ export class CdkCliIntegTestsWorkflow extends Component {
         })),
       }],
 
-      // We are finding that Amplify works on Node 20, but fails on Node >=22.10. Remove the 'lts/*' test and use a Node 20 for now.
       ['tool-integrations', {
         domain: {
           suite: ['tool-integrations'],
-          node: ['20'],
+          node: ['22'],
         },
       }],
     ];
