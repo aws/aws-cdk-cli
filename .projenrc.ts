@@ -1955,15 +1955,18 @@ new CodeCovWorkflow(repo, {
   packages: [cli.name],
 });
 
-// On every push to `main`, build + pack the CLI and upload the tarball to the
-// shared cdk-ops canary bucket, keyed by commit hash, along with a
-// `cli/latest.json` pointer. The cdk-ops daily Windows canary consumes these to
-// run the cli-integ-tests suite against the built CLI. This only emits the
-// artifact; it is not a release gate and does not run the Windows tests here.
+// On every push to `main`, build + pack the CLI and the integ tests and upload
+// the tarballs to the shared cdk-ops canary bucket, keyed by commit hash, along
+// with a `cli/latest.json` pointer. The cdk-ops daily Windows canary consumes
+// these to run the cli-integ-tests suite from the same commit against the built
+// CLI. This only emits the artifacts; it is not a release gate and does not run
+// the Windows tests here.
 new CanaryArtifactUpload(repo, {
   restrictToRepos: ['aws/aws-cdk-cli'],
   cliPackageName: cli.name,
   cliWorkspaceDirectory: cli.workspaceDirectory,
+  integPackageName: cliInteg.name,
+  integWorkspaceDirectory: cliInteg.workspaceDirectory,
   bucketName: '${{ vars.CANARY_ARTIFACT_BUCKET_NAME }}',
   roleToAssume: '${{ vars.CANARY_ARTIFACT_ROLE_ARN }}',
 });
