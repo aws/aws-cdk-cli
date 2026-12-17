@@ -294,7 +294,7 @@ export class CdkTestApp {
 
   public async synthForGoldenSnapshot(destructiveChanges: DestructiveChange[], enableLookups: LegacyEnableLookups) {
     this.configureLegacyEnableLookups(enableLookups);
-    await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env);
+    await this.synth('snapshot', this.getContext('snapshot'), DEFAULT_SYNTH_OPTIONS.env, { bundling: true });
     await this.cleanupGoldenSnapshot(destructiveChanges);
     return this.testSuite;
   }
