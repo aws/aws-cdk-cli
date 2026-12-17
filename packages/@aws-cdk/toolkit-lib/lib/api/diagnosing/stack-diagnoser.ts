@@ -386,8 +386,8 @@ export class CloudFormationStackDiagnoser {
     if (changeSet.Status !== ChangeSetStatus.FAILED) {
       // check for warnings on successfully created changesets
       return changeSet.Status === 'CREATE_COMPLETE'
-      ? Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet))
-      : Diagnosis.noProblem();
+        ? Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet))
+        : Diagnosis.noProblem();
     }
 
     if (changeSetHasNoChanges(changeSet)) {
