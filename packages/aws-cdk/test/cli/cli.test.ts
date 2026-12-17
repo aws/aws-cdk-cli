@@ -692,21 +692,21 @@ describe('validate command tests', () => {
     });
   }
 
-  test.each([true, false])('--hide-online-warnings=%p reaches the validate handler', async (hidden) => {
-    givenValidateArgv({ 'hide-online-warnings': hidden });
+  test.each([true, false])('--online-warnings=%p reaches the validate handler', async (shouldShow) => {
+    givenValidateArgv({ 'online-warnings': shouldShow });
 
     await exec(['validate']);
 
-    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({ hideOnlineWarnings: hidden }));
+    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({ onlineWarnings: shouldShow }));
   });
 
   test('the other validate options still come through alongside it', async () => {
-    givenValidateArgv({ 'hide-online-warnings': true, 'online': false, 'watch': true, 'STACKS': ['MyStack'] });
+    givenValidateArgv({ 'online-warnings': true, 'online': false, 'watch': true, 'STACKS': ['MyStack'] });
 
     await exec(['validate']);
 
     expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({
-      hideOnlineWarnings: true,
+      onlineWarnings: true,
       online: false,
       watch: true,
       stacks: expect.objectContaining({ patterns: ['MyStack'] }),

@@ -2435,28 +2435,28 @@ describe('validate', () => {
     } as any);
   });
 
-  test("forwards 'hideOnlineWarnings' to toolkit-lib", async () => {
+  test("forwards 'onlineWarnings' to toolkit-lib", async () => {
     const toolkit = defaultToolkitSetup();
 
     await toolkit.validate({
       stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
-      hideOnlineWarnings: true,
+      onlineWarnings: true,
     });
 
     expect(validateSpy).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ hideOnlineWarnings: true }),
+      expect.objectContaining({ onlineWarnings: true }),
     );
   });
 
-  test("does not invent a value for 'hideOnlineWarnings' when the flag is absent", async () => {
+  test("does not invent a value for 'onlineWarnings' when the flag is absent", async () => {
     const toolkit = defaultToolkitSetup();
 
     await toolkit.validate({
       stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
     });
 
-    expect(validateSpy.mock.calls[0][1].hideOnlineWarnings).toBeUndefined();
+    expect(validateSpy.mock.calls[0][1].onlineWarnings).toBeUndefined();
   });
 });
 
@@ -2488,19 +2488,19 @@ describe('validate --watch', () => {
     expect(watchValidateSpy).not.toHaveBeenCalled();
   });
 
-  test("forwards 'hideOnlineWarnings' to watchValidate", async () => {
+  test("forwards 'onlineWarnings' to watchValidate", async () => {
     cloudExecutable.configuration.settings.set(['watch'], {});
     const toolkit = defaultToolkitSetup();
 
     await toolkit.validate({
       stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
-      hideOnlineWarnings: true,
+      onlineWarnings: true,
       watch: true,
     });
 
     expect(watchValidateSpy).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ hideOnlineWarnings: true }),
+      expect.objectContaining({ onlineWarnings: true }),
     );
     // 'watch' is CLI-only and must not cross into toolkit-lib.
     expect(watchValidateSpy.mock.calls[0][1]).not.toHaveProperty('watch');

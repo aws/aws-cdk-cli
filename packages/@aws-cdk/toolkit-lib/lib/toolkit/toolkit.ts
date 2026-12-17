@@ -757,7 +757,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           failOnError: true,
         });
 
-        const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
+        const mkViolation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
           ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
           description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
           severity,
@@ -774,10 +774,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
           fatalViolations = true;
-          violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
+          violations.push(...diagnosis.problems.map((p) => mkViolation(p, 'fatal')));
         }
-        if (!validateOptions.hideOnlineWarnings) {
-          violations.push(...report.diagnosis.warnings.map((w) => violation(w, 'warning')));
+        if (validateOptions.onlineWarnings == undefined || validateOptions.onlineWarnings) {
+          violations.push(...report.diagnosis.warnings.map((w) => mkViolation(w, 'warning')));
         }
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));

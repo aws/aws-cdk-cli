@@ -657,10 +657,10 @@
           "desc": "Submit templates to CloudFormation for early validation (requires AWS credentials)",
           "default": true
         },
-        "hide-online-warnings": {
+        "online-warnings": {
           "type": "boolean",
-          "desc": "Hide all warnings from CloudFormation early validation from the output of `cdk validate`",
-          "default": false
+          "desc": "Show warnings from CloudFormation early validation in the output of `cdk validate`",
+          "default": true
         },
         "watch": {
           "type": "boolean",
