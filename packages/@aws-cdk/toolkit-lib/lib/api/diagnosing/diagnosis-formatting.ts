@@ -62,7 +62,7 @@ interface EarlyValidationOptions {
   fromDeploy?: boolean;
 }
 
-export function formatEarlyValidationViolations(
+export function policyViolationFromEarlyValidation(
   diagnosis: StackDiagnosis,
   stack: cxapi.CloudFormationStackArtifact,
   options: EarlyValidationOptions): PolicyViolationJson[] {

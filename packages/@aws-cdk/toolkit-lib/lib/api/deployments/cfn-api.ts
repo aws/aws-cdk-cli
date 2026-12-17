@@ -277,7 +277,7 @@ async function createChangeSetAndCleanup(
     // Surface why the change set failed. createDiffChangeSet (the only caller)
     // otherwise consumes this error at debug level before falling back to a
     // template-only diff, so without this the reason is invisible unless -v is set.
-    await ioHelper.defaults.warn(format('Change set %s failed: %s', changeSetId, e));
+    await ioHelper.defaults.warn(format('Change set %s failed: %s', changeSetId, (e as ToolkitError).message));
     throw e;
   } finally {
     // Always clean up the change set (and, for a brand new stack, the empty stack a

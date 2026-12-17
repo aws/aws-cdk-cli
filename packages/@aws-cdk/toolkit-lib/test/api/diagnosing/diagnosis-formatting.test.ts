@@ -1,6 +1,6 @@
 import type { DiagnosedStack, StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
 import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
-import { formatEarlyValidationViolations, hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
+import { policyViolationFromEarlyValidation, hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
 import type { ActionLessMessage } from '../../../lib/api/io/private';
 import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
 import { testStack } from '../../_helpers/assembly';
@@ -371,7 +371,7 @@ describe('StackDiagnosis.throwOnError', () => {
   });
 });
 
-describe('formatEarlyValidationViolations', () => {
+describe('policyViolationFromEarlyValidation', () => {
   const stack = testStack({ stackName: 'MyStack' });
 
   const problemWithWarning = Diagnosis.problem(
@@ -382,7 +382,7 @@ describe('formatEarlyValidationViolations', () => {
   ]).result;
 
   test('renders problems as fatal violations and warnings as warning violations', () => {
-    const violations = formatEarlyValidationViolations(problemWithWarning, stack, {});
+    const violations = policyViolationFromEarlyValidation(problemWithWarning, stack, {});
 
     expect(violations).toEqual([
       expect.objectContaining({ severity: 'fatal', ruleName: 'PropertyValidation' }),
@@ -391,7 +391,7 @@ describe('formatEarlyValidationViolations', () => {
   });
 
   test('marks every violation as coming from a deployment when asked', () => {
-    const violations = formatEarlyValidationViolations(problemWithWarning, stack, { fromDeploy: true });
+    const violations = policyViolationFromEarlyValidation(problemWithWarning, stack, { fromDeploy: true });
 
     expect(violations.map((v) => v.ruleMetadata)).toEqual([
       { 'cdk:fromDeploy': 'true' },
@@ -400,13 +400,13 @@ describe('formatEarlyValidationViolations', () => {
   });
 
   test('leaves the deployment marker off by default, so `cdk validate` warnings stay acknowledgeable', () => {
-    const violations = formatEarlyValidationViolations(problemWithWarning, stack, {});
+    const violations = policyViolationFromEarlyValidation(problemWithWarning, stack, {});
 
     expect(violations.map((v) => v.ruleMetadata)).toEqual([undefined, undefined]);
   });
 
   test('drops the warnings but keeps the problems when warnings are hidden', () => {
-    const violations = formatEarlyValidationViolations(problemWithWarning, stack, { removeWarnings: true });
+    const violations = policyViolationFromEarlyValidation(problemWithWarning, stack, { removeWarnings: true });
 
     expect(violations).toEqual([
       expect.objectContaining({ severity: 'fatal', ruleName: 'PropertyValidation' }),
@@ -416,7 +416,7 @@ describe('formatEarlyValidationViolations', () => {
   test('a healthy diagnosis contributes nothing but its warnings', () => {
     const diagnosis = Diagnosis.noProblem().withWarnings([tracedError({ message: 'Bucket name may already be taken' })]).result;
 
-    const violations = formatEarlyValidationViolations(diagnosis, stack, { fromDeploy: true });
+    const violations = policyViolationFromEarlyValidation(diagnosis, stack, { fromDeploy: true });
 
     expect(violations).toEqual([expect.objectContaining({ severity: 'warning' })]);
   });
@@ -426,11 +426,11 @@ describe('formatEarlyValidationViolations', () => {
     // of it must not blow up.
     const diagnosis = Diagnosis.errorDiagnosing('could not reach DescribeEvents').result;
 
-    expect(formatEarlyValidationViolations(diagnosis, stack, { fromDeploy: true })).toEqual([]);
+    expect(policyViolationFromEarlyValidation(diagnosis, stack, { fromDeploy: true })).toEqual([]);
   });
 
   test('a diagnosis with nothing at all yields no violations', () => {
-    expect(formatEarlyValidationViolations(Diagnosis.noProblem().result, stack, { fromDeploy: true })).toEqual([]);
+    expect(policyViolationFromEarlyValidation(Diagnosis.noProblem().result, stack, { fromDeploy: true })).toEqual([]);
   });
 });
 

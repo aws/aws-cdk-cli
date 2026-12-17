@@ -81,7 +81,7 @@ import { CloudAssemblySourceBuilder } from '../api/cloud-assembly/source-builder
 import { combineConclusions, type StackCollection } from '../api/cloud-assembly/stack-collection';
 import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
-import { formatEarlyValidationViolations, hostMessageFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
+import { hostMessageFromDiagnosis, policyViolationFromEarlyValidation } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
 import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
@@ -762,7 +762,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           fatalViolations = true;
         }
 
-        violations.push(...formatEarlyValidationViolations(diagnosis, stack, { removeWarnings: validateOptions.hideOnlineWarnings }));
+        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { removeWarnings: validateOptions.hideOnlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }

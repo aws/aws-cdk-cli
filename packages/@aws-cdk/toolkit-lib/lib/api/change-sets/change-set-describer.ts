@@ -10,7 +10,7 @@ import { waitFor } from '../../util/promises';
 import type { ICloudFormationClient } from '../aws-auth/private';
 import type { Template } from '../cloudformation';
 import type { Diagnosis } from '../diagnosing/diagnosis';
-import { formatEarlyValidationViolations } from '../diagnosing/diagnosis-formatting';
+import { policyViolationFromEarlyValidation } from '../diagnosing/diagnosis-formatting';
 import type { CloudFormationStackDiagnoser } from '../diagnosing/stack-diagnoser';
 import { IO, type IoHelper } from '../io/private';
 import { formatValidationReports } from '../validate/validate-formatting';
@@ -162,7 +162,7 @@ export class ChangeSetDescriber {
       const violations: PluginReportJson[] = [{
         pluginName: 'CloudFormation',
         conclusion: earlyValidationFailure ? 'failure' : 'success',
-        violations: formatEarlyValidationViolations(report.diagnosis.result, options.stackArtifact, { fromDeploy: true }),
+        violations: policyViolationFromEarlyValidation(report.diagnosis.result, options.stackArtifact, { fromDeploy: true }),
       }];
       await this.ioHelper.notify(IO.CDK_TOOLKIT_I9602.msg(formatValidationReports(process.cwd(), violations).join('\n\n')));
     }
