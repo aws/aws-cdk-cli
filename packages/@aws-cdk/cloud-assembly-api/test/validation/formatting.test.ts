@@ -107,7 +107,7 @@ test('CloudFormation warnings are acknowledged with a flag instead of a rule nam
 "src/file1.ts:10:20
 WARNING Test violation (CloudFormation)
    Stack/MyConstruct
-   Acknowledge all CloudFormation warnings with '--hide-online-warnings'"
+   Acknowledge all CloudFormation warnings with '--no-online-warnings'"
 `);
 });
 

@@ -87,7 +87,7 @@ export class ValidationReportFormatter {
     const ackId = normalizeValidationId(v.ruleName, pluginNs);
     if (isSuppressibleViolation(v)) {
       lines.push(`   ${Colorize.grey(v.pluginName === 'CloudFormation' ?
-        `Acknowledge all ${v.pluginName} warnings with '--hide-online-warnings'` :
+        `Acknowledge all ${v.pluginName} warnings with '--no-online-warnings'` :
         `Acknowledge with '${sanitize(ackId)}'`)}`);
     } else {
       // If not acknowledgeable, we should still show the rule name for reference.

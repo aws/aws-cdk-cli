@@ -384,8 +384,10 @@ export class CloudFormationStackDiagnoser {
 
   private async _diagnoseChangeSetProblems(changeSet: ChangeSetSummary): Promise<Diagnosis> {
     if (changeSet.Status !== ChangeSetStatus.FAILED) {
-      // check for warnings on changeset that has not failed
-      return Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet));
+      // check for warnings on successfully created changesets
+      return changeSet.Status === 'CREATE_COMPLETE'
+      ? Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet))
+      : Diagnosis.noProblem();
     }
 
     if (changeSetHasNoChanges(changeSet)) {
