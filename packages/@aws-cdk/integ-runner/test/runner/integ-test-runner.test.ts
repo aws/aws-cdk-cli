@@ -360,6 +360,8 @@ describe('IntegTest runIntegTests', () => {
     }));
     expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({
       output: 'test/test-data/xxxxx.integ-test1.js.snapshot',
+      // The golden snapshot must always contain bundled assets
+      bundling: true,
       env: expect.objectContaining({
         CDK_INTEG_ACCOUNT: '12345678',
       }),

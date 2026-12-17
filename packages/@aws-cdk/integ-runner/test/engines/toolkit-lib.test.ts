@@ -90,6 +90,25 @@ describe('ToolkitLibRunnerEngine', () => {
       }));
     });
 
+    it('bundling: false should disable bundling for all stacks', async () => {
+      const mockCx = { produce: jest.fn() };
+      const mockLock = { [Symbol.asyncDispose]: jest.fn(), cloudAssembly: { stacksRecursively: [] } };
+      mockCx.produce.mockResolvedValue(mockLock);
+      mockToolkit.fromCdkApp.mockResolvedValue(mockCx as any);
+      mockToolkit.synth.mockImplementation((cx) => cx.produce() as any);
+
+      await engine.synth({
+        purpose: 'snapshot',
+        bundling: false,
+        app: 'cdk synth',
+        output: 'cdk.out',
+      });
+
+      expect(mockToolkit.fromCdkApp).toHaveBeenCalledWith('cdk synth', expect.objectContaining({
+        synthOptions: expect.objectContaining({ bundlingForStacks: [] }),
+      }));
+    });
+
     it('should handle missing context error silently', async () => {
       const mockCx = { produce: jest.fn() };
       mockCx.produce.mockRejectedValue(new Error('Missing context keys'));
