@@ -71,8 +71,10 @@ describe('fullDiff tests that include changeset', () => {
     });
 
     test('reports a tag change when CloudFormation supplies no values', () => {
-      const result = fullDiff(template, template, changeSet({ Attribute: 'Tags', RequiresRecreation: 'Never' }));
-      expect(result.resources.get('Topic').otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+      const result = fullDiff(template, template, changeSet({ Attribute: 'Tags' }));
+      const topic = result.resources.get('Topic');
+      expect(topic.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
     });
 
     test('does not report a resource tag as a stack tag', () => {
@@ -87,9 +89,32 @@ describe('fullDiff tests that include changeset', () => {
       const topic = result.resources.get('Topic');
       expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
       expect(topic.otherChanges).toEqual({});
+    });
 
-      const ambiguous = fullDiff(template, updated, changeSet({ Attribute: 'Tags' })).resources.get('Topic');
-      expect(ambiguous.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+    test('keeps ambiguous pathless tag details alongside resource tags', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const topic = fullDiff(template, updated, changeSet({ Attribute: 'Tags' })).resources.get('Topic');
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+    });
+
+    test.each([
+      ['Static', ResourceImpact.WILL_REPLACE],
+      ['Dynamic', ResourceImpact.MAY_REPLACE],
+    ] as const)('uses the worst tag change impact for %s evaluation', (evaluation, impact) => {
+      const changes = changeSet(
+        { Attribute: 'Tags', Path: '/Tags/0/Value', RequiresRecreation: 'Always', AfterValue: 'new' },
+        { Attribute: 'Tags', Path: '/Tags/1/Value', RequiresRecreation: 'Never', AfterValue: 'another' },
+      );
+      const resourceChange = changes.Changes![0].ResourceChange!;
+      resourceChange.Replacement = evaluation === 'Static' ? 'True' : 'Conditional';
+      resourceChange.Details![0].Evaluation = evaluation;
+      const result = fullDiff(template, template, changes);
+      expect(result.resources.get('Topic').changeImpact).toBe(impact);
     });
 
     test('reports no differences for matching templates and an empty change set', () => {

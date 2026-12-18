@@ -346,17 +346,31 @@ export class TemplateAndChangeSetDiffMerger {
 
     // CloudFormation reports propagated stack tags separately from the resource's Properties.Tags.
     // Each detail can describe a different tag or just one value within a tag.
-    const tagTargets = (resourceChange.Details ?? []).map(detail => detail.Target).filter(isStackTagTarget);
-    if (tagTargets.length === 0) {
+    const tagDetails = (resourceChange.Details ?? []).flatMap(detail =>
+      isStackTagTarget(detail.Target) ? [{ detail, target: detail.Target }] : [],
+    );
+    if (tagDetails.length === 0) {
       return;
     }
 
     // Prefer details with a confirmed stack-tag path to ambiguous details without a path.
-    const stackTagTargets = tagTargets.filter(target => target.Path !== undefined);
-    const targets = stackTagTargets.length > 0 ? stackTagTargets : tagTargets;
+    const stackTagDetails = tagDetails.filter(({ target }) => target.Path !== undefined);
+    const selectedDetails = stackTagDetails.length > 0 ? stackTagDetails : tagDetails;
+    const resourceReplacement = resourceChange.Replacement;
+    const fallbackMode = resourceReplacement === 'True'
+      ? 'Always' : resourceReplacement === 'Conditional' ? 'Conditionally' : 'Never';
+    const replacementModes = selectedDetails.map(({ detail, target }) =>
+      target.RequiresRecreation === undefined
+        ? fallbackMode
+        : TemplateAndChangeSetDiffMerger.determineChangeSetReplacementMode(detail),
+    );
+
+    // A static replacement takes precedence over a conditional one.
+    const replacementMode: types.ReplacementModes = replacementModes.includes('Always')
+      ? 'Always' : replacementModes.includes('Conditionally') ? 'Conditionally' : 'Never';
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
-    for (const target of targets) {
+    for (const { target } of selectedDetails) {
       const path = target.Path ?? '/Tags';
       const isField = path.endsWith('/Key') || path.endsWith('/Value');
       if (target.BeforeValue !== undefined) {
@@ -372,10 +386,10 @@ export class TemplateAndChangeSetDiffMerger {
     const tagDiff = new types.PropertyDifference<unknown>(
       oldValue,
       oldValue === undefined && newValue === undefined ? '(values unavailable)' : newValue,
-      { changeImpact: types.ResourceImpact.WILL_UPDATE },
+      { changeImpact: changeImpactForReplacementMode(replacementMode) },
     );
     tagDiff.isDifferent = true;
-    change.setOtherChange(stackTagTargets.length > 0 ? 'Stack tags' : 'Tag changes', tagDiff);
+    change.setOtherChange(stackTagDetails.length > 0 ? 'Stack tags' : 'Tag changes', tagDiff);
   }
 
   /**

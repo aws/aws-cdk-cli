@@ -1113,7 +1113,7 @@ switch (stackSet) {
     new MissingSSMParameterStack(app, `${stackPrefix}-missing-ssm-parameter`, { env: defaultEnv });
 
     // Queue whose name is resolved from an SSM parameter at deploy time (see aws/aws-cdk-cli#641)
-    new SsmResolveQueueStack(app, `${stackPrefix}-ssm-resolve-queue`, { env: defaultEnv });
+    new SsmResolveQueueStack(app, `${stackPrefix}-ssm-resolve-queue`, { env: defaultEnv, ...diffTestStackProps });
 
     new LambdaStack(app, `${stackPrefix}-lambda`);
 
