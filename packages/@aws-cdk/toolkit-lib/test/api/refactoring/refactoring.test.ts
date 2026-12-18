@@ -10,7 +10,9 @@ import { usePrescribedMappings } from '../../../lib/api/refactoring';
 import type { CloudFormationStack, CloudFormationTemplate } from '../../../lib/api/refactoring/cloudformation';
 import { ResourceLocation, ResourceMapping } from '../../../lib/api/refactoring/cloudformation';
 import { computeResourceDigests } from '../../../lib/api/refactoring/digest';
+import { ResourceGraph } from '../../../lib/api/refactoring/graph';
 import { generateStackDefinitions } from '../../../lib/api/refactoring/stack-definitions';
+import { ToolkitError } from '../../../lib/toolkit/toolkit-error';
 import { MockSdkProvider, mockBootstrapStack, mockCloudFormationClient } from '../../_helpers/mock-sdk';
 
 describe(computeResourceDigests, () => {
@@ -690,6 +692,100 @@ describe(computeResourceDigests, () => {
     expect(result['Stack1.Bucket']).toBeDefined();
     expect(result['Stack2.AnotherBucket']).toBeDefined();
     expect(result['Stack1.Bucket']).not.toEqual(result['Stack2.AnotherBucket']);
+  });
+
+  const s3 = (BucketName: string) => ({ Type: 'AWS::S3::Bucket', Properties: { BucketName } });
+  const topic = (Properties: Record<string, unknown>, DependsOn?: string | string[]) => ({
+    Type: 'AWS::SNS::Topic',
+    ...(DependsOn ? { DependsOn } : {}),
+    Properties,
+  });
+
+  test('order of properties and DependsOn array do not change digest while keeping swapped slots distinct', () => {
+    const t1 = {
+      Resources: {
+        B1: s3('b1'),
+        B2: s3('b2'),
+        Consumer: topic({ ZProp: { Ref: 'B2' }, AProp: { Ref: 'B1' } }),
+        ConsumerRedundantDep: topic({ Primary: { Ref: 'B1' }, Secondary: { Ref: 'B2' } }, 'B2'),
+        ConsumerPropsOnly: topic({ Primary: { Ref: 'B1' }, Secondary: { Ref: 'B2' } }),
+        ConsumerSwapped: topic({ Primary: { Ref: 'B2' }, Secondary: { Ref: 'B1' } }, 'B2'),
+        T: topic({ DisplayName: 'topic' }, ['B1', 'B2']),
+      },
+    };
+    const t2 = {
+      Resources: {
+        Zulu: s3('b1'),
+        Aardvark: s3('b2'),
+        ConsumerReordered: topic({ AProp: { Ref: 'Zulu' }, ZProp: { Ref: 'Aardvark' } }),
+        ConsumerSwappedProp: topic({ AProp: { Ref: 'Aardvark' }, ZProp: { Ref: 'Zulu' } }),
+        T: topic({ DisplayName: 'topic' }, ['Aardvark', 'Zulu']),
+      },
+    };
+    const [d1, d2] = [computeResourceDigests(makeStacks([t1])), computeResourceDigests(makeStacks([t2]))];
+    expect(d1['Stack1.Consumer']).toEqual(d2['Stack1.ConsumerReordered']);
+    expect(d1['Stack1.Consumer']).not.toEqual(d2['Stack1.ConsumerSwappedProp']);
+    expect(d1['Stack1.T']).toEqual(d2['Stack1.T']);
+    expect(d1['Stack1.ConsumerPropsOnly']).toEqual(d1['Stack1.ConsumerRedundantDep']);
+    expect(d1['Stack1.ConsumerRedundantDep']).not.toEqual(d1['Stack1.ConsumerSwapped']);
+  });
+
+  test('opposite direction digests do not depend on stack array order', () => {
+    const env = { account: '123456789012', region: 'us-east-1', name: '' };
+    const stackA = {
+      environment: env,
+      stackName: 'StackA',
+      template: {
+        Outputs: { Out1: { Value: { Ref: 'B1' }, Export: { Name: 'Exp1' } } },
+        Resources: { B1: { Type: 'AWS::S3::Bucket' }, DepA: topic({ DisplayName: 'a', Target: { Ref: 'B1' } }) },
+      },
+    };
+    const stackB = {
+      environment: env,
+      stackName: 'StackB',
+      template: { Resources: { DepB: topic({ DisplayName: 'b', Target: { 'Fn::ImportValue': 'Exp1' } }) } },
+    };
+    const fwd = computeResourceDigests([stackA, stackB], 'opposite');
+    const rev = computeResourceDigests([stackB, stackA], 'opposite');
+    expect(fwd['StackA.B1']).toEqual(rev['StackA.B1']);
+  });
+
+  test('tracks nested DependsOn property references while excluding top-level DependsOn from propertyEdges', () => {
+    const mkTemplate = (bucketBName: string) => ({
+      Resources: {
+        BucketA: s3('a'),
+        BucketB: s3(bucketBName),
+        Custom: {
+          Type: 'Custom::Thing',
+          DependsOn: 'BucketA',
+          Properties: {
+            DependsOn: { Ref: 'BucketB' },
+          },
+        },
+      },
+    });
+    const graph = ResourceGraph.fromStacks(makeStacks([mkTemplate('b1')]));
+    expect(graph.propertyNeighbors('Stack1.Custom')).toEqual(['Stack1.BucketB']);
+    expect(graph.dependsOnNeighbors('Stack1.Custom')).toEqual(['Stack1.BucketA']);
+
+    const d1 = computeResourceDigests(makeStacks([mkTemplate('b1')]));
+    const d2 = computeResourceDigests(makeStacks([mkTemplate('b2')]));
+    expect(d1['Stack1.Custom']).not.toEqual(d2['Stack1.Custom']);
+  });
+
+  test('throws on propertyNeighbors and dependsOnNeighbors for an opposite graph', () => {
+    const graph = ResourceGraph.fromStacks(makeStacks([{
+      Resources: {
+        B: s3('b1'),
+        T: topic({ RefProp: { Ref: 'B' } }),
+      },
+    }]));
+    const opp = graph.opposite();
+    expect(opp.direction).toBe('opposite');
+    expect(() => opp.propertyNeighbors('Stack1.T')).toThrow(ToolkitError);
+    expect(() => opp.dependsOnNeighbors('Stack1.T')).toThrow(ToolkitError);
+    expect(opp.opposite().direction).toBe('direct');
+    expect(opp.opposite().propertyNeighbors('Stack1.T')).toEqual(['Stack1.B']);
   });
 });
 
