@@ -753,6 +753,79 @@ describe('ECR Garbage Collection', () => {
       ],
     });
   });
+
+  const setupPaginatedEcr = (
+    pages: Array<{ token?: string; imageIds: Array<{ imageDigest: string; imageTag: string }>; nextToken?: string }>,
+    batches: string[][],
+    describes: Array<Array<{ imageDigest: string; imageTags: string[]; days: number; size: number }>>,
+  ) => {
+    mockTheToolkitInfo({ Outputs: [{ OutputKey: 'BootstrapVersion', OutputValue: '999' }] });
+    prepareDefaultEcrMock();
+    for (const p of pages) {
+      const target = p.token
+        ? ecrClient.on(ListImagesCommand, { repositoryName: 'REPO_NAME', nextToken: p.token })
+        : ecrClient.on(ListImagesCommand);
+      target.resolves({ imageIds: p.imageIds, ...(p.nextToken ? { nextToken: p.nextToken } : {}) });
+    }
+    const batchMock = ecrClient.on(BatchGetImageCommand);
+    batches.forEach((digests) => batchMock.resolvesOnce({ images: digests.map((imageDigest) => ({ imageId: { imageDigest } })) }));
+    const descMock = ecrClient.on(DescribeImagesCommand);
+    describes.forEach((items) => descMock.resolvesOnce({
+      imageDetails: items.map(({ days, size, ...rest }) => ({ ...rest, imagePushedAt: daysInThePast(days), imageSizeInBytes: size })),
+    }));
+    prepareDefaultCfnMock();
+  };
+
+  test('deduplicates an ECR image digest spanning multiple listImages pages', async () => {
+    setupPaginatedEcr(
+      [
+        { imageIds: [{ imageDigest: 'digest1', imageTag: 'abcde' }, { imageDigest: 'digest2', imageTag: 'fghij' }], nextToken: 'nextToken' },
+        { token: 'nextToken', imageIds: [{ imageDigest: 'digest2', imageTag: 'fghij-extra' }, { imageDigest: 'digest3', imageTag: 'klmno' }] },
+      ],
+      [['digest1', 'digest2'], ['digest3']],
+      [
+        [
+          { imageDigest: 'digest1', imageTags: ['abcde'], days: 100, size: 1_000_000_000 },
+          { imageDigest: 'digest2', imageTags: ['fghij', 'fghij-extra'], days: 10, size: 300_000_000 },
+        ],
+        [{ imageDigest: 'digest3', imageTags: ['klmno'], days: 2, size: 100 }],
+      ],
+    );
+    await gc({ type: 'ecr', rollbackBufferDays: 0, action: 'full' }).garbageCollect();
+
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchGetImageCommand, 2);
+    expect(ecrClient.commandCalls(DescribeImagesCommand)[0].args[0].input).toEqual({
+      repositoryName: 'REPO_NAME', imageIds: [{ imageDigest: 'digest1' }, { imageDigest: 'digest2' }],
+    });
+    expect(ecrClient.commandCalls(DescribeImagesCommand)[1].args[0].input).toEqual({ repositoryName: 'REPO_NAME', imageIds: [{ imageDigest: 'digest3' }] });
+    expect(ecrClient.commandCalls(BatchGetImageCommand)[1].args[0].input).toEqual({ repositoryName: 'REPO_NAME', imageIds: [{ imageDigest: 'digest3' }] });
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME', imageIds: [{ imageDigest: 'digest2' }, { imageDigest: 'digest3' }],
+    });
+  });
+
+  test('skips describeImages and batchGetImage when a page contains only already-seen digests', async () => {
+    setupPaginatedEcr(
+      [
+        { imageIds: [{ imageDigest: 'digest2', imageTag: 'fghij' }], nextToken: 'page2' },
+        { token: 'page2', imageIds: [{ imageDigest: 'digest2', imageTag: 'fghij-extra' }], nextToken: 'page3' },
+        { token: 'page3', imageIds: [{ imageDigest: 'digest3', imageTag: 'klmno' }] },
+      ],
+      [['digest2'], ['digest3']],
+      [
+        [{ imageDigest: 'digest2', imageTags: ['fghij', 'fghij-extra'], days: 10, size: 300_000_000 }],
+        [{ imageDigest: 'digest3', imageTags: ['klmno'], days: 2, size: 100 }],
+      ],
+    );
+    await gc({ type: 'ecr', rollbackBufferDays: 0, action: 'full' }).garbageCollect();
+
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchGetImageCommand, 2);
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME', imageIds: [{ imageDigest: 'digest2' }, { imageDigest: 'digest3' }],
+    });
+  });
 });
 
 describe('CloudFormation API calls', () => {
