@@ -420,10 +420,16 @@ describe('ChangeSetDescriber', () => {
       Changes: [],
     };
 
-    const problem = Diagnosis.problem(
-      { type: 'early-validation', changeSetName: 'my-change-set' },
-      [tracedError({ logicalId: 'MyQueue', resourceType: 'AWS::SQS::Queue', message: 'Required property [QueueName] not found', errorCode: 'PropertyValidation' })],
-    );
+    /**
+     * The early validation problem the diagnoser finds, optionally alongside warnings.
+     */
+    function problem(warnings?: TracedResourceError[]): Diagnosis {
+      return Diagnosis.problem(
+        { type: 'early-validation', changeSetName: 'my-change-set' },
+        [tracedError({ logicalId: 'MyQueue', resourceType: 'AWS::SQS::Queue', message: 'Required property [QueueName] not found', errorCode: 'PropertyValidation' })],
+        warnings,
+      );
+    }
 
     const warning = tracedError({ logicalId: 'MyBucket', message: 'bucket name may be taken' });
 
@@ -452,7 +458,7 @@ describe('ChangeSetDescriber', () => {
     test('reports the findings of a failed change set as a validation report', async () => {
       // WHEN
       await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem),
+        diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       })).rejects.toThrow();
 
@@ -464,7 +470,7 @@ describe('ChangeSetDescriber', () => {
     test('the reported findings are not presented as acknowledgeable', async () => {
       // GIVEN - currently cannot acknowledge warnings is deploy, `--hide-online-warnings` only for validate
       await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem.withWarnings([warning])),
+        diagnoser: diagnoserReturning(problem([warning])),
         stackArtifact,
       })).rejects.toThrow();
 
@@ -476,7 +482,7 @@ describe('ChangeSetDescriber', () => {
 
     test('throws the caption only, because the details went out in the report', async () => {
       await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem),
+        diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       })).rejects.toThrow(expect.objectContaining({
         message: 'Early validation failed for change set my-change-set',
@@ -487,7 +493,7 @@ describe('ChangeSetDescriber', () => {
     test('reports the warnings of a change set that failed to create, alongside its problems', async () => {
       // WHEN
       await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem.withWarnings([warning])),
+        diagnoser: diagnoserReturning(problem([warning])),
         stackArtifact,
       })).rejects.toThrow();
 
@@ -502,7 +508,7 @@ describe('ChangeSetDescriber', () => {
 
       // WHEN
       await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(Diagnosis.noProblem().withWarnings([warning])),
+        diagnoser: diagnoserReturning(Diagnosis.noProblem([warning])),
         stackArtifact,
       })).resolves.toBeDefined();
 
@@ -516,7 +522,7 @@ describe('ChangeSetDescriber', () => {
 
       // WHEN
       await reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem),
+        diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       }).catch(() => {
         notifiedBeforeThrow = reportHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_I9602');
