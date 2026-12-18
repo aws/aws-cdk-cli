@@ -372,16 +372,7 @@ export class ResourceImporter {
     const satisfiedPropSets = idPropSets.filter(ps => ps.every(p => resourceProps[p]));
     for (const satisfiedPropSet of satisfiedPropSets) {
       const candidateProps = Object.fromEntries(satisfiedPropSet.map(p => [p, resourceProps[p]]));
-      const displayCandidateProps = fmtdict(candidateProps);
-
-      const importTheResource = await this.ioHelper.requestResponse(IO.CDK_TOOLKIT_I3100.req(`${chalk.blue(resourceName)} (${resourceType}): import with ${chalk.yellow(displayCandidateProps)}`, {
-        resource: {
-          type: resourceType,
-          props: candidateProps,
-          stringifiedProps: displayCandidateProps,
-        },
-      }));
-      if (importTheResource) {
+      if (await this.confirmResourceImport(resourceName, resourceType, candidateProps)) {
         return candidateProps;
       }
     }
@@ -404,10 +395,15 @@ export class ResourceImporter {
     // Do the input loop here
     for (const idProps of idPropSets) {
       const input: Record<string, string> = {};
-      for (const idProp of idProps) {
+      const omittedProps: string[] = [];
+
+      for (let i = 0; i < idProps.length; i++) {
+        const idProp = idProps[i];
         // If we have a value from the template, use it as default. This will only be a partial
         // identifier if present, otherwise we would have done the import already above.
         const defaultValue = resourceProps[idProp] ?? '';
+        const isFirstProp = i === 0;
+        const emptyDescription = isFirstProp ? 'empty to skip' : 'empty to omit';
 
         const response = await this.ioHelper.requestResponse(IO.CDK_TOOLKIT_I3110.req(
           format(promptPattern, chalk.blue(idProp)),
@@ -417,13 +413,17 @@ export class ResourceImporter {
               type: resourceType,
               idProp,
             },
-            responseDescription: defaultValue ? undefined : 'empty to skip',
+            responseDescription: defaultValue ? undefined : emptyDescription,
           },
           defaultValue,
         ));
 
         if (!response) {
-          break;
+          if (isFirstProp) {
+            break;
+          }
+          omittedProps.push(idProp);
+          continue;
         }
 
         input[idProp] = response;
@@ -432,14 +432,41 @@ export class ResourceImporter {
         resourceProps[idProp] = response;
       }
 
-      // If the user gave inputs for all values, we are complete
-      if (Object.keys(input).length === idProps.length) {
+      if (Object.keys(input).length === 0) {
+        continue;
+      }
+
+      if (omittedProps.length === 0 || await this.confirmResourceImport(resourceName, resourceType, input, omittedProps)) {
         return input;
       }
+
+      // User declined confirming an identifier with omitted properties; skip the resource.
+      break;
     }
 
     await this.ioHelper.defaults.info(chalk.grey(`Skipping import of ${resourceName}`));
     return undefined;
+  }
+
+  private async confirmResourceImport(
+    resourceName: string,
+    resourceType: string,
+    candidateProps: ResourceIdentifierProperties,
+    omittedProps: string[] = [],
+  ): Promise<boolean> {
+    const displayCandidateProps = fmtdict(candidateProps);
+    const omittedSuffix = omittedProps.length > 0 ? ` (without ${omittedProps.join(', ')})` : '';
+
+    return this.ioHelper.requestResponse(IO.CDK_TOOLKIT_I3100.req(
+      `${chalk.blue(resourceName)} (${resourceType}): import with ${chalk.yellow(displayCandidateProps)}${omittedSuffix}`,
+      {
+        resource: {
+          type: resourceType,
+          props: candidateProps,
+          stringifiedProps: displayCandidateProps,
+        },
+      },
+    ));
   }
 
   /**
