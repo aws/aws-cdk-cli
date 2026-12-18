@@ -2425,6 +2425,41 @@ describe('watch', () => {
   });
 });
 
+describe('validate', () => {
+  let validateSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    validateSpy = jest.spyOn(Toolkit.prototype, 'validate').mockResolvedValue({
+      conclusion: 'success',
+      pluginReports: [],
+    } as any);
+  });
+
+  test("forwards 'onlineWarnings' to toolkit-lib", async () => {
+    const toolkit = defaultToolkitSetup();
+
+    await toolkit.validate({
+      stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
+      onlineWarnings: true,
+    });
+
+    expect(validateSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlineWarnings: true }),
+    );
+  });
+
+  test("does not invent a value for 'onlineWarnings' when the flag is absent", async () => {
+    const toolkit = defaultToolkitSetup();
+
+    await toolkit.validate({
+      stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
+    });
+
+    expect(validateSpy.mock.calls[0][1].onlineWarnings).toBeUndefined();
+  });
+});
+
 describe('validate --watch', () => {
   let watchValidateSpy: jest.SpyInstance;
   const fakeWatcher = {
@@ -2451,6 +2486,24 @@ describe('validate --watch', () => {
     );
 
     expect(watchValidateSpy).not.toHaveBeenCalled();
+  });
+
+  test("forwards 'onlineWarnings' to watchValidate", async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const toolkit = defaultToolkitSetup();
+
+    await toolkit.validate({
+      stacks: { patterns: [], strategy: StackSelectionStrategy.ALL_STACKS },
+      onlineWarnings: true,
+      watch: true,
+    });
+
+    expect(watchValidateSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlineWarnings: true }),
+    );
+    // 'watch' is CLI-only and must not cross into toolkit-lib.
+    expect(watchValidateSpy.mock.calls[0][1]).not.toHaveProperty('watch');
   });
 
   test('delegates to toolkit-lib watchValidate with the validate options', async () => {

@@ -7,9 +7,9 @@ import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
 function toDiagnosis(result: StackDiagnosis): Diagnosis {
   switch (result.type) {
     case 'no-problem':
-      return Diagnosis.noProblem();
+      return Diagnosis.noProblem(result.warnings);
     case 'problem':
-      return Diagnosis.problem(result.detectedBy, result.problems);
+      return Diagnosis.problem(result.detectedBy, result.problems, result.warnings);
     case 'error-diagnosing':
       return Diagnosis.errorDiagnosing(result.message);
   }
@@ -212,6 +212,76 @@ describe('hostMessageFromDiagnosis', () => {
     }));
     expect(redactTime(msg)).toMatchSnapshot();
   });
+
+  test('warnings are not rendered for a healthy stack', () => {
+    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+      type: 'no-problem',
+      warnings: [tracedError({ message: 'Bucket name may already be taken' })],
+    }));
+
+    expect(msg.code).toBe('CDK_TOOLKIT_I9500');
+    expect(msg.message).not.toContain('Bucket name may already be taken');
+  });
+
+  test('warnings are not rendered among the problems of a failed stack', () => {
+    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+      type: 'problem',
+      detectedBy: { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
+      problems: [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      warnings: [tracedError({ message: 'Bucket name may already be taken' })],
+    }));
+
+    expect(msg.code).toBe('CDK_TOOLKIT_E9500');
+    expect(msg.message).toContain('Required property [PolicyDocument] not found');
+    expect(msg.message).not.toContain('Bucket name may already be taken');
+  });
+});
+
+describe('StackDiagnosis warnings', () => {
+  function problemDiagnosis(warnings?: TracedResourceError[]) {
+    return Diagnosis.problem(
+      { type: 'early-validation', changeSetName: 'my-cs' },
+      [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      warnings,
+    );
+  }
+
+  test.each([
+    ['no-problem', () => Diagnosis.noProblem()],
+    ['problem', () => problemDiagnosis()],
+    ['error-diagnosing', () => Diagnosis.errorDiagnosing('could not look')],
+  ])('a %s diagnosis has no warnings by default', (_name, make) => {
+    expect(make().warnings).toEqual([]);
+  });
+
+  test('warnings do not turn a healthy stack into a problem', () => {
+    const diagnosis = Diagnosis.noProblem([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(diagnosis.type).toBe('no-problem');
+    expect(diagnosis.isNoProblem).toBe(true);
+    expect(diagnosis.warnings).toEqual([expect.objectContaining({ message: 'Bucket name may already be taken' })]);
+  });
+
+  test('warnings are kept in the order they were given', () => {
+    const diagnosis = Diagnosis.noProblem([
+      tracedError({ message: 'first' }),
+      tracedError({ message: 'second' }),
+      tracedError({ message: 'third' }),
+    ]);
+
+    expect(diagnosis.warnings.map((w) => w.message)).toEqual(['first', 'second', 'third']);
+  });
+
+  test('warnings are carried alongside the problems of a failed diagnosis', () => {
+    const diagnosis = problemDiagnosis([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(diagnosis.result).toMatchObject({
+      type: 'problem',
+      detectedBy: { type: 'early-validation', changeSetName: 'my-cs' },
+      problems: [expect.objectContaining({ message: 'Required property [PolicyDocument] not found' })],
+      warnings: [expect.objectContaining({ message: 'Bucket name may already be taken' })],
+    });
+  });
 });
 
 describe('StackDiagnosis.throwOnError', () => {
@@ -254,6 +324,28 @@ describe('StackDiagnosis.throwOnError', () => {
     }).throwOnError()).toThrow(expect.objectContaining({
       deploymentErrorCode: 'EarlyValidationFailure',
     }));
+  });
+
+  test('does not throw for no-problem with warnings', () => {
+    const diagnosis = Diagnosis.noProblem([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(() => diagnosis.throwOnError()).not.toThrow();
+  });
+
+  test('throws for a problem with warnings, and keeps the warnings out of the error message', () => {
+    const diagnosis = Diagnosis.problem(
+      { type: 'early-validation', changeSetName: 'cs' },
+      [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      [tracedError({ message: 'Bucket name may already be taken' })],
+    );
+
+    expect(() => diagnosis.throwOnError()).toThrow(DeploymentError);
+    try {
+      diagnosis.throwOnError();
+    } catch (e: any) {
+      expect(e.message).toContain('Required property [PolicyDocument] not found');
+      expect(e.message).not.toContain('Bucket name may already be taken');
+    }
   });
 });
 

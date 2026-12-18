@@ -13,15 +13,15 @@ export class Diagnosis {
   /**
    * No problem was found with the stack.
    */
-  public static noProblem(): Diagnosis {
-    return new Diagnosis({ type: 'no-problem' });
+  public static noProblem(warnings?: TracedResourceError[]): Diagnosis {
+    return new Diagnosis({ type: 'no-problem', ...warningsField(warnings) });
   }
 
   /**
    * A problem was found with the stack.
    */
-  public static problem(detectedBy: StackProblemSource, problems: TracedResourceError[]): Diagnosis {
-    return new Diagnosis({ type: 'problem', detectedBy, problems });
+  public static problem(detectedBy: StackProblemSource, problems: TracedResourceError[], warnings?: TracedResourceError[]): Diagnosis {
+    return new Diagnosis({ type: 'problem', detectedBy, problems, ...warningsField(warnings) });
   }
 
   /**
@@ -40,9 +40,18 @@ export class Diagnosis {
 
   /**
    * Whether this diagnosis represents a healthy stack.
+   *
+   * Stacks with warnings (and no errors) will also have this designation.
    */
   public get isNoProblem(): boolean {
     return this.result.type === 'no-problem';
+  }
+
+  /**
+   * The findings that do not cause failed operations.
+   */
+  public get warnings(): TracedResourceError[] {
+    return this.result.warnings ?? [];
   }
 
   /**
@@ -82,4 +91,14 @@ export class Diagnosis {
 
     throw new DeploymentError(formatProblemDiagnosis(this.result), errorCode ?? defaultErrorCode);
   }
+}
+
+/**
+ * Only carry a `warnings` key if there are any warnings.
+ *
+ * `StackDiagnosis` is handed out at the API boundary and documents `warnings` as absent
+ * by default, so an empty array should not show up in the result.
+ */
+function warningsField(warnings?: TracedResourceError[]): { warnings?: TracedResourceError[] } {
+  return warnings?.length ? { warnings } : {};
 }

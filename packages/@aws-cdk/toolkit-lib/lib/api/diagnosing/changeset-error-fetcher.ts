@@ -54,7 +54,8 @@ export class ChangeSetResourceErrorFetcher {
 
     return {
       type: 'resource-errors',
-      errors: operationEvents.map(resourceErrorFromOperationEvent),
+      errors: operationEvents.filter(ev => ev.ValidationFailureMode !== 'WARN').map(resourceErrorFromOperationEvent),
+      warnings: operationEvents.filter(ev => ev.ValidationFailureMode === 'WARN').map(resourceErrorFromOperationEvent),
     };
   }
 
@@ -103,7 +104,7 @@ export function resourceErrorFromOperationEvent(ev: OperationEvent): ChangeSetRe
 
 export type ChangeSetErrorCheckResult =
   | { type: 'could-not-check'; message: string }
-  | { type: 'resource-errors'; errors: ChangeSetResourceError[] };
+  | { type: 'resource-errors'; errors: ChangeSetResourceError[]; warnings: ChangeSetResourceError[] };
 
 export interface ChangeSetResourceError {
   readonly logicalId: string;

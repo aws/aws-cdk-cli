@@ -346,9 +346,48 @@ export class CloudFormationStackDiagnoser {
     return diagnosis;
   }
 
+  /**
+   * Fetch the early validation warnings of a change set that was created successfully.
+   *
+   * An early validation whose failure mode is `WARN` will not cause changeset creation to fail. The only
+   * way to tell a changeset has warnings is to check `DescribeEvents` for any WARN level issues.
+   *
+   * Best-effort: if we fail to get access to the warnings, will report the issue at debug level since
+   * missing warnings should not cause an otherwise health stack to fail.
+   */
+  private async _checkForChangeSetWarnings(changeSet: ChangeSetSummary): Promise<TracedResourceError[]> {
+    try {
+      const ev = await new ChangeSetResourceErrorFetcher(this.props.sdk, this.props.envResources)
+        .fetchDetailsStructured(changeSet.ChangeSetName!, changeSet.StackName!);
+
+      if (ev.type === 'could-not-check') {
+        await this.props.ioHelper.defaults.debug(ev.message);
+        return [];
+      }
+
+      return await this.tracedChangeSetIssues(changeSet, ev.warnings);
+    } catch (e: any) {
+      await this.props.ioHelper.defaults.debug(`Could not check change set ${changeSet.ChangeSetName} for early validation warnings: ${e.message}`);
+      return [];
+    }
+  }
+
+  /**
+   * Turn change set issues (either errors or warnings) into source-traced resource errors.
+   */
+  private async tracedChangeSetIssues(
+    changeSet: ChangeSetSummary,
+    issues: readonly ChangeSetResourceError[],
+  ): Promise<TracedResourceError[]> {
+    return this.enhanceErrors(issues.map((i) => resourceErrorFromEarlyValidationError(changeSet.StackId ?? '', this.parentStackLogicalIds, i)));
+  }
+
   private async _diagnoseChangeSetProblems(changeSet: ChangeSetSummary): Promise<Diagnosis> {
     if (changeSet.Status !== ChangeSetStatus.FAILED) {
-      return Diagnosis.noProblem();
+      // check for warnings on successfully created changesets
+      return changeSet.Status === 'CREATE_COMPLETE'
+        ? Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet))
+        : Diagnosis.noProblem();
     }
 
     if (changeSetHasNoChanges(changeSet)) {
@@ -407,11 +446,12 @@ export class CloudFormationStackDiagnoser {
     const ev = await new ChangeSetResourceErrorFetcher(this.props.sdk, this.props.envResources)
       .fetchDetailsStructured(changeSet.ChangeSetName!, changeSet.StackName!);
 
-    // If we have errors to return, return them
+    // if we have errors (and warnings) return them
     if (ev.type === 'resource-errors' && ev.errors.length > 0) {
       return Diagnosis.problem(
         detectedBy,
-        await this.enhanceErrors(ev.errors.map((e) => resourceErrorFromEarlyValidationError(changeSet.StackId ?? '', this.parentStackLogicalIds, e))),
+        await this.tracedChangeSetIssues(changeSet, ev.errors),
+        await this.tracedChangeSetIssues(changeSet, ev.warnings),
       );
     }
 
