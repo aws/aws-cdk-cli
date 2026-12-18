@@ -693,8 +693,22 @@ export class EvaluateCloudFormationTemplate {
       const props = this.lookups
         ? await this.lookups.resourceProperties(this.cloudControl, this.lookupScope, resource.ResourceType!, identifier)
         : await getResourceProperties(this.cloudControl, resource.ResourceType!, identifier);
-      if (attribute in props) {
+      if (Object.hasOwn(props, attribute)) {
         return props[attribute];
+      }
+
+      // Cloud Control returns nested objects for attributes like Endpoint.Address.
+      // Prefer an exact property name above, then walk the nested JSON properties.
+      let value: any = props;
+      for (const part of attribute.split('.')) {
+        if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) {
+          value = undefined;
+          break;
+        }
+        value = value[part];
+      }
+      if (value !== undefined) {
+        return value;
       }
     } catch (error: any) {
       // The identifier could not be evaluated: report that failure itself, rather than as a failed lookup
