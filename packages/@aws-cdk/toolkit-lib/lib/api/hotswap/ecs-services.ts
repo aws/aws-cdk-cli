@@ -176,6 +176,22 @@ function renameCfnPropertiesToSdkProperties(object: any): void {
     object.ProxyConfiguration.properties = object.ProxyConfiguration.ProxyConfigurationProperties;
     delete object.ProxyConfiguration.ProxyConfigurationProperties;
   }
+
+  // CloudFormation uses these volume property names but SDK expects different casing, and drops names it doesn't know
+  for (const volume of Array.isArray(object.Volumes) ? object.Volumes : []) {
+    renameProperty(volume, 'EFSVolumeConfiguration', 'efsVolumeConfiguration');
+    renameProperty(volume.efsVolumeConfiguration, 'FilesystemId', 'fileSystemId');
+    renameProperty(volume.efsVolumeConfiguration?.AuthorizationConfig, 'IAM', 'iam');
+    renameProperty(volume, 'FSxWindowsFileServerVolumeConfiguration', 'fsxWindowsFileServerVolumeConfiguration');
+    renameProperty(volume, 'S3FilesVolumeConfiguration', 's3filesVolumeConfiguration');
+  }
+}
+
+function renameProperty(object: any, from: string, to: string): void {
+  if (object?.[from] !== undefined) {
+    object[to] = object[from];
+    delete object[from];
+  }
 }
 
 async function prepareTaskDefinitionChange(
