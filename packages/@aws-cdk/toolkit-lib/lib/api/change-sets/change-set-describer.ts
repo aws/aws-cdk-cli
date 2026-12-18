@@ -1,4 +1,6 @@
 import { format } from 'node:util';
+import type * as cxapi from '@aws-cdk/cloud-assembly-api';
+import type { PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
 import { propertiesHiddenByChangeSet } from '@aws-cdk/cloudformation-diff';
 import type { Change, DescribeChangeSetCommandOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import { ChangeSetStatus } from '@aws-sdk/client-cloudformation';
@@ -8,8 +10,10 @@ import { waitFor } from '../../util/promises';
 import type { ICloudFormationClient } from '../aws-auth/private';
 import type { Template } from '../cloudformation';
 import type { Diagnosis } from '../diagnosing/diagnosis';
+import { policyViolationFromEarlyValidation } from '../diagnosing/diagnosis-formatting';
 import type { CloudFormationStackDiagnoser } from '../diagnosing/stack-diagnoser';
-import type { IoHelper } from '../io/private';
+import { IO, type IoHelper } from '../io/private';
+import { formatValidationReports } from '../validate/validate-formatting';
 
 export interface ChangeSetReport {
   readonly changeSet: DescribeChangeSetCommandOutput;
@@ -53,6 +57,7 @@ export interface ChangeSetTemplates {
 
 export interface WaitForChangeSetOptions {
   readonly diagnoser: CloudFormationStackDiagnoser;
+  readonly stackArtifact?: cxapi.CloudFormationStackArtifact;
 }
 
 /**
@@ -151,7 +156,17 @@ export class ChangeSetDescriber {
    */
   public async waitAndThrowOnProblem(options: WaitForChangeSetOptions): Promise<ChangeSetReport> {
     const report = await this.waitForReport(options);
-    report.diagnosis.throwOnError();
+    const earlyValidationFailure = report.diagnosis.result.type === 'problem' &&
+      report.diagnosis.result.detectedBy.type === 'early-validation';
+    if (options.stackArtifact && (earlyValidationFailure || report.diagnosis.result.warnings)) {
+      const violations: PluginReportJson[] = [{
+        pluginName: 'CloudFormation',
+        conclusion: earlyValidationFailure ? 'failure' : 'success',
+        violations: policyViolationFromEarlyValidation(report.diagnosis.result, options.stackArtifact, { fromDeploy: true }),
+      }];
+      await this.ioHelper.notify(IO.CDK_TOOLKIT_I9602.msg(formatValidationReports(process.cwd(), violations).join('\n\n')));
+    }
+    report.diagnosis.throwOnError({ detailsReportedSeparately: true });
     return report;
   }
 
