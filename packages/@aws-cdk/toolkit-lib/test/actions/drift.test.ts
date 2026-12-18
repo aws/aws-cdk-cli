@@ -1,8 +1,11 @@
 import { DescribeStackDriftDetectionStatusCommand, DescribeStackResourceDriftsCommand, DetectStackDriftCommand } from '@aws-sdk/client-cloudformation';
+import { GetParameterCommand } from '@aws-sdk/client-ssm';
+import * as cdk from 'aws-cdk-lib';
 import { StackSelectionStrategy } from '../../lib/api/cloud-assembly';
+import { Mode } from '../../lib/api/plugin';
 import { Toolkit } from '../../lib/toolkit';
-import { builderFixture, TestIoHost } from '../_helpers';
-import { mockCloudFormationClient, mockSdkProvider, restoreSdkMocksToDefault, setDefaultSTSMocks } from '../_helpers/mock-sdk';
+import { autoCleanOutDir, builderFixture, TestIoHost } from '../_helpers';
+import { mockCloudFormationClient, MockSdk, mockSdkProvider, mockSSMClient, restoreSdkMocksToDefault, setDefaultSTSMocks } from '../_helpers/mock-sdk';
 
 let ioHost: TestIoHost;
 let toolkit: Toolkit;
@@ -20,6 +23,68 @@ beforeEach(() => {
 });
 
 describe('drift', () => {
+  test('checks stacks in different accounts using their configured roles', async () => {
+    await using synthDir = autoCleanOutDir();
+    const lookupAccount = '111111111111';
+    const deployAccount = '222222222222';
+    const lookupRole = `arn:aws:iam::${lookupAccount}:role/lookup-role`;
+    const deployRole = `arn:aws:iam::${deployAccount}:role/deploy-role`;
+    const roles = new Map([[lookupAccount, lookupRole], [deployAccount, deployRole]]);
+    const { forEnvironment } = mockSdkProvider();
+    forEnvironment.mockImplementation(async (environment, mode, options) => {
+      const role = roles.get(environment.account);
+      if (mode !== Mode.ForReading || options?.assumeRoleArn !== role) {
+        throw new Error('Missing credentials for stack environment');
+      }
+      return { sdk: new MockSdk(), didAssumeRole: role !== undefined };
+    });
+    mockSSMClient.on(GetParameterCommand).resolves({ Parameter: { Value: '99' } });
+    mockCloudFormationClient.on(DetectStackDriftCommand).resolves({ StackDriftDetectionId: '12345' });
+    mockCloudFormationClient.on(DescribeStackDriftDetectionStatusCommand).resolves({ DetectionStatus: 'DETECTION_COMPLETE' });
+    mockCloudFormationClient.on(DescribeStackResourceDriftsCommand).resolves({ StackResourceDrifts: [] });
+
+    const cx = await toolkit.fromAssemblyBuilder(async (props) => {
+      const app = new cdk.App({ outdir: props.outdir, context: props.context });
+      new cdk.Stack(app, 'Local', {
+        env: { account: '123456789012', region: 'us-east-1' },
+        synthesizer: new cdk.BootstraplessSynthesizer(),
+      });
+      new cdk.Stack(app, 'RemoteLookup', {
+        env: { account: lookupAccount, region: 'us-east-1' },
+        synthesizer: new cdk.DefaultStackSynthesizer({
+          lookupRoleArn: lookupRole,
+          lookupRoleExternalId: 'lookup-external-id',
+        }),
+      });
+      new cdk.Stack(app, 'RemoteDeploy', {
+        env: { account: deployAccount, region: 'us-west-2' },
+        synthesizer: new cdk.DefaultStackSynthesizer({
+          useLookupRoleForStackOperations: false,
+          deployRoleArn: deployRole,
+          deployRoleExternalId: 'deploy-external-id',
+        }),
+      });
+      return app.synth();
+    }, { outdir: synthDir.dir });
+
+    const result = await toolkit.drift(cx, { stacks: { strategy: StackSelectionStrategy.ALL_STACKS } });
+
+    expect(Object.keys(result).sort()).toEqual(['Local', 'RemoteDeploy', 'RemoteLookup']);
+    expect(forEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({ account: lookupAccount, region: 'us-east-1' }),
+      Mode.ForReading,
+      expect.objectContaining({ assumeRoleArn: lookupRole, assumeRoleExternalId: 'lookup-external-id' }),
+    );
+    expect(forEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({ account: deployAccount, region: 'us-west-2' }),
+      Mode.ForReading,
+      expect.objectContaining({ assumeRoleArn: deployRole, assumeRoleExternalId: 'deploy-external-id' }),
+    );
+    for (const stackName of ['Local', 'RemoteDeploy', 'RemoteLookup']) {
+      expect(mockCloudFormationClient).toHaveReceivedCommandWith(DetectStackDriftCommand, { StackName: stackName });
+    }
+  });
+
   test('reports drift from later pages instead of marking the resource unchecked', async () => {
     mockCloudFormationClient.on(DetectStackDriftCommand).resolves({ StackDriftDetectionId: '12345' });
     mockCloudFormationClient.on(DescribeStackDriftDetectionStatusCommand).resolves({ DetectionStatus: 'DETECTION_COMPLETE' });
