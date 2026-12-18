@@ -109,6 +109,13 @@ export class IntegTestSuite {
   }
 
   /**
+   * Whether any test case in the suite compares asset hashes
+   */
+  public get diffAssets(): boolean {
+    return Object.values(this.testSuite).some(testCase => testCase.diffAssets);
+  }
+
+  /**
    * Save the integ manifest to a directory
    */
   public saveManifest(directory: string, context?: Record<string, any>): void {

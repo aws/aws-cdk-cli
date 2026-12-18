@@ -28,6 +28,13 @@ export interface SynthOptions {
   readonly purpose: SynthesisPurpose;
 
   /**
+   * Whether to bundle assets
+   *
+   * @default true
+   */
+  readonly bundling?: boolean;
+
+  /**
    * The command to use to execute the app.
    * This is typically the same thing that normally
    * gets passed to `--app`
@@ -98,6 +105,13 @@ export type DestroyOptions = BaseDestroyOptions;
  * Options to create a Cloud Assembly
  */
 export interface CxOptions extends DefaultCdkOptions {
+  /**
+   * Whether to bundle assets
+   *
+   * @default true
+   */
+  readonly bundling?: boolean;
+
   /**
    * Resolve the current default environment an provide as environment variables to the app.
    *

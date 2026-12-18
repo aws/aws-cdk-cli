@@ -58,7 +58,7 @@ export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'pr
 }
 
 interface EarlyValidationOptions {
-  removeWarnings?: boolean;
+  onlineWarnings?: boolean;
   fromDeploy?: boolean;
 }
 
@@ -85,7 +85,7 @@ export function policyViolationFromEarlyValidation(
   if (diagnosis.type === 'problem') {
     violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
   }
-  if (diagnosis.warnings && !options.removeWarnings) {
+  if (diagnosis.warnings && (options.onlineWarnings == undefined || options.onlineWarnings)) {
     violations.push(...diagnosis.warnings.map((w) => violation(w, 'warning')));
   }
   return violations;

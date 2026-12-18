@@ -12,6 +12,23 @@ export interface RootTemplateWithNestedStacks {
   readonly nestedStacks: {
     [nestedStackLogicalId: string]: NestedStackTemplates;
   };
+
+  /**
+   * Properties of the deployed root stack that are not part of its template
+   *
+   * @default undefined - the stack does not exist, or the properties were not read
+   */
+  readonly deployedStackProperties?: CloudFormationStackProperties;
+}
+
+/**
+ * Properties of a deployed CloudFormation stack that are not part of its template
+ */
+export interface CloudFormationStackProperties {
+  /**
+   * Whether termination protection is enabled on the stack
+   */
+  readonly terminationProtection: boolean;
 }
 
 /**
@@ -22,7 +39,8 @@ export async function loadCurrentTemplateWithNestedStacks(
   sdk: SDK,
   retrieveProcessedTemplate: boolean = false,
 ): Promise<RootTemplateWithNestedStacks> {
-  const deployedRootTemplate = await loadCurrentTemplate(rootStackArtifact, sdk, retrieveProcessedTemplate);
+  const rootStack = await CloudFormationStack.lookup(sdk.cloudFormation(), rootStackArtifact.stackName, retrieveProcessedTemplate);
+  const deployedRootTemplate = await rootStack.template();
   const nestedStacks = await loadNestedStacks(rootStackArtifact, sdk, {
     generatedTemplate: rootStackArtifact.template,
     deployedTemplate: deployedRootTemplate,
@@ -32,7 +50,15 @@ export async function loadCurrentTemplateWithNestedStacks(
   return {
     deployedRootTemplate,
     nestedStacks,
+    deployedStackProperties: hasBeenDeployed(rootStack) ? { terminationProtection: !!rootStack.terminationProtection } : undefined,
   };
+}
+
+/**
+ * Whether the stack exists and is not just a placeholder for a change set that was never executed
+ */
+function hasBeenDeployed(stack: CloudFormationStack): boolean {
+  return stack.exists && !stack.stackStatus.isReviewInProgress;
 }
 
 /**

@@ -50,6 +50,45 @@ afterEach(() => {
 });
 
 describe('IntegTest runSnapshotTests', () => {
+  test('does not bundle assets if no test case compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot-assets.js', 'xxxxx.test-with-snapshot-assets.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({ bundling: false }));
+  });
+
+  test('synthesizes again with bundling if the snapshot without bundling has differences', async () => {
+    // WHEN: the golden snapshot does not compare asset hashes, and the actual snapshot differs
+    const results = await cdkMock.snapshotTest('xxxxx.test-with-nested-stack.js', 'xxxxx.test-with-nested-stack-changed.js.snapshot');
+
+    // THEN: the differences are confirmed with bundling before they are reported
+    expect(results.diagnostics.length).toBeGreaterThan(0);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(2);
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(1, expect.objectContaining({ bundling: false }));
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(2, expect.objectContaining({ bundling: true }));
+  });
+
+  test('synthesizes once with bundling if the snapshot compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({ bundling: true }));
+  });
+
+  test('synthesizes again with bundling if the app starts comparing asset hashes', async () => {
+    // WHEN: the golden snapshot does not compare asset hashes, but the actual app does
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot-assets.js', 'xxxxx.test-with-snapshot.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(2);
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(1, expect.objectContaining({ bundling: false }));
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(2, expect.objectContaining({ bundling: true }));
+  });
+
   test('with defaults no diff', async () => {
     // WHEN
     const results = await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');

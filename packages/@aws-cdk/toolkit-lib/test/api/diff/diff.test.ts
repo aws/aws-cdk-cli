@@ -1,5 +1,6 @@
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import chalk from 'chalk';
+import { ChangeAllowance } from '../../../lib/api/diff/allow-change';
 import { DiffFormatter } from '../../../lib/api/diff/diff-formatter';
 
 function stripAnsi(s: string): string {
@@ -380,6 +381,173 @@ describe('formatStackDiff', () => {
     expect(nestedDiff).toBeDefined();
     // Template-only diff: the resource has a metadata difference
     expect(nestedDiff.differenceCount).toBeGreaterThan(0);
+  });
+});
+
+describe('termination protection', () => {
+  const template = {
+    Resources: {
+      Queue: { Type: 'AWS::SQS::Queue' },
+    },
+  };
+
+  function stackArtifact(terminationProtection?: boolean): cxapi.CloudFormationStackArtifact {
+    return {
+      template,
+      templateFile: 'template.json',
+      stackName: 'test-stack',
+      terminationProtection,
+      findMetadataByType: () => [],
+    } as any;
+  }
+
+  test('shows enabling termination protection as a stack property change', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: template,
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: { terminationProtection: false },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(result.terminationProtectionChange).toMatchObject({ oldValue: false, newValue: true, isUpdate: true });
+    expect(stripAnsi(result.formattedDiff!).trim()).toBe(
+      'Stack test-stack\n' +
+      'Stack Properties\n' +
+      '[~] TerminationProtection: disabled to enabled',
+    );
+  });
+
+  test('treats unset termination protection in the app as disabled', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: template,
+        newTemplate: stackArtifact(undefined),
+        deployedStackProperties: { terminationProtection: true },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(result.terminationProtectionChange).toMatchObject({ oldValue: true, newValue: false, isUpdate: true });
+    expect(stripAnsi(result.formattedDiff!)).toContain('[~] TerminationProtection: enabled to disabled');
+  });
+
+  test('shows the stack property change alongside template changes and counts the stack once', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: {},
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: { terminationProtection: false },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(stripAnsi(result.formattedDiff!).trim()).toBe(
+      'Stack test-stack\n' +
+      'Stack Properties\n' +
+      '[~] TerminationProtection: disabled to enabled\n' +
+      '\n' +
+      'Resources\n' +
+      '[+] AWS::SQS::Queue Queue',
+    );
+  });
+
+  test('shows the metadata hint when the only template changes are CDK metadata', () => {
+    // GIVEN
+    const metadata = (analytics: string) => ({
+      CDKMetadata: { Type: 'AWS::CDK::Metadata', Properties: { Analytics: analytics } },
+    });
+    const newTemplate = {
+      ...stackArtifact(true),
+      template: { Resources: { ...template.Resources, ...metadata('v2:deflate64:newvalue') } },
+    } as any;
+
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: { Resources: { ...template.Resources, ...metadata('v2:deflate64:oldvalue') } },
+        newTemplate,
+        deployedStackProperties: { terminationProtection: false },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(stripAnsi(result.formattedDiff!).trim()).toBe(
+      'Stack test-stack\n' +
+      'Stack Properties\n' +
+      '[~] TerminationProtection: disabled to enabled\n' +
+      '\n' +
+      '(CDK metadata changes were hidden, run cdk diff --strict to show)',
+    );
+  });
+
+  test('counts the change for the checks, even when every template change is allowed', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: {},
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: { terminationProtection: false },
+      },
+      allowChange: new ChangeAllowance(['AWS::SQS::Queue']),
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result).toEqual(expect.objectContaining({ numStacksWithChanges: 1, numStacksWithCheckedChanges: 1 }));
+    expect(formatter.allowedChanges('any-change')).toHaveLength(1);
+  });
+
+  test('shows the stack header and change in quiet mode', () => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: template,
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: { terminationProtection: false },
+      },
+    });
+    const result = formatter.formatStackDiff({ quiet: true });
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(1);
+    expect(stripAnsi(result.formattedDiff!)).toContain('Stack test-stack\n');
+    expect(stripAnsi(result.formattedDiff!)).toContain('[~] TerminationProtection: disabled to enabled');
+  });
+
+  test.each([
+    ['unchanged', true as boolean | undefined],
+    ['not compared', undefined],
+  ])('shows nothing when termination protection is %s', (_, terminationProtection) => {
+    // WHEN
+    const formatter = new DiffFormatter({
+      templateInfo: {
+        oldTemplate: template,
+        newTemplate: stackArtifact(true),
+        deployedStackProperties: terminationProtection === undefined ? undefined : { terminationProtection },
+      },
+    });
+    const result = formatter.formatStackDiff();
+
+    // THEN
+    expect(result.numStacksWithChanges).toBe(0);
+    expect(result.terminationProtectionChange).toBeUndefined();
+    expect(stripAnsi(result.formattedDiff!).trim()).toBe(
+      'Stack test-stack\n' +
+      'There were no differences',
+    );
   });
 });
 

@@ -165,7 +165,7 @@ export function convertYargsToUserInput(args: any): UserInput {
     case 'validate':
       commandOptions = {
         online: args.online,
-        hideOnlineWarnings: args.hideOnlineWarnings,
+        onlineWarnings: args.onlineWarnings,
         watch: args.watch,
         STACKS: args.STACKS,
       };
@@ -522,7 +522,7 @@ export function convertConfigToUserInput(config: any): UserInput {
   };
   const validateOptions = {
     online: config.validate?.online,
-    hideOnlineWarnings: config.validate?.hideOnlineWarnings,
+    onlineWarnings: config.validate?.onlineWarnings,
     watch: config.validate?.watch,
   };
   const diagnoseOptions = {

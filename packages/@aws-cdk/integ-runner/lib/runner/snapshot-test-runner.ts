@@ -64,12 +64,25 @@ export class IntegSnapshotRunner {
         cleanApp = undefined;
       }
 
-      // read the "actual" snapshot
-      const actualSuite = await actual.synthForSnapshotComparison(expectedSuite.enableLookups ?? true);
-      const actualSnapshotAssembly = actual.snapshotAssembly(actualSuite.stacks);
+      // read the "actual" snapshot. Only bundle if the golden snapshot compares asset hashes: bundling can be slow.
+      const enableLookupsGuess = expectedSuite.enableLookups ?? true;
+      let bundling = expectedSuite.diffAssets;
+      let actualSuite = await actual.synthForSnapshotComparison(enableLookupsGuess, bundling);
+      let actualSnapshotAssembly = actual.snapshotAssembly(actualSuite.stacks);
 
       // diff the existing snapshot (expected) with the integration test (actual)
-      const diagnostics = await this.diffAssembly(expectedSnapshotAssembly, actualSnapshotAssembly, actual);
+      let diagnostics = await this.diffAssembly(expectedSnapshotAssembly, actualSnapshotAssembly, actual);
+
+      // Skipping bundling can change more than the asset hash (e.g. the S3 key extension, or how
+      // assets dedupe), so only trust a diff produced without bundling if it finds no differences,
+      // and the test (still) doesn't compare asset hashes. Trade-off: a snapshot-only run of a test without
+      // `diffAssets` that compares clean never bundles, so it won't catch broken bundling.
+      if (!bundling && (actualSuite.diffAssets || diagnostics.diagnostics.length)) {
+        bundling = true;
+        actualSuite = await actual.synthForSnapshotComparison(enableLookupsGuess, bundling);
+        actualSnapshotAssembly = actual.snapshotAssembly(actualSuite.stacks);
+        diagnostics = await this.diffAssembly(expectedSnapshotAssembly, actualSnapshotAssembly, actual);
+      }
 
       if (diagnostics.diagnostics.length) {
         // Attach additional messages to the first diagnostic

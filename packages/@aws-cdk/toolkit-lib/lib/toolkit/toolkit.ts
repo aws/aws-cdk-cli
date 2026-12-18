@@ -448,6 +448,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         numStacksWithSecurityChanges: securityDiff.numStacksWithChanges,
         permissionChanges: securityDiff.permissionChangeType,
         destructiveChanges: findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths),
+        terminationProtectionChange: stackDiff.terminationProtectionChange,
         formattedDiff: {
           diff: stackDiff.formattedDiff,
           security: formattedSecurityDiff,
@@ -762,7 +763,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           fatalViolations = true;
         }
 
-        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { removeWarnings: validateOptions.hideOnlineWarnings }));
+        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { onlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }
