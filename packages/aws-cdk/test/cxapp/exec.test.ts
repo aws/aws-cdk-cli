@@ -134,7 +134,7 @@ test.skip('cli does not throw when manifest version < schema version', async () 
 test('validates --app key is present', async () => {
   // GIVEN no config key for `app`
   await expect(execProgram(sdkProvider, ioHelper, config)).rejects.toThrow(
-    '--app is required either in command-line, in cdk.json or in ~/.cdk.json',
+    '--app is required either in command-line, in cdk.json (or cdk.yaml) or in ~/.cdk.json (or ~/.cdk.yaml)',
   );
 });
 

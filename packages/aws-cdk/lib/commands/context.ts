@@ -5,7 +5,7 @@ import picomatch = require('picomatch');
 import type { Context } from '../api/context';
 import type { IoHelper } from '../api-private';
 import { renderTable } from '../cli/tables';
-import { PROJECT_CONFIG, PROJECT_CONTEXT, USER_DEFAULTS } from '../cli/user-configuration';
+import { PROJECT_CONFIG, PROJECT_CONFIG_YAML, PROJECT_CONTEXT, USER_DEFAULTS, USER_DEFAULTS_YAML } from '../cli/user-configuration';
 
 /**
  * Options for the context command
@@ -178,7 +178,7 @@ async function printReadonly(ioHelper: IoHelper, readonly: string[]) {
     await ioHelper.defaults.info('  %s', match);
   }
   await ioHelper.defaults.info('');
-  await ioHelper.defaults.info('This usually means they are configured in %s or %s', chalk.blue(PROJECT_CONFIG), chalk.blue(USER_DEFAULTS));
+  await ioHelper.defaults.info('This usually means they are configured in %s (or %s) or %s (or %s)', chalk.blue(PROJECT_CONFIG), chalk.blue(PROJECT_CONFIG_YAML), chalk.blue(USER_DEFAULTS), chalk.blue(USER_DEFAULTS_YAML));
 }
 
 function keysByExpression(context: Context, expression: string) {
