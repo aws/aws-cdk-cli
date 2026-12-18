@@ -163,6 +163,7 @@ export class ToolkitLibRunnerEngine implements ICdk {
       lookups: false,
       resolveDefaultEnvironment: options.purpose === 'deployment',
       env: options.env,
+      bundling: options.bundling,
       versionReporting: false,
       pathMetadata: false,
       assetMetadata: false,
@@ -309,6 +310,7 @@ export class ToolkitLibRunnerEngine implements ICdk {
         pathMetadata: options.pathMetadata ?? false,
         assetMetadata: options.assetMetadata ?? false,
         assetStaging: options.staging,
+        bundlingForStacks: options.bundling === false ? [] : undefined,
       },
     });
   }

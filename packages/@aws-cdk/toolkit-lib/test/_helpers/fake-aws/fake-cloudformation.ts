@@ -153,6 +153,8 @@ interface InMemoryStack {
   deletionTime?: Date;
   changeSets: InMemoryChangeSet[];
   events: StackEvent[];
+  /** Operation events (e.g. validation errors) returned by `DescribeEvents` when queried by `OperationId` */
+  operationEvents: OperationEvent[];
 }
 
 // ---------------------------------------------------------------------------
@@ -325,6 +327,7 @@ export class FakeCloudFormation {
       deletionTime: input.DeletionTime,
       changeSets: [],
       events: [],
+      operationEvents: [],
     };
     this.stacks.set(name, stack);
     return { StackId: id, $metadata: {} };
@@ -740,9 +743,20 @@ export class FakeCloudFormation {
   }
 
   public async describeEvents(input: DescribeEventsCommandInput): Promise<DescribeEventsCommandOutput> {
-    // Only ChangeSetName + Filters.FailedEvents=true is supported
-    if (!input.ChangeSetName || !input.Filters?.FailedEvents) {
-      cfnError('ValidationError', 'FakeCloudFormation: describeEvents only supports ChangeSetName + Filters.FailedEvents=true');
+    // Only ChangeSetName or StackName + OperationId, each with Filters.FailedEvents=true, is supported
+    if (!input.Filters?.FailedEvents || (!input.ChangeSetName && !(input.StackName && input.OperationId))) {
+      cfnError('ValidationError', 'FakeCloudFormation: describeEvents only supports (ChangeSetName | StackName + OperationId) + Filters.FailedEvents=true');
+    }
+
+    if (!input.ChangeSetName) {
+      const stack = this.findStackByNameOrId(input.StackName!);
+      if (!stack) {
+        cfnError('ValidationError', `Stack [${input.StackName}] does not exist`);
+      }
+      return {
+        OperationEvents: stack.operationEvents.filter((ev) => ev.OperationId === input.OperationId),
+        $metadata: {},
+      };
     }
 
     const { changeSet: cs } = this.resolveChangeSet(input.ChangeSetName, input.StackName);
@@ -796,6 +810,7 @@ export class FakeCloudFormation {
       creationTime: new Date(),
       changeSets: [],
       events: [],
+      operationEvents: [],
     };
     this.stacks.set(name, stack);
     this.addEvent(stack, 'CREATE_IN_PROGRESS', 'User Initiated', operationId);
@@ -853,6 +868,7 @@ export class FakeCloudFormation {
           creationTime: new Date(),
           changeSets: [],
           events: [],
+          operationEvents: [],
         };
         this.stacks.set(stackName, stack);
       }
