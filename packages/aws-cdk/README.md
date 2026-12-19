@@ -222,17 +222,14 @@ can still fall back to a template-only diff, which cannot evaluate parameter val
 `--method=change-set` when a parameter-aware result is required. Omitted parameter values retain
 the existing change-set behavior; this option does not automatically reuse deployed values.
 
-If you pass stack tags to `cdk deploy --tags`, supply the same tags to
-`cdk diff --tags` to compare against the same desired state. Like deployment,
-a nonempty tag list overrides the cloud assembly's stack tags. The top-level
-`tags` setting in `cdk.json` also applies to both commands. If both are omitted,
-the diff uses the cloud assembly's tags.
+Define stack tags in your CDK app so `cdk deploy` and `cdk diff` use the same
+cloud assembly tags. You can also set top-level `tags` in `cdk.json`; both commands
+use a nonempty list from that setting in place of the assembly tags.
 
-```console
-$ cdk diff MyStackName --method=change-set --tags Team=Platform
-```
-
-Tag overrides apply to change-set diffs. Use `--method=change-set` to require a change set.
+If you still deploy with the deprecated `cdk deploy --tags` option, pass the same
+tags to the deprecated `cdk diff --tags` option to compare against the same desired
+state. Tag overrides apply to change-set diffs. Use `--method=change-set` to require
+a change set.
 
 Use `--fail-on` to control which kind of change makes the command exit with code 1. It takes the same
 values as `cdk deploy --require-approval`:

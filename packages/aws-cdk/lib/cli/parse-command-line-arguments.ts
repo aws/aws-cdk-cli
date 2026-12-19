@@ -946,7 +946,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
         yargs
           .option('tags', {
             type: 'array',
-            desc: 'Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly',
+            desc: 'Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly (deprecated)',
             nargs: 1,
             requiresArg: true,
           })

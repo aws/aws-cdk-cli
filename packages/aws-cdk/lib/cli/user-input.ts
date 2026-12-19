@@ -1479,7 +1479,7 @@ export interface DestroyOptions {
  */
 export interface DiffOptions {
   /**
-   * Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly
+   * Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly (deprecated)
    *
    * @default - undefined
    */

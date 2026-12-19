@@ -927,7 +927,7 @@
       "options": {
         "tags": {
           "type": "array",
-          "desc": "Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly"
+          "desc": "Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly (deprecated)"
         },
         "parameters": {
           "type": "array",

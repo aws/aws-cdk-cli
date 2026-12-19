@@ -730,7 +730,7 @@ export class ResourceDifference implements IDifference<Resource> {
     }
 
     const baseImpact = Object.values(this.otherChanges)
-      .map(change => change instanceof PropertyDifference ? change.changeImpact : ResourceImpact.WILL_UPDATE)
+      .map(change => (change instanceof PropertyDifference ? change.changeImpact : undefined) ?? ResourceImpact.WILL_UPDATE)
       .reduce(worstImpact, ResourceImpact.NO_CHANGE);
 
     return Object.values(this.propertyDiffs)

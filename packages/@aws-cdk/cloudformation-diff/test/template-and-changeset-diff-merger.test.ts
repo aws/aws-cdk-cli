@@ -3,6 +3,19 @@ import * as utils from './util';
 import { PropertyDifference, ResourceDifference, ResourceImpact, fullDiff } from '../lib';
 import { TemplateAndChangeSetDiffMerger } from '../lib/diff/template-and-changeset-diff-merger';
 
+test('an other change without an explicit impact still updates the resource', () => {
+  const resource = { Type: 'AWS::SNS::Topic' };
+  const topic = new ResourceDifference(resource, resource, {
+    resourceType: { oldType: resource.Type, newType: resource.Type },
+    propertyDiffs: {},
+    otherDiffs: {},
+  });
+  topic.setOtherChange('External change', new PropertyDifference('old', 'new', {}));
+
+  expect(topic.isDifferent).toBe(true);
+  expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+});
+
 describe('fullDiff tests that include changeset', () => {
   describe('stack tag changes', () => {
     const template = {
