@@ -130,6 +130,18 @@ describe('fullDiff tests that include changeset', () => {
       expect(result.resources.get('Topic').changeImpact).toBe(impact);
     });
 
+    test.each([
+      ['True', ResourceImpact.WILL_REPLACE],
+      ['Conditional', ResourceImpact.MAY_REPLACE],
+    ] as const)('uses resource replacement %s when tag details omit recreation metadata', (replacement, impact) => {
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      changes.Changes![0].ResourceChange!.Replacement = replacement;
+
+      const topic = fullDiff(template, template, changes).resources.get('Topic');
+      expect(topic.otherChanges['Stack tags']).toBeDefined();
+      expect(topic.changeImpact).toBe(impact);
+    });
+
     test('reports no differences for matching templates and an empty change set', () => {
       expect(fullDiff(template, template, { $metadata: {}, Changes: [] }).resources.differenceCount).toBe(0);
     });

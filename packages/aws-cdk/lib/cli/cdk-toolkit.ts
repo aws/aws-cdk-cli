@@ -1623,6 +1623,9 @@ export interface SynthOptions {
 export interface DiffOptions {
   /**
    * Stack tags to use for a diff change set.
+   * A nonempty list overrides the stack tags from the cloud assembly, as in deploy.
+   *
+   * @default - Use the stack tags from the cloud assembly
    */
   readonly tags?: Tag[];
 
