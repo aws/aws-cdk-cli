@@ -406,8 +406,7 @@ describe('evaluateCfnExpression', () => {
   });
 
   describe('resolving Fn::ImportValue', () => {
-    const template: Template = {};
-    const evaluateCfnTemplate = createEvaluateCloudFormationTemplate(template);
+    let evaluateCfnTemplate: EvaluateCloudFormationTemplate;
 
     const createMockExport = (num: number) => ({
       ExportingStackId: `test-exporting-stack-id-${num}`,
@@ -417,6 +416,12 @@ describe('evaluateCfnExpression', () => {
 
     beforeEach(async () => {
       restoreSdkMocksToDefault();
+      evaluateCfnTemplate = createEvaluateCloudFormationTemplate({
+        Parameters: {
+          ExportName: { Type: 'String', Default: 'test-name-5' },
+          Suffix: { Type: 'String', Default: '5' },
+        },
+      });
       mockCloudFormationClient
         .on(ListExportsCommand)
         .resolvesOnce({
@@ -432,6 +437,27 @@ describe('evaluateCfnExpression', () => {
     test('resolves Fn::ImportValue using lookup', async () => {
       const result = await evaluateCfnTemplate.evaluateCfnExpression({ 'Fn::ImportValue': 'test-name-5' });
       expect(result).toEqual('test-value-5');
+    });
+
+    test.each([
+      { label: 'Fn::Sub', expression: { 'Fn::Sub': 'test-name-${Suffix}' } },
+      { label: 'Fn::Join', expression: { 'Fn::Join': ['-', ['test-name', { Ref: 'Suffix' }]] } },
+      { label: 'Ref', expression: { Ref: 'ExportName' } },
+    ])('evaluates an export name using $label', async ({ expression }) => {
+      await expect(evaluateCfnTemplate.evaluateCfnExpression({ 'Fn::ImportValue': expression }))
+        .resolves.toEqual('test-value-5');
+      expect(mockCloudFormationClient).toHaveReceivedCommandWith(ListExportsCommand, { NextToken: 'next-token-1' });
+    });
+
+    test('reports the evaluated name of a missing export', async () => {
+      await expect(evaluateCfnTemplate.evaluateCfnExpression({ 'Fn::ImportValue': { 'Fn::Sub': 'missing-${Suffix}' } }))
+        .rejects.toThrow("Export 'missing-5' could not be found for evaluation");
+    });
+
+    test('rejects a non-string export name before fetching exports', async () => {
+      await expect(evaluateCfnTemplate.evaluateCfnExpression({ 'Fn::ImportValue': 123 }))
+        .rejects.toThrow('Fn::ImportValue: expected a string, got 123');
+      expect(mockCloudFormationClient).not.toHaveReceivedCommand(ListExportsCommand);
     });
 
     test('throws error when Fn::ImportValue cannot be resolved', async () => {

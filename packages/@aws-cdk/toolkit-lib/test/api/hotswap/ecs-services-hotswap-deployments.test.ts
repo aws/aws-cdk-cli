@@ -1,7 +1,8 @@
+import { ListExportsCommand } from '@aws-sdk/client-cloudformation';
 import { DescribeServicesCommand, RegisterTaskDefinitionCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 import { Settings } from '../../../lib/api';
 import { EcsHotswapProperties, HotswapMode, HotswapPropertyOverrides } from '../../../lib/api/hotswap';
-import { mockECSClient } from '../../_helpers/mock-sdk';
+import { mockCloudFormationClient, mockECSClient } from '../../_helpers/mock-sdk';
 import * as setup from '../_helpers/hotswap-test-setup';
 
 let hotswapMockSdkProvider: setup.HotswapMockSdkProvider;
@@ -32,6 +33,52 @@ beforeEach(() => {
 });
 
 describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hotswapMode) => {
+  test('hotswaps a task definition using a computed cross-stack export name', async () => {
+    // GIVEN
+    const template = (image: string) => ({
+      Resources: {
+        TaskDef: {
+          Type: 'AWS::ECS::TaskDefinition',
+          Properties: {
+            Family: 'my-task-def',
+            ContainerDefinitions: [{
+              Image: image,
+              Environment: [{
+                Name: 'NETWORK_SUBNET_ID',
+                Value: { 'Fn::ImportValue': { 'Fn::Sub': ['${NetworkStack}-SubnetID', { NetworkStack: 'network-stack' }] } },
+              }],
+            }],
+          },
+        },
+        Service: {
+          Type: 'AWS::ECS::Service',
+          Properties: { TaskDefinition: { Ref: 'TaskDef' } },
+        },
+      },
+    });
+    setup.setCurrentCfnStackTemplate(template('image1'));
+    setup.pushStackResourceSummaries(
+      setup.stackSummaryOf('Service', 'AWS::ECS::Service', 'arn:aws:ecs:region:account:service/my-cluster/my-service'),
+    );
+    mockCloudFormationClient.on(ListExportsCommand).resolves({
+      Exports: [{ Name: 'network-stack-SubnetID', Value: 'subnet-123' }],
+    });
+    mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+      taskDefinition: { taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:3' },
+    });
+
+    // WHEN
+    const result = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, setup.cdkStackArtifactOf({ template: template('image2') }));
+
+    // THEN
+    expect(result).not.toBeUndefined();
+    expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
+      family: 'my-task-def',
+      containerDefinitions: [{ image: 'image2', environment: [{ name: 'NETWORK_SUBNET_ID', value: 'subnet-123' }] }],
+    });
+    expect(mockECSClient).toHaveReceivedCommand(UpdateServiceCommand);
+  });
+
   test(
     'should call registerTaskDefinition and updateService for a difference only in the TaskDefinition with a Family property',
     async () => {

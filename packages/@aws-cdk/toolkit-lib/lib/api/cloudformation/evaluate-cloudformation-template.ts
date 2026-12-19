@@ -419,7 +419,9 @@ export class EvaluateCloudFormationTemplate {
         });
       }
 
-      async 'Fn::ImportValue'(name: string): Promise<string> {
+      async 'Fn::ImportValue'(nameExpression: any): Promise<string> {
+        const name = await self.evaluateCfnExpression(nameExpression);
+        assertEvaluatesToString('Fn::ImportValue', name);
         const exported = await self.lookupExport.lookupExport(name);
         if (!exported) {
           throw new CfnEvaluationException(`Export '${name}' could not be found for evaluation`);
