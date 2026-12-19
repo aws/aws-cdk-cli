@@ -84,11 +84,11 @@ describe('diff --tags', () => {
   });
 
   test.each([
-    ['--method=template'],
-    ['--template=old-template.json', '--method=change-set'],
-  ])('rejects explicit tags for a template-only diff (%s)', async (...flags) => {
+    { flags: ['--method=template'], conflictingOption: '--method=template' },
+    { flags: ['--template=old-template.json', '--method=change-set'], conflictingOption: '--template' },
+  ])('rejects explicit tags with $conflictingOption', async ({ flags, conflictingOption }) => {
     await expect(exec(['diff', '--app', 'echo', 'MyStack', ...flags, '--tags', 'Team=Platform']))
-      .rejects.toThrow('--tags cannot be used with --method=template');
+      .rejects.toThrow(`--tags cannot be used with ${conflictingOption}`);
     expect(diffSpy).not.toHaveBeenCalled();
   });
 });

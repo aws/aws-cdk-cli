@@ -376,7 +376,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
           });
         }
         if (diffMethod === 'template' || args.template !== undefined) {
-          rejectIncompatibleOptions(args, '--method=template', { tags: '--tags' });
+          rejectIncompatibleOptions(args, args.template !== undefined ? '--template' : '--method=template', { tags: '--tags' });
         }
         return cli.diff({
           stackNames: args.STACKS,
