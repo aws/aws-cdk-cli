@@ -97,6 +97,7 @@ async function cfnDiff(
       sdkProvider,
       resourcesToImport,
       parameters: methodOptions.parameters ?? {},
+      tags: methodOptions.tags,
       failOnError: !(methodOptions.fallbackToTemplate ?? true),
       importExistingResources: methodOptions.importExistingResources,
       changeSetName: methodOptions.changeSetName,

@@ -1479,6 +1479,13 @@ export interface DestroyOptions {
  */
 export interface DiffOptions {
   /**
+   * Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly
+   *
+   * @default - undefined
+   */
+  readonly tags?: Array<string>;
+
+  /**
    * Additional parameters passed to CloudFormation when creating the diff change set (STACK:KEY=VALUE)
    *
    * @default - {}

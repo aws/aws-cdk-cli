@@ -74,6 +74,25 @@ describe('diff --parameters', () => {
   });
 });
 
+describe('diff --tags', () => {
+  test('passes stack tag overrides to CdkToolkit.diff', async () => {
+    await exec(['diff', '--app', 'echo', 'MyStack', '--tags', 'Team=Platform', '--tags', 'Stage=Test']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({
+      tags: [{ Key: 'Team', Value: 'Platform' }, { Key: 'Stage', Value: 'Test' }],
+    }));
+  });
+
+  test.each([
+    ['--method=template'],
+    ['--template=old-template.json', '--method=change-set'],
+  ])('rejects explicit tags for a template-only diff (%s)', async (...flags) => {
+    await expect(exec(['diff', '--app', 'echo', 'MyStack', ...flags, '--tags', 'Team=Platform']))
+      .rejects.toThrow('--tags cannot be used with --method=template');
+    expect(diffSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('diff --fail-on', () => {
   test.each(['never', 'any-change', 'broadening', 'destructive'])('passes --fail-on=%s through to CdkToolkit.diff', async (failOn) => {
     await exec(['diff', '--app', 'echo', `--fail-on=${failOn}`, 'MyStack']);

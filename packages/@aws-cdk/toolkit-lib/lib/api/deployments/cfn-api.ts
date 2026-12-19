@@ -39,6 +39,7 @@ export type PrepareChangeSetOptions = {
   uuid: string;
   sdkProvider: SdkProvider;
   parameters: { [name: string]: string | undefined };
+  tags?: Tag[];
   resourcesToImport?: ResourcesToImport;
   importExistingResources?: boolean;
   includeNestedStacks?: boolean;
@@ -80,6 +81,7 @@ export interface CreateChangeSetOptions {
   stack: cxapi.CloudFormationStackArtifact;
   bodyParameter: TemplateBodyParameter;
   parameters: { [name: string]: string | undefined };
+  tags?: Tag[];
   resourcesToImport?: ResourceToImport[];
   importExistingResources?: boolean;
   includeNestedStacks?: boolean;
@@ -111,6 +113,7 @@ export async function createDiffChangeSet(
       uuid: options.uuid,
       bodyParameter,
       parameters: options.parameters,
+      tags: options.tags,
       resourcesToImport: options.resourcesToImport,
       importExistingResources: options.importExistingResources,
       includeNestedStacks: true,
@@ -252,7 +255,7 @@ async function createChangeSetAndCleanup(
     ImportExistingResources: options.importExistingResources,
     IncludeNestedStacks: options.includeNestedStacks || undefined,
     RoleARN: options.role,
-    Tags: toCfnTags(options.stack.tags),
+    Tags: options.tags?.length ? options.tags : toCfnTags(options.stack.tags),
     Capabilities: ['CAPABILITY_IAM', 'CAPABILITY_NAMED_IAM', 'CAPABILITY_AUTO_EXPAND'],
   });
 

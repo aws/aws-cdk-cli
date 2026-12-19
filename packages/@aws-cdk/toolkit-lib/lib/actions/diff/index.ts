@@ -1,4 +1,5 @@
 import type { StackSelector } from '../../api/cloud-assembly';
+import type { Tag } from '../../api/tags';
 
 export interface CloudFormationDiffOptions {
   /**
@@ -11,6 +12,14 @@ export interface CloudFormationDiffOptions {
 }
 
 export interface ChangeSetDiffOptions extends CloudFormationDiffOptions {
+  /**
+   * Stack tags to use when creating the diff change set.
+   * A nonempty list overrides the stack tags from the cloud assembly, as in deploy.
+   *
+   * @default - Use the stack tags from the cloud assembly
+   */
+  readonly tags?: Tag[];
+
   /**
    * Enable falling back to template-based diff in case creating the changeset is not possible or results in an error.
    *

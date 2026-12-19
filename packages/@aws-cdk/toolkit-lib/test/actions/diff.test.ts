@@ -546,6 +546,24 @@ describe('diff', () => {
       }));
     });
 
+    test('ChangeSet diff method sends the supplied tags to CloudFormation', async () => {
+      mockCloudFormationClient.on(DescribeStacksCommand).resolves({ Stacks: [] });
+      mockSSMClient.on(GetParameterCommand).resolves({ Parameter: { Value: '99' } });
+      mockCloudFormationClient.on(CreateChangeSetCommand).resolves({ Id: 'arn:aws:cloudformation:us-east-1:123456789012:changeSet/cdk-diff' });
+      mockCloudFormationClient.on(DescribeChangeSetCommand).resolves({ Status: 'CREATE_COMPLETE', Changes: [] });
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      const tags = [{ Key: 'Team', Value: 'Platform' }];
+      await toolkit.diff(cx, {
+        stacks: { strategy: StackSelectionStrategy.ALL_STACKS },
+        method: DiffMethod.ChangeSet({ tags, fallbackToTemplate: false }),
+      });
+
+      const createCalls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
+      expect(createCalls).toHaveLength(1);
+      expect(createCalls[0].args[0].input.Tags).toEqual(tags);
+    });
+
     test('ChangeSet diff method uses the provided change set name', async () => {
       // GIVEN - stack doesn't exist
       jest.spyOn(deployments.Deployments.prototype, 'stackExists').mockResolvedValue(false);
