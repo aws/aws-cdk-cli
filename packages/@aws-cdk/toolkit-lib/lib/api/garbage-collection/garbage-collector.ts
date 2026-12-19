@@ -644,15 +644,30 @@ export class GarbageCollector {
 
   private async *readRepoInBatches(ecr: IECRClient, repo: string, batchSize: number = 1000, currentTime: number): AsyncGenerator<ImageAsset[]> {
     let continuationToken: string | undefined;
+    // Digests already read, so that restarting the listing does not process an image twice
+    const seenDigests = new Set<string>();
 
     do {
       const batch: ImageAsset[] = [];
 
       while (batch.length < batchSize) {
-        const response = await ecr.listImages({
-          repositoryName: repo,
-          nextToken: continuationToken,
-        });
+        let response;
+        try {
+          response = await ecr.listImages({
+            repositoryName: repo,
+            nextToken: continuationToken,
+          });
+        } catch (e: any) {
+          // The token is kept while the caller handles a batch, which can include a confirmation
+          // prompt that waits for the user. ECR rejects a token that has been kept too long, so
+          // list the repository again from the start, skipping images that were already read.
+          if (continuationToken && isExpiredEcrNextToken(e)) {
+            await this.ioHelper.defaults.debug('ECR rejected the ListImages next token, listing images again from the start');
+            continuationToken = undefined;
+            continue;
+          }
+          throw e;
+        }
 
         // No images in the repository
         if (!response.imageIds || response.imageIds.length === 0) {
@@ -662,13 +677,17 @@ export class GarbageCollector {
         // map unique image digest to (possibly multiple) tags
         const images = imageMap(response.imageIds ?? []);
 
-        const imageIds = Object.keys(images).map(key => ({
-          imageDigest: key,
-        }));
+        const imageIds = Object.keys(images)
+          .filter(digest => !seenDigests.has(digest))
+          .map(key => ({
+            imageDigest: key,
+          }));
+        imageIds.forEach(id => seenDigests.add(id.imageDigest));
 
         // imageMap() leaves out untagged images, so a page can end up with no image IDs
-        // (for example one holding only the child manifests of image indexes). ECR rejects
-        // an empty imageIds list, so move on to the next page.
+        // (for example one holding only the child manifests of image indexes, or only images
+        // read before the listing was restarted). ECR rejects an empty imageIds list, so move
+        // on to the next page.
         if (imageIds.length === 0) {
           continuationToken = response.nextToken;
           if (!continuationToken) break;
@@ -818,4 +837,11 @@ function imageMap(imageIds: ImageIdentifier[]) {
     images[image.imageDigest].push(image.imageTag);
   }
   return images;
+}
+
+/**
+ * Whether `ListImages` rejected its `nextToken`, for example because the token was kept too long
+ */
+function isExpiredEcrNextToken(e: any): boolean {
+  return e?.name === 'InvalidParameterException' && /next ?token/i.test(e?.message ?? '');
 }
