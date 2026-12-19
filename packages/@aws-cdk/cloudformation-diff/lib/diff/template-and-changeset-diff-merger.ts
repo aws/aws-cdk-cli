@@ -206,6 +206,7 @@ export class TemplateAndChangeSetDiffMerger {
     }
 
     const resourceChange = this.findResourceChange(logicalId);
+    this.addStackTagChanges(resourceChange, change);
 
     for (const [propertyName, { replacementMode }] of Object.entries(propertyReplacementModes)) {
       // Properties the template diff already flagged are owned by the impact-refinement path.
@@ -311,7 +312,12 @@ export class TemplateAndChangeSetDiffMerger {
     }
 
     if (oldResource === undefined || newResource === undefined) {
-      return undefined;
+      if (!rc.Details?.some(detail => isStackTagTarget(detail.Target))) {
+        return undefined;
+      }
+      const unchangedResource = { Type: resourceType ?? TemplateAndChangeSetDiffMerger.UNKNOWN_RESOURCE_TYPE };
+      oldResource = unchangedResource;
+      newResource = unchangedResource;
     }
 
     // The SAM transform resolves an `AWS::Serverless::Application` into an `AWS::CloudFormation::Stack`
@@ -328,8 +334,62 @@ export class TemplateAndChangeSetDiffMerger {
     // Refine the change impact (replacement vs. update) using the change set, exactly like we do
     // for resources that originate from the template diff.
     this.overrideDiffResourceChangeImpactWithChangeSetChangeImpact(rc.LogicalResourceId!, resourceDiff);
+    this.addStackTagChanges(rc, resourceDiff);
 
     return resourceDiff;
+  }
+
+  private addStackTagChanges(resourceChange: ChangeSetResourceChange | undefined, change: types.ResourceDifference) {
+    if (resourceChange?.Action !== 'Modify') {
+      return;
+    }
+
+    // CloudFormation reports propagated stack tags separately from the resource's Properties.Tags.
+    // Each detail can describe a different tag or just one value within a tag.
+    const tagDetails = (resourceChange.Details ?? []).flatMap(detail =>
+      isStackTagTarget(detail.Target) ? [{ detail, target: detail.Target }] : [],
+    );
+    if (tagDetails.length === 0) {
+      return;
+    }
+
+    // Prefer details with a confirmed stack-tag path to ambiguous details without a path.
+    const stackTagDetails = tagDetails.filter(({ target }) => target.Path !== undefined);
+    const selectedDetails = stackTagDetails.length > 0 ? stackTagDetails : tagDetails;
+    const resourceReplacement = resourceChange.Replacement;
+    const fallbackMode = resourceReplacement === 'True'
+      ? 'Always' : resourceReplacement === 'Conditional' ? 'Conditionally' : 'Never';
+    const replacementModes = selectedDetails.map(({ detail, target }) =>
+      target.RequiresRecreation === undefined
+        ? fallbackMode
+        : TemplateAndChangeSetDiffMerger.determineChangeSetReplacementMode(detail),
+    );
+
+    // A static replacement takes precedence over a conditional one.
+    const replacementMode: types.ReplacementModes = replacementModes.includes('Always')
+      ? 'Always' : replacementModes.includes('Conditionally') ? 'Conditionally' : 'Never';
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    for (const { target } of selectedDetails) {
+      const path = target.Path ?? '/Tags';
+      const isField = path.endsWith('/Key') || path.endsWith('/Value');
+      if (target.BeforeValue !== undefined) {
+        before[path] = isField ? target.BeforeValue : tryJsonParse(target.BeforeValue);
+      }
+      if (target.AfterValue !== undefined) {
+        after[path] = isField ? target.AfterValue : tryJsonParse(target.AfterValue);
+      }
+    }
+
+    const oldValue = Object.keys(before).length > 0 ? before : undefined;
+    const newValue = Object.keys(after).length > 0 ? after : undefined;
+    const tagDiff = new types.PropertyDifference<unknown>(
+      oldValue,
+      oldValue === undefined && newValue === undefined ? '(values unavailable)' : newValue,
+      { changeImpact: changeImpactForReplacementMode(replacementMode) },
+    );
+    tagDiff.isDifferent = true;
+    change.setOtherChange(stackTagDetails.length > 0 ? 'Stack tags' : 'Tag changes', tagDiff);
   }
 
   /**
@@ -478,6 +538,12 @@ export class TemplateAndChangeSetDiffMerger {
 
     return importedResourceLogicalIds;
   }
+}
+
+function isStackTagTarget(target: ChangeSetResourceChangeDetail['Target']): target is NonNullable<ChangeSetResourceChangeDetail['Target']> {
+  // Resource-local tags can also have Attribute: Tags, with a path under /Properties.
+  return target?.Attribute === 'Tags'
+    && (target.Path === undefined || target.Path === '/Tags' || target.Path.startsWith('/Tags/'));
 }
 
 /**
