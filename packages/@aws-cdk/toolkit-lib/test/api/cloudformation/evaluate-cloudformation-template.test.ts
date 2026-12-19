@@ -579,6 +579,26 @@ describe('shared lookups', () => {
     expect(maxRunning).toEqual(3);
   });
 
+  test('does not look for an ElastiCache endpoint inside Cloud Control properties by default', async () => {
+    const typeName = 'AWS::ElastiCache::CacheCluster';
+    mockCloudFormationClient.on(ListStackResourcesCommand).resolves({
+      StackResourceSummaries: [{
+        LogicalResourceId: 'Cache',
+        PhysicalResourceId: 'cache-id',
+        ResourceType: typeName,
+        ResourceStatus: 'CREATE_COMPLETE',
+        LastUpdatedTimestamp: new Date(),
+      }],
+    });
+    mockCloudControlClient.on(GetResourceCommand, { TypeName: typeName, Identifier: 'cache-id' }).resolves({
+      ResourceDescription: { Properties: JSON.stringify({ ConfigurationEndpoint: { Address: 'cache.example.com' } }) },
+    });
+    const evaluator = createEvaluateCloudFormationTemplate({ Resources: { Cache: { Type: typeName } } });
+
+    await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': ['Cache', 'ConfigurationEndpoint.Address'] }))
+      .rejects.toThrow("We don't support the 'ConfigurationEndpoint.Address' attribute");
+  });
+
   test('a nested stack that has not been created has no outputs, rather than another stack\'s', async () => {
     mockCloudFormationClient.on(ListStackResourcesCommand).resolves({
       StackResourceSummaries: [{
