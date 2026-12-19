@@ -142,6 +142,30 @@ describe('fullDiff tests that include changeset', () => {
       expect(topic.changeImpact).toBe(impact);
     });
 
+    test.each([
+      ['True', 'Static', ResourceImpact.WILL_REPLACE, false],
+      ['Conditional', 'Dynamic', ResourceImpact.MAY_REPLACE, true],
+    ] as const)('does not attribute resource replacement %s to tags when a property explains it', (replacement, evaluation, impact, templateChanges) => {
+      const queueTemplate = (queueName: string) => ({
+        Resources: { Queue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: queueName } } },
+      });
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      const resource = changes.Changes![0].ResourceChange!;
+      resource.LogicalResourceId = 'Queue';
+      resource.ResourceType = 'AWS::SQS::Queue';
+      resource.Replacement = replacement;
+      resource.Scope = ['Tags', 'Properties'];
+      resource.Details!.push({
+        Evaluation: evaluation,
+        Target: { Attribute: 'Properties', Name: 'QueueName', RequiresRecreation: 'Always', BeforeValue: 'old-queue', AfterValue: 'new-queue' },
+      });
+
+      const queue = fullDiff(queueTemplate('old-queue'), queueTemplate(templateChanges ? 'new-queue' : 'old-queue'), changes).resources.get('Queue');
+      expect(queue.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
+      expect(queue.propertyUpdates.QueueName.changeImpact).toBe(impact);
+      expect(queue.changeImpact).toBe(impact);
+    });
+
     test('reports no differences for matching templates and an empty change set', () => {
       expect(fullDiff(template, template, { $metadata: {}, Changes: [] }).resources.differenceCount).toBe(0);
     });

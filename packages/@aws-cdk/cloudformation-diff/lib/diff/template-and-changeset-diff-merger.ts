@@ -206,7 +206,6 @@ export class TemplateAndChangeSetDiffMerger {
     }
 
     const resourceChange = this.findResourceChange(logicalId);
-    this.addStackTagChanges(resourceChange, change);
 
     for (const [propertyName, { replacementMode }] of Object.entries(propertyReplacementModes)) {
       // Properties the template diff already flagged are owned by the impact-refinement path.
@@ -225,6 +224,7 @@ export class TemplateAndChangeSetDiffMerger {
       propertyDiff.isDifferent = true;
       change.setPropertyChange(propertyName, propertyDiff);
     }
+    this.addStackTagChanges(resourceChange, change);
   }
 
   /**
@@ -357,8 +357,14 @@ export class TemplateAndChangeSetDiffMerger {
     const stackTagDetails = tagDetails.filter(({ target }) => target.Path !== undefined);
     const selectedDetails = stackTagDetails.length > 0 ? stackTagDetails : tagDetails;
     const resourceReplacement = resourceChange.Replacement;
-    const fallbackMode = resourceReplacement === 'True'
+    const resourceMode = resourceReplacement === 'True'
       ? 'Always' : resourceReplacement === 'Conditional' ? 'Conditionally' : 'Never';
+    // Attribute a resource-wide replacement to tags only if no displayed property already explains it.
+    const propertyExplainsReplacement = Object.values(change.propertyUpdates).some(property =>
+      property.changeImpact === types.ResourceImpact.WILL_REPLACE
+      || (resourceMode === 'Conditionally' && property.changeImpact === types.ResourceImpact.MAY_REPLACE),
+    );
+    const fallbackMode = propertyExplainsReplacement ? 'Never' : resourceMode;
     const replacementModes = selectedDetails.map(({ detail, target }) =>
       target.RequiresRecreation === undefined
         ? fallbackMode
