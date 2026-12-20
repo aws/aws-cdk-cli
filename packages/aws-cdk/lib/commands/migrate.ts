@@ -281,9 +281,10 @@ function parseFilters(filters: string): {
   };
 
   for (const fil of filterList) {
-    const filter = fil.split('=');
-    let filterKey = filter[0];
-    const filterValue = filter[1];
+    // Split on the first '=' only, so values that contain '=' are kept whole
+    const separator = fil.indexOf('=');
+    let filterKey = separator === -1 ? fil : fil.slice(0, separator);
+    const filterValue = separator === -1 ? undefined : fil.slice(separator + 1);
     // if the key is a shorthand, replace it with the full name
     if (filterKey in filterShorthands) {
       filterKey = filterShorthands[filterKey];

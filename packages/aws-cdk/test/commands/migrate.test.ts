@@ -603,6 +603,29 @@ describe('generateTemplate', () => {
     await expect(generateTemplate(opts)).rejects.toThrow('Invalid filter: invalid-key');
   });
 
+  test('generateTemplate keeps filter values that contain "="', async () => {
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: ['tag-key=team,tag-value=data=eng', 'identifier=my-bucket?x=1'],
+      fromScan: FromScan.NEW,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await generateTemplate(opts);
+
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(ListResourceScanResourcesCommand, {
+      ResourceScanId: scanId,
+      TagKey: 'team',
+      TagValue: 'data=eng',
+    });
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(ListResourceScanResourcesCommand, {
+      ResourceScanId: scanId,
+      ResourceIdentifier: 'my-bucket?x=1',
+    });
+  });
+
   test('generateTemplate defaults to starting a new scan when no options are provided and no scans are found', async () => {
     mockCloudFormationClient.on(ListResourceScansCommand)
       // First call: list current scans, there aren't any.
