@@ -1,4 +1,6 @@
-import { PassThrough } from 'stream';
+import { Writable } from 'stream';
+import { finished } from 'stream/promises';
+import { stripVTControlCharacters } from 'util';
 import type { DescribeChangeSetOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import * as utils from './util';
 import { PropertyDifference, ResourceDifference, ResourceImpact, formatDifferences, fullDiff } from '../lib';
@@ -174,7 +176,7 @@ describe('fullDiff tests that include changeset', () => {
     test.each([
       ['True', 'Static', ResourceImpact.WILL_REPLACE],
       ['Conditional', 'Dynamic', ResourceImpact.MAY_REPLACE],
-    ] as const)('preserves resource replacement %s when the replacing property has no values', (replacement, evaluation, impact) => {
+    ] as const)('preserves resource replacement %s when the replacing property has no values', async (replacement, evaluation, impact) => {
       const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
       const resource = changes.Changes![0].ResourceChange!;
       resource.Replacement = replacement;
@@ -190,9 +192,18 @@ describe('fullDiff tests that include changeset', () => {
       expect(topic.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
       expect(topic.changeImpact).toBe(impact);
 
-      const stream = new PassThrough();
+      const chunks: Buffer[] = [];
+      const stream = new Writable({
+        write(chunk, _encoding, callback) {
+          chunks.push(chunk);
+          callback();
+        },
+      });
+      const completion = finished(stream);
       formatDifferences(stream, diff);
-      const output = stream.read().toString();
+      stream.end();
+      await completion;
+      const output = stripVTControlCharacters(Buffer.concat(chunks).toString('utf8'));
       expect(output).toContain(replacement === 'True' ? 'TopicName (requires replacement)' : 'TopicName (may cause replacement)');
       expect(output).not.toMatch(/Stack tags \((requires|may cause) replacement\)/);
     });
