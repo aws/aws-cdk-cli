@@ -359,11 +359,19 @@ export class TemplateAndChangeSetDiffMerger {
     const resourceReplacement = resourceChange.Replacement;
     const resourceMode = resourceReplacement === 'True'
       ? 'Always' : resourceReplacement === 'Conditional' ? 'Conditionally' : 'Never';
-    // Attribute a resource-wide replacement to tags only if no displayed property already explains it.
-    const propertyExplainsReplacement = Object.values(change.propertyUpdates).some(property =>
-      property.changeImpact === types.ResourceImpact.WILL_REPLACE
-      || (resourceMode === 'Conditionally' && property.changeImpact === types.ResourceImpact.MAY_REPLACE),
-    );
+    const explainsReplacement = (impact?: types.ResourceImpact) =>
+      impact === types.ResourceImpact.WILL_REPLACE
+      || (resourceMode === 'Conditionally' && impact === types.ResourceImpact.MAY_REPLACE);
+    // A change-set property may explain the replacement even when its values are unavailable.
+    const propertyExplainsReplacement = Object.values(change.propertyUpdates).some(property => explainsReplacement(property.changeImpact))
+      || (resourceChange.Details ?? []).some(detail =>
+        detail.Target?.Attribute === 'Properties' && detail.Target.RequiresRecreation !== undefined
+        && explainsReplacement(changeImpactForReplacementMode(TemplateAndChangeSetDiffMerger.determineChangeSetReplacementMode(detail))),
+      );
+    const resourceImpact = changeImpactForReplacementMode(resourceMode);
+    if (propertyExplainsReplacement && resourceImpact !== undefined) {
+      change.addResourceImpact(resourceImpact);
+    }
     const fallbackMode = propertyExplainsReplacement ? 'Never' : resourceMode;
     const replacementModes = selectedDetails.map(({ detail, target }) =>
       target.RequiresRecreation === undefined

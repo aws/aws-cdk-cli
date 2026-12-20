@@ -599,6 +599,8 @@ export class ResourceDifference implements IDifference<Resource> {
   /** Changes to non-property level attributes of the resource */
   private readonly otherDiffs: { [key: string]: Difference<any> };
 
+  #resourceImpact = ResourceImpact.NO_CHANGE;
+
   /** The resource type (or old and new type if it has changed) */
   private readonly resourceTypes: { readonly oldType?: string; readonly newType?: string };
 
@@ -712,6 +714,11 @@ export class ResourceDifference implements IDifference<Resource> {
     this.otherDiffs[otherName] = change;
   }
 
+  /** Record a change-set impact on the resource independently of its displayed details. */
+  public addResourceImpact(impact: ResourceImpact) {
+    this.#resourceImpact = worstImpact(this.#resourceImpact, impact);
+  }
+
   public get changeImpact(): ResourceImpact {
     if (this.isImport) {
       return ResourceImpact.WILL_IMPORT;
@@ -731,7 +738,7 @@ export class ResourceDifference implements IDifference<Resource> {
 
     const baseImpact = Object.values(this.otherChanges)
       .map(change => (change instanceof PropertyDifference ? change.changeImpact : undefined) ?? ResourceImpact.WILL_UPDATE)
-      .reduce(worstImpact, ResourceImpact.NO_CHANGE);
+      .reduce(worstImpact, this.#resourceImpact);
 
     return Object.values(this.propertyDiffs)
       .map(elt => elt.changeImpact)

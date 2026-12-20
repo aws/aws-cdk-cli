@@ -169,6 +169,25 @@ describe('fullDiff tests that include changeset', () => {
     test('reports no differences for matching templates and an empty change set', () => {
       expect(fullDiff(template, template, { $metadata: {}, Changes: [] }).resources.differenceCount).toBe(0);
     });
+
+    test.each([
+      ['True', 'Static', ResourceImpact.WILL_REPLACE],
+      ['Conditional', 'Dynamic', ResourceImpact.MAY_REPLACE],
+    ] as const)('preserves resource replacement %s when the replacing property has no values', (replacement, evaluation, impact) => {
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      const resource = changes.Changes![0].ResourceChange!;
+      resource.Replacement = replacement;
+      resource.Scope = ['Tags', 'Properties'];
+      resource.Details!.push({
+        Evaluation: evaluation,
+        Target: { Attribute: 'Properties', Name: 'TopicName', RequiresRecreation: 'Always' },
+      });
+
+      const topic = fullDiff(template, template, changes).resources.get('Topic');
+      expect(topic.propertyUpdates.TopicName).toBeUndefined();
+      expect(topic.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
+      expect(topic.changeImpact).toBe(impact);
+    });
   });
 
   test('changeset overrides spec replacements', () => {
