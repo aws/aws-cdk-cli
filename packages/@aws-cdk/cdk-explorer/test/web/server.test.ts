@@ -368,6 +368,16 @@ describe('Web Server', () => {
       expect(await res.json()).toEqual({ status: 'ok' });
     });
 
+    test('is not locked out by a malformed cookie from another app on localhost', async () => {
+      server = await start();
+      // Cookies on localhost are shared across ports, so another dev server's cookie
+      // that isn't valid percent-encoding arrives in the same header.
+      const res = await fetch(`${server.url}/api/health`, {
+        headers: { Cookie: `discount=50%; ${SESSION_COOKIE}=${server.token}` },
+      });
+      expect(res.status).toBe(200);
+    });
+
     test('accepts the cookie even when the query carries a wrong token', async () => {
       server = await start();
 
