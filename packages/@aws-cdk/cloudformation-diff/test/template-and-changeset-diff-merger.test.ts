@@ -1,6 +1,7 @@
+import { PassThrough } from 'stream';
 import type { DescribeChangeSetOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import * as utils from './util';
-import { PropertyDifference, ResourceDifference, ResourceImpact, fullDiff } from '../lib';
+import { PropertyDifference, ResourceDifference, ResourceImpact, formatDifferences, fullDiff } from '../lib';
 import { TemplateAndChangeSetDiffMerger } from '../lib/diff/template-and-changeset-diff-merger';
 
 test('an other change without an explicit impact still updates the resource', () => {
@@ -183,10 +184,17 @@ describe('fullDiff tests that include changeset', () => {
         Target: { Attribute: 'Properties', Name: 'TopicName', RequiresRecreation: 'Always' },
       });
 
-      const topic = fullDiff(template, template, changes).resources.get('Topic');
-      expect(topic.propertyUpdates.TopicName).toBeUndefined();
+      const diff = fullDiff(template, template, changes);
+      const topic = diff.resources.get('Topic');
+      expect(topic.propertyUpdates.TopicName.changeImpact).toBe(impact);
       expect(topic.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
       expect(topic.changeImpact).toBe(impact);
+
+      const stream = new PassThrough();
+      formatDifferences(stream, diff);
+      const output = stream.read().toString();
+      expect(output).toContain(replacement === 'True' ? 'TopicName (requires replacement)' : 'TopicName (may cause replacement)');
+      expect(output).not.toMatch(/Stack tags \((requires|may cause) replacement\)/);
     });
   });
 

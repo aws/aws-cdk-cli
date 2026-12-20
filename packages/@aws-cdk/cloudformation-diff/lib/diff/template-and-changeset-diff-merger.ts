@@ -196,6 +196,19 @@ export class TemplateAndChangeSetDiffMerger {
    * @param change - the resource difference to augment (mutated in place)
    */
   public addChangeSetPropertiesNotInTemplateDiff(logicalId: string, change: types.ResourceDifference) {
+    const resourceChange = this.findResourceChange(logicalId);
+    this.addMissingPropertyChanges(logicalId, resourceChange, change);
+    if (this.canUseChangeSetProperties(change) && this.changeSetResources[logicalId]?.propertyReplacementModes) {
+      this.addStackTagChanges(resourceChange, change);
+    }
+  }
+
+  private addMissingPropertyChanges(
+    logicalId: string,
+    resourceChange: ChangeSetResourceChange | undefined,
+    change: types.ResourceDifference,
+    replacementsOnly = false,
+  ) {
     if (!this.canUseChangeSetProperties(change)) {
       return;
     }
@@ -205,8 +218,6 @@ export class TemplateAndChangeSetDiffMerger {
       return;
     }
 
-    const resourceChange = this.findResourceChange(logicalId);
-
     for (const [propertyName, { replacementMode }] of Object.entries(propertyReplacementModes)) {
       // Properties the template diff already flagged are owned by the impact-refinement path.
       if (propertyName in change.propertyUpdates) {
@@ -214,7 +225,7 @@ export class TemplateAndChangeSetDiffMerger {
       }
 
       const changeImpact = changeImpactForReplacementMode(replacementMode);
-      if (changeImpact === undefined) {
+      if (changeImpact === undefined || (replacementsOnly && changeImpact === types.ResourceImpact.WILL_UPDATE)) {
         // The change set does not actually consider this a (meaningful) change.
         continue;
       }
@@ -224,7 +235,6 @@ export class TemplateAndChangeSetDiffMerger {
       propertyDiff.isDifferent = true;
       change.setPropertyChange(propertyName, propertyDiff);
     }
-    this.addStackTagChanges(resourceChange, change);
   }
 
   /**
@@ -311,6 +321,7 @@ export class TemplateAndChangeSetDiffMerger {
       newResource = fromDetails.newResource;
     }
 
+    const missingResourceValues = oldResource === undefined || newResource === undefined;
     if (oldResource === undefined || newResource === undefined) {
       if (!rc.Details?.some(detail => isStackTagTarget(detail.Target))) {
         return undefined;
@@ -334,6 +345,9 @@ export class TemplateAndChangeSetDiffMerger {
     // Refine the change impact (replacement vs. update) using the change set, exactly like we do
     // for resources that originate from the template diff.
     this.overrideDiffResourceChangeImpactWithChangeSetChangeImpact(rc.LogicalResourceId!, resourceDiff);
+    if (missingResourceValues) {
+      this.addMissingPropertyChanges(rc.LogicalResourceId!, rc, resourceDiff, true);
+    }
     this.addStackTagChanges(rc, resourceDiff);
 
     return resourceDiff;
