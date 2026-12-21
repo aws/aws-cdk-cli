@@ -3,7 +3,7 @@
 import * as path from 'path';
 import * as deployStack from '../../../lib/api/deployments/deploy-stack';
 import type { Stack } from '@aws-sdk/client-cloudformation';
-import { CreatePolicyCommand, GetPolicyCommand } from '@aws-sdk/client-iam';
+import { CreatePolicyCommand, GetPolicyCommand, NoSuchEntityException } from '@aws-sdk/client-iam';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 
 import {
@@ -219,7 +219,7 @@ describe('Bootstrapping v2', () => {
   });
 
   test('example permissions boundary denies creating principals without the boundary', async () => {
-    mockIAMClient.on(GetPolicyCommand).rejects(Object.assign(new Error('not found'), { name: 'NoSuchEntity' }));
+    mockIAMClient.on(GetPolicyCommand).rejects(new NoSuchEntityException({ message: 'not found', $metadata: {} }));
 
     await bootstrapper.bootstrapEnvironment(env, sdk, {
       parameters: {
