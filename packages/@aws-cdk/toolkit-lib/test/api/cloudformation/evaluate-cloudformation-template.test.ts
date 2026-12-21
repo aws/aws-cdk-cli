@@ -242,6 +242,74 @@ describe('evaluateCfnExpression', () => {
     });
   });
 
+  describe('Fn::GetAtt short form', () => {
+    const template: Template = {
+      Resources: {
+        MyFunc: {
+          Type: 'AWS::Lambda::Function',
+          Properties: {},
+        },
+      },
+    };
+
+    beforeEach(() => {
+      restoreSdkMocksToDefault();
+      mockCloudFormationClient.on(ListStackResourcesCommand).resolves({
+        StackResourceSummaries: [{
+          LogicalResourceId: 'MyFunc',
+          PhysicalResourceId: 'my-func',
+          ResourceType: 'AWS::Lambda::Function',
+          ResourceStatus: 'CREATE_COMPLETE',
+          LastUpdatedTimestamp: new Date(),
+        }],
+      });
+    });
+
+    test('resolves LogicalId.AttributeName the same as the array form', async () => {
+      const evaluator = createEvaluateCloudFormationTemplate(template);
+      const shortForm = await evaluator.evaluateCfnExpression({ 'Fn::GetAtt': 'MyFunc.Arn' });
+      const arrayForm = await evaluator.evaluateCfnExpression({ 'Fn::GetAtt': ['MyFunc', 'Arn'] });
+
+      expect(shortForm).toEqual(arrayForm);
+      expect(shortForm).toContain('function:my-func');
+    });
+
+    test.each(['MyFunc', 'MyFunc.', '.Arn'])('rejects the malformed short form %j', async (form) => {
+      const evaluator = createEvaluateCloudFormationTemplate(template);
+
+      await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': form }))
+        .rejects.toThrow(`Fn::GetAtt: expected 'LogicalId.AttributeName' in the short form, got ${JSON.stringify(form)}`);
+    });
+  });
+
+  describe('findReferencesTo', () => {
+    const template: Template = {
+      Resources: {
+        MyFunc: { Type: 'AWS::Lambda::Function', Properties: {} },
+        MyFunc2: { Type: 'AWS::Lambda::Function', Properties: {} },
+        ArrayFormBucket: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: { 'Fn::GetAtt': ['MyFunc', 'Arn'] } },
+        },
+        ShortFormBucket: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: { 'Fn::GetAtt': 'MyFunc.Arn' } },
+        },
+        PrefixSharingBucket: {
+          Type: 'AWS::S3::Bucket',
+          Properties: { BucketName: { 'Fn::GetAtt': 'MyFunc2.Arn' } },
+        },
+      },
+    };
+
+    test('finds references in both the array form and the short form of Fn::GetAtt', () => {
+      const evaluator = createEvaluateCloudFormationTemplate(template);
+
+      expect(evaluator.findReferencesTo('MyFunc').map((r) => r.LogicalId).sort())
+        .toEqual(['ArrayFormBucket', 'ShortFormBucket']);
+    });
+  });
+
   describe('intrinsic type guards', () => {
     const template: Template = {};
     const evaluateCfnTemplate = createEvaluateCloudFormationTemplate(template);
@@ -331,6 +399,66 @@ describe('evaluateCfnExpression', () => {
       });
 
       expect(result).toEqual('val1||val2||val3');
+    });
+
+    test('resolves a short form Fn::GetAtt to a nested stack output with a dotted attribute name', async () => {
+      restoreSdkMocksToDefault();
+      const nestedTemplate: Template = {
+        Resources: {
+          Bucket: { Type: 'AWS::S3::Bucket', Properties: {} },
+        },
+        Outputs: {
+          BucketName: { Value: { Ref: 'Bucket' } },
+        },
+      };
+      const parentTemplate: Template = {
+        Resources: {
+          NestedStack: {
+            Type: 'AWS::CloudFormation::Stack',
+            Properties: {},
+          },
+        },
+      };
+      const evaluator = new EvaluateCloudFormationTemplate({
+        template: parentTemplate,
+        stackName: 'parent-stack',
+        parameters: {},
+        account: '0123456789',
+        region: 'ap-south-east-2',
+        partition: 'aws',
+        sdk,
+        stackArtifact: {} as any,
+        nestedStacks: {
+          NestedStack: {
+            physicalName: 'parent-stack-NestedStack-123',
+            deployedTemplate: nestedTemplate,
+            generatedTemplate: nestedTemplate,
+            nestedStackTemplates: {},
+          },
+        },
+      });
+
+      mockCloudFormationClient.on(ListStackResourcesCommand, { StackName: 'parent-stack' }).resolves({
+        StackResourceSummaries: [{
+          LogicalResourceId: 'NestedStack',
+          PhysicalResourceId: 'parent-stack-NestedStack-123',
+          ResourceType: 'AWS::CloudFormation::Stack',
+          ResourceStatus: 'CREATE_COMPLETE',
+          LastUpdatedTimestamp: new Date(),
+        }],
+      });
+      mockCloudFormationClient.on(ListStackResourcesCommand, { StackName: 'parent-stack-NestedStack-123' }).resolves({
+        StackResourceSummaries: [{
+          LogicalResourceId: 'Bucket',
+          PhysicalResourceId: 'my-bucket',
+          ResourceType: 'AWS::S3::Bucket',
+          ResourceStatus: 'CREATE_COMPLETE',
+          LastUpdatedTimestamp: new Date(),
+        }],
+      });
+
+      await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': 'NestedStack.Outputs.BucketName' }))
+        .resolves.toEqual('my-bucket');
     });
 
     test('lists the resources of a nested stack once across several references to it', async () => {
