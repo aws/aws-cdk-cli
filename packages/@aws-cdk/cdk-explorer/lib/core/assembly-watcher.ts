@@ -70,8 +70,10 @@ export interface AssemblyWatcherOptions {
   readonly createWatcher?: (assemblyDir: string) => FileWatcher;
 }
 
-// Thin wrapper over real chokidar; exercised via integration, not unit tests.
-/* c8 ignore start */
+// AssetStaging writes asset.<sha256> with an optional extension, and uses
+// asset.<sha256>-building while bundling. Neither contains assembly metadata.
+const STAGED_ASSET = /^asset\.[a-f0-9]{64}(?:\..*|-building)?$/;
+
 function defaultCreateWatcher(assemblyDir: string): FileWatcher {
   // Watch the assembly directory itself. chokidar tolerates the directory not
   // existing yet and emits events once synth creates it. `ignoreInitial` skips
@@ -79,9 +81,11 @@ function defaultCreateWatcher(assemblyDir: string): FileWatcher {
   // performs its own initial read separately.
   return chokidar.watch(assemblyDir, {
     ignoreInitial: true,
+    // Filter before traversal. Ignoring events alone leaves a watcher on every
+    // file in every staged copy. Nested stage assemblies still need watching.
+    ignored: file => STAGED_ASSET.test(path.basename(path.relative(assemblyDir, file))),
   }) as unknown as FileWatcher;
 }
-/* c8 ignore stop */
 
 /**
  * Watch a cloud assembly directory and fire `onChange` (debounced) whenever the
