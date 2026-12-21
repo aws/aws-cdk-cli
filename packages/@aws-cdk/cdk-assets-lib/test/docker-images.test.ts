@@ -13,9 +13,11 @@ import {
 import { MockAws, mockEcr, resetDefaultAwsMockBehavior } from './mock-aws';
 import { mockSpawn } from './mock-child_process';
 import mockfs from './mock-fs';
+import { MockProgressListener } from './mock-progress-listener';
 import type { IAws } from '../lib';
 import { AssetManifest, AssetPublishing } from '../lib';
 import * as dockercreds from '../lib/private/docker-credentials';
+import { EventType } from '../lib/progress';
 
 let aws: IAws;
 const absoluteDockerPath = mockfs.path('/simple/cdk.out/dockerdir');
@@ -971,4 +973,243 @@ test('overriding the docker command', async () => {
 
   expectAllSpawns();
   expect(true).toBeTruthy(); // Expect no exception, satisfy linter
+});
+
+describe('concurrent push race handling', () => {
+  test('publish succeeds if docker push fails after another publisher pushed the tag', async () => {
+    const progressListener = new MockProgressListener();
+    const manifest = AssetManifest.fromPath(mockfs.path('/simple/cdk.out'));
+    const pub = new AssetPublishing(manifest, {
+      aws,
+      progressListener,
+    });
+
+    const initialCalls = mockEcr.commandCalls(DescribeImagesCommand).length;
+    let describeCalls = 0;
+    mockEcr.on(DescribeImagesCommand).callsFake(() => {
+      describeCalls += 1;
+      if (describeCalls === 1) {
+        throw err;
+      }
+      return {};
+    });
+
+    const expectAllSpawns = mockSpawn(
+      {
+        commandLine: ['docker', 'login', '--username', 'user', '--password-stdin', 'proxy.com'],
+      },
+      { commandLine: ['docker', 'inspect', 'cdkasset-theasset'], exitCode: 1 },
+      {
+        commandLine: ['docker', 'build', '--tag', 'cdkasset-theasset', '.'],
+        cwd: absoluteDockerPath,
+      },
+      { commandLine: ['docker', 'tag', 'cdkasset-theasset', '12345.amazonaws.com/repo:abcdef'] },
+      {
+        commandLine: ['docker', 'push', '12345.amazonaws.com/repo:abcdef'],
+        exitCode: 1,
+        stderr: 'error from registry: The image tag \'abcdef\' already exists in the \'repo\' repository and cannot be overwritten because the tag is immutable.',
+      },
+    );
+
+    await pub.publish();
+
+    expectAllSpawns();
+    expect(mockEcr.commandCalls(DescribeImagesCommand).length - initialCalls).toBe(2);
+    expect(await pub.isEntryPublished(manifest.entries[0])).toBe(true);
+    expect(progressListener.messages).toContainEqual(expect.objectContaining({
+      type: EventType.FOUND,
+      message: 'Found 12345.amazonaws.com/repo:abcdef',
+    }));
+  });
+
+  test('buildEntry followed by publishEntry succeeds if tag appears before push finishes', async () => {
+    const manifest = AssetManifest.fromPath(mockfs.path('/simple/cdk.out'));
+    const pub = new AssetPublishing(manifest, { aws });
+    const entry = manifest.entries[0];
+
+    let describeCalls = 0;
+    mockEcr.on(DescribeImagesCommand).callsFake(() => {
+      describeCalls += 1;
+      if (describeCalls === 1) {
+        throw err;
+      }
+      return {};
+    });
+
+    const expectAllSpawns = mockSpawn(
+      { commandLine: ['docker', 'login', '--username', 'user', '--password-stdin', 'proxy.com'] },
+      { commandLine: ['docker', 'inspect', 'cdkasset-theasset'], exitCode: 1 },
+      {
+        commandLine: ['docker', 'build', '--tag', 'cdkasset-theasset', '.'],
+        cwd: absoluteDockerPath,
+      },
+      { commandLine: ['docker', 'tag', 'cdkasset-theasset', '12345.amazonaws.com/repo:abcdef'] },
+      {
+        commandLine: ['docker', 'push', '12345.amazonaws.com/repo:abcdef'],
+        exitCode: 1,
+        stderr: 'tag is immutable',
+      },
+    );
+
+    expect(await pub.buildEntry(entry)).toBe(true);
+    expect(await pub.publishEntry(entry)).toBe(true);
+    expect(pub.hasFailures).toBe(false);
+    expect(await pub.isEntryPublished(entry)).toBe(true);
+    expectAllSpawns();
+  });
+
+  test('post-push existence check uses resolved destination placeholders', async () => {
+    mockfs({
+      '/placeholders/cdk.out/assets.json': JSON.stringify({
+        version: Manifest.version(),
+        dockerImages: {
+          theAsset: {
+            source: {
+              directory: 'dockerdir',
+            },
+            destinations: {
+              theDestination: {
+                region: 'explicit_region',
+                assumeRoleArn: 'arn:aws:role-${AWS::AccountId}',
+                repositoryName: 'repo-${AWS::AccountId}-${AWS::Region}',
+                imageTag: 'tag-${AWS::AccountId}',
+              },
+            },
+          },
+        },
+      }),
+      '/placeholders/cdk.out/dockerdir/Dockerfile': 'FROM scratch',
+    });
+
+    mockEcr.on(DescribeRepositoriesCommand).resolves({
+      repositories: [
+        {
+          repositoryName: 'repo-current_account-explicit_region',
+          repositoryUri: '12345.amazonaws.com/repo-current_account-explicit_region',
+        },
+      ],
+    });
+    const initialCalls = mockEcr.commandCalls(DescribeImagesCommand).length;
+    let describeCalls = 0;
+    mockEcr.on(DescribeImagesCommand).callsFake(() => {
+      describeCalls += 1;
+      if (describeCalls === 1) {
+        throw err;
+      }
+      return {};
+    });
+
+    const pub = new AssetPublishing(AssetManifest.fromPath(mockfs.path('/placeholders/cdk.out')), {
+      aws,
+    });
+
+    const expectAllSpawns = mockSpawn(
+      { commandLine: ['docker', 'login', '--username', 'user', '--password-stdin', 'proxy.com'] },
+      { commandLine: ['docker', 'inspect', 'cdkasset-theasset'], exitCode: 1 },
+      {
+        commandLine: ['docker', 'build', '--tag', 'cdkasset-theasset', '.'],
+        cwd: '/placeholders/cdk.out/dockerdir',
+      },
+      {
+        commandLine: [
+          'docker',
+          'tag',
+          'cdkasset-theasset',
+          '12345.amazonaws.com/repo-current_account-explicit_region:tag-current_account',
+        ],
+      },
+      {
+        commandLine: [
+          'docker',
+          'push',
+          '12345.amazonaws.com/repo-current_account-explicit_region:tag-current_account',
+        ],
+        exitCode: 1,
+        stderr: 'tag is immutable',
+      },
+    );
+
+    await pub.publish();
+
+    expectAllSpawns();
+    const calls = mockEcr.commandCalls(DescribeImagesCommand).slice(initialCalls);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].args[0].input).toEqual({
+      repositoryName: 'repo-current_account-explicit_region',
+      imageIds: [{ imageTag: 'tag-current_account' }],
+    });
+  });
+
+  test('publish rethrows push error if destination tag still does not exist in ECR', async () => {
+    const pub = new AssetPublishing(AssetManifest.fromPath(mockfs.path('/simple/cdk.out')), {
+      aws,
+    });
+
+    const initialCalls = mockEcr.commandCalls(DescribeImagesCommand).length;
+    mockEcr.on(DescribeImagesCommand).rejects(err);
+
+    const expectAllSpawns = mockSpawn(
+      {
+        commandLine: ['docker', 'login', '--username', 'user', '--password-stdin', 'proxy.com'],
+      },
+      { commandLine: ['docker', 'inspect', 'cdkasset-theasset'], exitCode: 1 },
+      {
+        commandLine: ['docker', 'build', '--tag', 'cdkasset-theasset', '.'],
+        cwd: absoluteDockerPath,
+      },
+      { commandLine: ['docker', 'tag', 'cdkasset-theasset', '12345.amazonaws.com/repo:abcdef'] },
+      {
+        commandLine: ['docker', 'push', '12345.amazonaws.com/repo:abcdef'],
+        exitCode: 1,
+        stderr: 'denied: requested access to the resource is denied',
+      },
+    );
+
+    await expect(pub.publish()).rejects.toThrow('denied: requested access to the resource is denied');
+    expectAllSpawns();
+    expect(mockEcr.commandCalls(DescribeImagesCommand).length - initialCalls).toBe(2);
+  });
+
+  test('publish rethrows original push error if checking ECR after push failure fails', async () => {
+    const progressListener = new MockProgressListener();
+    const pub = new AssetPublishing(AssetManifest.fromPath(mockfs.path('/simple/cdk.out')), {
+      aws,
+      progressListener,
+    });
+
+    const accessDenied = new Error('AccessDeniedException');
+    accessDenied.name = 'AccessDeniedException';
+    let describeCalls = 0;
+    mockEcr.on(DescribeImagesCommand).callsFake(() => {
+      describeCalls += 1;
+      if (describeCalls === 1) {
+        throw err;
+      }
+      throw accessDenied;
+    });
+
+    const expectAllSpawns = mockSpawn(
+      {
+        commandLine: ['docker', 'login', '--username', 'user', '--password-stdin', 'proxy.com'],
+      },
+      { commandLine: ['docker', 'inspect', 'cdkasset-theasset'], exitCode: 1 },
+      {
+        commandLine: ['docker', 'build', '--tag', 'cdkasset-theasset', '.'],
+        cwd: absoluteDockerPath,
+      },
+      { commandLine: ['docker', 'tag', 'cdkasset-theasset', '12345.amazonaws.com/repo:abcdef'] },
+      {
+        commandLine: ['docker', 'push', '12345.amazonaws.com/repo:abcdef'],
+        exitCode: 1,
+        stderr: 'network timeout during push',
+      },
+    );
+
+    await expect(pub.publish()).rejects.toThrow('network timeout during push');
+    expectAllSpawns();
+    expect(progressListener.messages).toContainEqual(expect.objectContaining({
+      type: EventType.DEBUG,
+      message: 'AccessDeniedException',
+    }));
+  });
 });

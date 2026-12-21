@@ -11,6 +11,7 @@ import { shell } from '../shell';
 
 interface ContainerImageAssetHandlerInit {
   readonly ecr: IECRClient;
+  readonly destination: DockerImageDestination;
   readonly repoUri: string;
   readonly imageUri: string;
   readonly destinationAlreadyExists: boolean;
@@ -110,9 +111,28 @@ export class ContainerImageAssetHandler implements IAssetHandler {
     }
 
     this.host.emitMessage(EventType.UPLOAD, `Push ${initOnce.imageUri}`);
-    await dockerForPushing.push({
-      tag: initOnce.imageUri,
-    });
+    try {
+      await dockerForPushing.push({
+        tag: initOnce.imageUri,
+      });
+    } catch (e: any) {
+      // Another concurrent publish may have pushed the same immutable tag after
+      // initOnce() checked ECR; treat the push as satisfied if the tag now exists.
+      if (e?.code === 'PROCESS_FAILED' && !this.host.aborted) {
+        try {
+          if (await this.destinationAlreadyExists(initOnce.ecr, initOnce.destination, initOnce.imageUri)) {
+            this.init = {
+              ...initOnce,
+              destinationAlreadyExists: true,
+            };
+            return;
+          }
+        } catch (checkError: any) {
+          this.host.emitMessage(EventType.DEBUG, `${checkError?.message ?? checkError}`);
+        }
+      }
+      throw e;
+    }
   }
 
   private async initOnce(): Promise<ContainerImageAssetHandlerInit> {
@@ -136,6 +156,7 @@ export class ContainerImageAssetHandler implements IAssetHandler {
     this.init = {
       imageUri,
       ecr,
+      destination,
       repoUri,
       destinationAlreadyExists: await this.destinationAlreadyExists(ecr, destination, imageUri),
     };
