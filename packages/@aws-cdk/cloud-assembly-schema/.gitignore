@@ -52,7 +52,7 @@ jspm_packages/
 !/.eslintrc.json
 /dist/changelog.md
 /dist/version.txt
-!/.eslintrc.js
+!/.eslintrc.cjs
 .jsii
 .jsii.tabl.json
 !/rosetta/default.ts-fixture

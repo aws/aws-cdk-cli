@@ -50,4 +50,4 @@ jspm_packages/
 /lib/**/*.d.ts.map
 /dist/
 !/.eslintrc.json
-!/.eslintrc.js
+!/.eslintrc.cjs

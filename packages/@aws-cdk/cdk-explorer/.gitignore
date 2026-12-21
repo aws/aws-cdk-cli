@@ -50,7 +50,7 @@ jspm_packages/
 /lib/**/*.d.ts.map
 /dist/
 !/.eslintrc.json
-!/.eslintrc.js
+!/.eslintrc.cjs
 lib/web/static/
 lib/web/web-assets.generated.ts
 .DS_Store
