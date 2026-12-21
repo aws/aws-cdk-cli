@@ -92,7 +92,7 @@ import { asIoHelper, IO, SPAN, withoutColor, withoutEmojis, withTrimmedWhitespac
 import { CloudWatchLogEventMonitor, findCloudWatchLogGroups } from '../api/logs-monitor';
 import { ResourceOrphaner } from '../api/orphan/orphaner';
 import { resolveStackAndConstructPaths } from '../api/orphan/private/helpers';
-import { Mode, PluginHost } from '../api/plugin';
+import { PluginHost } from '../api/plugin';
 import {
   formatAmbiguousMappings,
   formatEnvironmentSectionHeader,
@@ -480,10 +480,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const driftSpan = await ioHelper.span(SPAN.DRIFT_APP).begin({ stacks: selectStacks });
     const allDriftResults: { [name: string]: DriftResult } = {};
     const unavailableDrifts = [];
-    const sdkProvider = await this.sdkProvider('drift');
+    const envs = new EnvironmentAccess(await this.sdkProvider('drift'), this.toolkitStackName, ioHelper);
 
     for (const stack of stacks.stackArtifacts) {
-      const cfn = (await sdkProvider.forEnvironment(stack.environment, Mode.ForReading)).sdk.cloudFormation();
+      const cfn = (await envs.accessStackForLookupBestEffort(stack)).sdk.cloudFormation();
       const driftResults = await detectStackDrift(cfn, driftSpan.asHelper, stack.stackName);
 
       if (!driftResults.StackResourceDrifts) {
