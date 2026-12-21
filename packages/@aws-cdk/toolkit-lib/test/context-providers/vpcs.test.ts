@@ -121,6 +121,38 @@ test('looks up the requested VPC', async () => {
   });
 });
 
+test.each([{ Subnets: [] }, {}])('looks up a VPC without subnets when DescribeSubnets returns %j', async (subnetsResponse) => {
+  // GIVEN
+  mockEC2Client.on(DescribeSubnetsCommand).resolves(subnetsResponse);
+  const provider = new VpcNetworkContextProviderPlugin(mockSDK, mockMsg);
+
+  // WHEN
+  const result = await provider.getValue({
+    account: '123456789012',
+    region: 'us-east-1',
+    filter: { foo: 'bar' },
+  });
+
+  // THEN
+  expect(result).toStrictEqual({
+    vpcId: 'vpc-1234567',
+    vpcCidrBlock: '1.1.1.1/16',
+    ownerAccountId: '123456789012',
+    availabilityZones: [],
+    isolatedSubnetIds: undefined,
+    isolatedSubnetNames: undefined,
+    isolatedSubnetRouteTableIds: undefined,
+    privateSubnetIds: undefined,
+    privateSubnetNames: undefined,
+    privateSubnetRouteTableIds: undefined,
+    publicSubnetIds: undefined,
+    publicSubnetNames: undefined,
+    publicSubnetRouteTableIds: undefined,
+    vpnGatewayId: 'gw-abcdef',
+    subnetGroups: undefined,
+  });
+});
+
 test('throws when no such VPC is found', async () => {
   // GIVEN
   const filter = { foo: 'bar' };
