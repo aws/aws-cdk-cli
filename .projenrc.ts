@@ -261,6 +261,7 @@ const repoProject = new yarn.Monorepo({
     'cdklabs-projen-project-types',
     'fast-glob',
     'semver',
+    sdkDep('@aws-sdk/client-kms'),
     sdkDep('@aws-sdk/client-s3'),
     sdkDep('@aws-sdk/credential-providers'),
     sdkDep('@aws-sdk/lib-storage'),

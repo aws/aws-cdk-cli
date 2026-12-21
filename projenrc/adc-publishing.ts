@@ -70,6 +70,9 @@ export class AdcPublishing extends Component {
           env: {
             PUBLISHING_ROLE_ARN: '${{ vars.PUBLISHING_ROLE_ARN }}',
             TARGET_BUCKETS: '${{ vars.TARGET_BUCKETS }}',
+            SIGNED_TARGET_BUCKET: '${{ vars.SIGNED_TARGET_BUCKET }}',
+            SIGNING_KEY_ARN: '${{ vars.SIGNING_KEY_ARN }}',
+            DESTINATION_PARTITIONS: '${{ vars.DESTINATION_PARTITIONS }}',
           },
           run: this.project_.runTaskCommand(publishToAdcTask),
         },
