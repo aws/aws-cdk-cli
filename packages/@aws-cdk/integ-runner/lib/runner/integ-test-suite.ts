@@ -3,6 +3,7 @@ import type { TestCase, TestOptions, IntegManifest } from '@aws-cdk/cloud-assemb
 import { Manifest } from '@aws-cdk/cloud-assembly-schema';
 import * as fs from 'fs-extra';
 import type { ICdk, ListOptions } from '../engines/cdk-interface';
+import { splitFirst } from '../utils';
 import { IntegManifestReader } from './private/integ-manifest';
 
 const CDK_INTEG_STACK_PRAGMA = '/// !cdk-integ';
@@ -218,10 +219,7 @@ export class LegacyIntegTestSuite extends IntegTestSuite {
     const ctxPragmas = (this.pragmas(integSourceFilePath)).filter(p => p.startsWith(SET_CONTEXT_PRAGMA_PREFIX));
     for (const p of ctxPragmas) {
       const instruction = p.substring(SET_CONTEXT_PRAGMA_PREFIX.length);
-      // Split on the first '=' only, so values that contain '=' are kept whole
-      const separator = instruction.indexOf('=');
-      const key = separator === -1 ? undefined : instruction.slice(0, separator);
-      const value = separator === -1 ? undefined : instruction.slice(separator + 1);
+      const [key, value] = splitFirst(instruction, '=');
       if (key == null || value == null) {
         throw new Error(`invalid "set-context" pragma syntax. example: "pragma:set-context:@aws-cdk/core:newStyleStackSynthesis=true" got: ${p}`);
       }

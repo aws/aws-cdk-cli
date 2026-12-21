@@ -281,10 +281,8 @@ function parseFilters(filters: string): {
   };
 
   for (const fil of filterList) {
-    // Split on the first '=' only, so values that contain '=' are kept whole
-    const separator = fil.indexOf('=');
-    let filterKey = separator === -1 ? fil : fil.slice(0, separator);
-    const filterValue = separator === -1 ? undefined : fil.slice(separator + 1);
+    const [key, filterValue] = splitFirst(fil, '=');
+    let filterKey = key;
     // if the key is a shorthand, replace it with the full name
     if (filterKey in filterShorthands) {
       filterKey = filterShorthands[filterKey];
@@ -1027,4 +1025,18 @@ export interface GeneratedResourceImportIdentifier {
   ResourceType: string;
   LogicalResourceId: string;
   ResourceIdentifier: ResourceIdentifierSummary;
+}
+
+/**
+ * Split a string on the first occurrence of a separator.
+ *
+ * The second element is everything after the first separator (so it may itself contain
+ * the separator), or `undefined` if the separator does not occur.
+ */
+function splitFirst(str: string, separator: string): [string, string | undefined] {
+  const index = str.indexOf(separator);
+  if (index === -1) {
+    return [str, undefined];
+  }
+  return [str.slice(0, index), str.slice(index + separator.length)];
 }

@@ -189,3 +189,17 @@ interface PromiseAndResolvers<A> {
   resolve: (value: A) => void;
   reject: (reason: any) => void;
 }
+
+/**
+ * Split a string on the first occurrence of a separator.
+ *
+ * The second element is everything after the first separator (so it may itself contain
+ * the separator), or `undefined` if the separator does not occur.
+ */
+export function splitFirst(str: string, separator: string): [string, string | undefined] {
+  const index = str.indexOf(separator);
+  if (index === -1) {
+    return [str, undefined];
+  }
+  return [str.slice(0, index), str.slice(index + separator.length)];
+}
