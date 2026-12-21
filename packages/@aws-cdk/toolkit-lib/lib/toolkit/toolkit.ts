@@ -72,6 +72,7 @@ import {
 import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
 import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
 import { Bootstrapper } from '../api/bootstrap';
+import { createAndPrintValidationReport } from '../api/change-sets';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
 import type { StackAssembly } from '../api/cloud-assembly/private';
@@ -677,6 +678,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         result: diagnosis.result,
       };
 
+      if (ret.result.type === 'problem') {
+        await createAndPrintValidationReport(ret.result, stack, ioHelper, false);
+      }
+
       await this.ioHost.notify({
         action: 'diagnose',
         ...hostMessageFromDiagnosis(ret),
@@ -763,7 +768,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           fatalViolations = true;
         }
 
-        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { onlineWarnings: validateOptions.onlineWarnings }));
+        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { displayOnlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }

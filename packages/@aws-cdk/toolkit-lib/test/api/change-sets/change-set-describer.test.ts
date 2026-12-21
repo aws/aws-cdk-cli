@@ -410,7 +410,7 @@ describe('ChangeSetDescriber', () => {
     expect(description.Changes?.map((c) => c.ResourceChange?.LogicalResourceId).sort()).toEqual(['First', 'Second']);
   });
 
-  describe('waitAndThrowOnProblem', () => {
+  describe('reportAndPossiblyThrow', () => {
     const stackArtifact = testStack({ stackName: 'my-stack' });
 
     const failedChangeSet: Partial<DescribeChangeSetCommandOutput> = {
@@ -457,7 +457,7 @@ describe('ChangeSetDescriber', () => {
 
     test('reports the findings of a failed change set as a validation report', async () => {
       // WHEN
-      await expect(reportingDescriber().waitAndThrowOnProblem({
+      await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       })).rejects.toThrow();
@@ -467,21 +467,8 @@ describe('ChangeSetDescriber', () => {
       expect(reportedViolations()).toContain('my-stack/MyQueue (MyQueue)');
     });
 
-    test('the reported findings are not presented as acknowledgeable', async () => {
-      // GIVEN - currently cannot acknowledge warnings is deploy, `--hide-online-warnings` only for validate
-      await expect(reportingDescriber().waitAndThrowOnProblem({
-        diagnoser: diagnoserReturning(problem([warning])),
-        stackArtifact,
-      })).rejects.toThrow();
-
-      // THEN
-      expect(reportedViolations()).toContain('Rule CloudFormation::PropertyValidation');
-      expect(reportedViolations()).toContain('Rule CloudFormation::NameConflictValidation');
-      expect(reportedViolations()).not.toContain('--hide-online-warnings');
-    });
-
     test('throws the caption only, because the details went out in the report', async () => {
-      await expect(reportingDescriber().waitAndThrowOnProblem({
+      await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       })).rejects.toThrow(expect.objectContaining({
@@ -492,7 +479,7 @@ describe('ChangeSetDescriber', () => {
 
     test('reports the warnings of a change set that failed to create, alongside its problems', async () => {
       // WHEN
-      await expect(reportingDescriber().waitAndThrowOnProblem({
+      await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem([warning])),
         stackArtifact,
       })).rejects.toThrow();
@@ -507,7 +494,7 @@ describe('ChangeSetDescriber', () => {
       mockCloudFormationClient.on(DescribeChangeSetCommand).resolves({ Status: 'CREATE_COMPLETE', ChangeSetName: 'my-change-set', Changes: [] });
 
       // WHEN
-      await expect(reportingDescriber().waitAndThrowOnProblem({
+      await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.noProblem([warning])),
         stackArtifact,
       })).resolves.toBeDefined();
@@ -521,7 +508,7 @@ describe('ChangeSetDescriber', () => {
       let notifiedBeforeThrow = false;
 
       // WHEN
-      await reportingDescriber().waitAndThrowOnProblem({
+      await reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       }).catch(() => {
@@ -537,7 +524,7 @@ describe('ChangeSetDescriber', () => {
       mockCloudFormationClient.on(DescribeChangeSetCommand).resolves({ Status: 'CREATE_COMPLETE', ChangeSetName: 'my-change-set', Changes: [] });
 
       // WHEN
-      await reportingDescriber().waitAndThrowOnProblem({
+      await reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.noProblem()),
         stackArtifact,
       });
@@ -548,7 +535,7 @@ describe('ChangeSetDescriber', () => {
 
     test('reports nothing when the diagnosis itself failed', async () => {
       // WHEN
-      await expect(reportingDescriber().waitAndThrowOnProblem({
+      await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.errorDiagnosing('could not reach DescribeEvents')),
         stackArtifact,
       })).rejects.toThrow('could not reach DescribeEvents');

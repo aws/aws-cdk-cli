@@ -6,8 +6,7 @@
 export function isSuppressibleViolation(violation: { severity?: string; ruleMetadata?: { [key: string]: string } }): boolean {
   const isFatal = violation.severity?.toLowerCase() === 'fatal';
   const isErrorAnnotation = violation.ruleMetadata?.['cdk:annotation'] && violation.severity?.toLowerCase() === 'error';
-  const isDeploymentViolation = violation.ruleMetadata?.['cdk:fromDeploy'];
-  return !isFatal && !isErrorAnnotation && !isDeploymentViolation;
+  return !isFatal && !isErrorAnnotation;
 }
 
 export interface ValidationId {

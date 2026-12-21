@@ -111,40 +111,6 @@ WARNING Test violation (CloudFormation)
 `);
 });
 
-// Cannot hide warnings that display during deploy/diff currently - do not want to show information
-// that makes it seem like you can
-test('a CloudFormation warning raised during a deployment names the rule instead of a flag', () => {
-  const output = defaultFormatValidateReports([
-    {
-      conclusion: 'success',
-      pluginName: 'CloudFormation',
-      violations: [
-        {
-          severity: 'warning',
-          description: 'Test violation',
-          ruleName: 'NAME_CONFLICT_VALIDATION_ERROR',
-          ruleMetadata: { 'cdk:fromDeploy': 'true' },
-          violatingConstructs: [
-            {
-              constructPath: 'Stack/MyConstruct',
-              stackTraces: [
-                mkStackTrace('/root/src/file1.ts:10:20'),
-              ],
-            },
-          ],
-        },
-      ],
-    },
-  ]);
-
-  expect(stripAnsi(output)).toMatchInlineSnapshot(`
-"src/file1.ts:10:20
-WARNING Test violation (CloudFormation)
-   Stack/MyConstruct
-   Rule CloudFormation::NAME_CONFLICT_VALIDATION_ERROR"
-`);
-});
-
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {
   return new ValidationReportFormatter({
     fileLocationRenderer: relativeFileLocationRenderer('/root'),

@@ -2,7 +2,7 @@
 
 exports[`hostMessageFromDiagnosis change set failure with multiple errors for the same resource 1`] = `
 "❌ Stack MyStack:
-Early validation failed for change set my-cs:
+Failed to create change set my-cs:
 TestStack/BadPolicy  (AWS::IAM::Policy BadPolicy)
   Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)
   Required property [PolicyName] not found (at /Resources/BadPolicy/Properties)"
@@ -196,7 +196,7 @@ Resource updates failed (UPDATE_FAILED): Resource update failed",
 }
 `;
 
-exports[`hostMessageFromDiagnosis early validation failure with resource errors 1`] = `
+exports[`hostMessageFromDiagnosis early validation failure renders the caption only 1`] = `
 {
   "code": "CDK_TOOLKIT_E9500",
   "data": {
@@ -218,14 +218,23 @@ exports[`hostMessageFromDiagnosis early validation failure with resource errors 
         },
       ],
       "type": "problem",
+      "warnings": [
+        {
+          "logicalId": "MyBucket",
+          "message": "Bucket name may already be taken",
+          "parentStackLogicalIds": [],
+          "resourceType": "AWS::S3::Bucket",
+          "sourceTrace": undefined,
+          "stackArn": "arn:aws:cloudformation:us-east-1:123456789012:stack/MyStack/guid",
+          "topLevelStackHierarchicalId": "MyStack",
+        },
+      ],
     },
     "stackName": "MyStack",
   },
   "level": "error",
   "message": "❌ Stack MyStack:
-Early validation failed for change set cdk-deploy-cs:
-MyStack/MyBucket  (AWS::S3::Bucket MyBucket)
-  Resource already exists (at /Resources/MyBucket)",
+Early validation failed for change set cdk-deploy-cs",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;

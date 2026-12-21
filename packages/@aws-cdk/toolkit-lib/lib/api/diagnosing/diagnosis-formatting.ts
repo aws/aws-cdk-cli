@@ -27,18 +27,10 @@ export function hostMessageFromDiagnosis(stack: DiagnosedStack): ActionLessMessa
   }
 }
 
-export interface ProblemDiagnosisOptions {
-  /**
-   * Whether details of the failure are being reported separately
-   * By default they will be reported as a part of the error
-   */
-  detailsReportedSeparately?: boolean;
-}
-
 /**
  * Render the problem diagnosis as a human readable message
  */
-export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'problem' }>, options?: ProblemDiagnosisOptions): string {
+export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'problem' }>): string {
   switch (diag.detectedBy.type) {
     case 'change-set':
       return formatChangeSetProblems(diag.problems, diag.detectedBy);
@@ -47,10 +39,7 @@ export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'pr
       return formatChangeSetNotReady(diag.detectedBy);
 
     case 'early-validation':
-      if (options && options.detailsReportedSeparately) {
-        return earlyValidationCaption(diag.detectedBy);
-      }
-      return formatEarlyValidationProblems(diag.problems, diag.detectedBy);
+      return earlyValidationCaption(diag.detectedBy);
 
     case 'deployment':
       return formatDeploymentProblems(diag.problems, diag.detectedBy);
@@ -58,14 +47,13 @@ export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'pr
 }
 
 interface EarlyValidationOptions {
-  onlineWarnings?: boolean;
-  fromDeploy?: boolean;
+  displayOnlineWarnings?: boolean;
 }
 
 export function policyViolationFromEarlyValidation(
   diagnosis: StackDiagnosis,
   stack: cxapi.CloudFormationStackArtifact,
-  options: EarlyValidationOptions): PolicyViolationJson[] {
+  options?: EarlyValidationOptions): PolicyViolationJson[] {
   const violations: PolicyViolationJson[] = [];
   const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
     ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
@@ -79,13 +67,12 @@ export function policyViolationFromEarlyValidation(
       } : undefined,
       stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
     }],
-    ruleMetadata: options.fromDeploy ? { ['cdk:fromDeploy']: 'true' } : undefined,
   });
 
   if (diagnosis.type === 'problem') {
     violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
   }
-  if (diagnosis.warnings && (options.onlineWarnings == undefined || options.onlineWarnings)) {
+  if (diagnosis.warnings && (options?.displayOnlineWarnings ?? true)) {
     violations.push(...diagnosis.warnings.map((w) => violation(w, 'warning')));
   }
   return violations;
@@ -117,15 +104,6 @@ function formatChangeSetNotReady(detectedBy: Extract<StackProblemSource, { type:
 
 function earlyValidationCaption(detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
   return `Early validation failed for change set ${detectedBy.changeSetName}`;
-}
-
-function formatEarlyValidationProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
-  const caption = earlyValidationCaption(detectedBy);
-  if (problems.length > 0) {
-    return `${caption}:\n${formatResourceErrors(problems)}`;
-  } else {
-    return caption;
-  }
 }
 
 function formatDeploymentProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'deployment' }>): string {

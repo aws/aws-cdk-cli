@@ -149,11 +149,11 @@ describe('a change set that fails early validation', () => {
     await expect(failingDeployment()).rejects.toThrow();
 
     // THEN - the finding is attributed to the resource it came from, and named by its rule rather
-    // than offered up for acknowledgement (there is no way to acknowledge it on a deployment)
+    // than offered up for acknowledgement (a fatal finding cannot be acknowledged away)
     const report = reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_I9602');
     expect(report?.message).toContain('FATAL Resource already exists (CloudFormation)');
     expect(report?.message).toContain('freshstack/Bad (Bad)');
-    expect(report?.message).not.toContain('--hide-online-warnings');
+    expect(report?.message).not.toContain('--no-online-warnings');
   });
 
   test('fails with the caption, leaving the findings to the report', async () => {

@@ -269,7 +269,7 @@ async function createChangeSetAndCleanup(
       stackNameOrArn: stackId,
       changeSetNameOrArn: changeSetId,
       templates: { deployed: options.deployedTemplate, generated: options.stack.template },
-    }).waitAndThrowOnProblem({
+    }).reportAndPossiblyThrow({
       diagnoser: options.diagnoser,
       stackArtifact: options.stack,
     });

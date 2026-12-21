@@ -1,4 +1,3 @@
-import type { ProblemDiagnosisOptions } from './diagnosis-formatting';
 import { formatProblemDiagnosis } from './diagnosis-formatting';
 import type { StackDiagnosis, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
 import { DeploymentError } from '../../toolkit/toolkit-error';
@@ -56,9 +55,16 @@ export class Diagnosis {
   }
 
   /**
+   * Return true if the diagnosis has issues to report
+   */
+  public get hasIssuesToReport(): boolean {
+    return (this.result.warnings && this.result.warnings.length > 0) || (this.result.type == 'problem' && this.result.problems.length > 0);
+  }
+
+  /**
    * Throw a `DeploymentError` describing the diagnosis, unless there is no problem.
    */
-  public throwOnError(options?: ProblemDiagnosisOptions): void {
+  public throwOnError(): void {
     switch (this.result.type) {
       case 'no-problem':
         return;
@@ -90,7 +96,7 @@ export class Diagnosis {
         break;
     }
 
-    throw new DeploymentError(formatProblemDiagnosis(this.result, options), errorCode ?? defaultErrorCode);
+    throw new DeploymentError(formatProblemDiagnosis(this.result), errorCode ?? defaultErrorCode);
   }
 }
 
