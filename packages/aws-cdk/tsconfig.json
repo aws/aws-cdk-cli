@@ -33,6 +33,7 @@
       "node",
       "picomatch",
       "promptly",
+      "proxy-from-env",
       "semver",
       "sinon",
       "yargs",
