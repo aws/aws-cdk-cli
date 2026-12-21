@@ -1,6 +1,10 @@
+import { once } from 'events';
+import * as path from 'path';
 import { MANIFEST_FILE } from '@aws-cdk/cloud-assembly-api';
 import { VALIDATION_REPORT_FILE } from '@aws-cdk/cloud-assembly-schema';
+import * as chokidar from 'chokidar';
 import { startAssemblyWatcher, TREE_FILE, type FileWatcher } from '../../lib/core/assembly-watcher';
+import { AssemblyFixture } from '../_helpers/assembly';
 
 // `any[]` rather than `unknown[]`: the stored listeners are invoked with
 // whatever the emitting helper passes, and `unknown[]` params are not
@@ -54,6 +58,35 @@ function setup() {
   });
   return { fake, onChange, onError, onSynthStart, watcher };
 }
+
+test('watches nested assemblies without traversing staged assets', async () => {
+  const asset = `asset.${'a'.repeat(64)}`;
+  const fixture = AssemblyFixture.create({
+    sourceFiles: {
+      [`cdk.out/${asset}/package/manifest.json`]: '{}',
+      [`cdk.out/${asset}-building/manifest.json`]: '{}',
+      [`cdk.out/assembly-Prod/${asset}.zip`]: 'data',
+      'cdk.out/assembly-Prod/manifest.json': '{}',
+      'cdk.out/asset.project/manifest.json': '{}',
+    },
+  });
+  const watch = jest.spyOn(chokidar, 'watch');
+  const watcher = startAssemblyWatcher({ assemblyDir: fixture.assemblyDir, onChange: jest.fn() });
+  try {
+    const underlying = watch.mock.results[0].value as chokidar.FSWatcher;
+    await once(underlying, 'ready');
+    const watched = underlying.getWatched();
+    expect(watched[fixture.assemblyDir]).toContain(MANIFEST_FILE);
+    expect(watched[path.join(fixture.assemblyDir, 'assembly-Prod')]).toEqual([MANIFEST_FILE]);
+    expect(watched[path.join(fixture.assemblyDir, 'asset.project')]).toContain(MANIFEST_FILE);
+    expect(watched[path.join(fixture.assemblyDir, asset)]).toBeUndefined();
+    expect(watched[path.join(fixture.assemblyDir, `${asset}-building`)]).toBeUndefined();
+  } finally {
+    await watcher.close();
+    watch.mockRestore();
+    fixture.cleanup();
+  }
+});
 
 describe('Assembly Watcher', () => {
   beforeEach(() => jest.useFakeTimers());
