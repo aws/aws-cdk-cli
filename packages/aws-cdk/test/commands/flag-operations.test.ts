@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { FeatureFlag, Toolkit } from '@aws-cdk/toolkit-lib';
 // @ts-ignore
 import { Select } from 'enquirer';
+import * as yaml from 'yaml';
 import type { IoHelper } from '../../lib/api-private';
 import { asIoHelper } from '../../lib/api-private';
 import { CliIoHost } from '../../lib/cli/io-host';
@@ -956,6 +957,39 @@ describe('modifyValues', () => {
     requestResponseSpy.mockRestore();
   });
 
+  test('updates cdk.yaml in place and keeps its comments', async () => {
+    const cdkYamlPath = path.join(process.cwd(), 'cdk.yaml');
+    await fs.promises.writeFile(cdkYamlPath, '# how to run the app\napp: node app.js\ncontext:\n  # keep me\n  \'@aws-cdk/core:existingFlag\': false\n');
+
+    try {
+      setupMockToolkitForPrototyping(mockToolkit);
+
+      const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+      requestResponseSpy.mockResolvedValue(true);
+
+      const options: FlagsOptions = {
+        FLAGNAME: ['@aws-cdk/core:testFlag'],
+        set: true,
+        value: 'true',
+      };
+
+      const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+      await flagOperations.processFlagsCommand();
+
+      const updated = await fs.promises.readFile(cdkYamlPath, 'utf-8');
+      expect(updated).toContain('# how to run the app');
+      expect(updated).toContain('# keep me');
+      const parsed = yaml.parse(updated);
+      expect(parsed.app).toBe('node app.js');
+      expect(parsed.context['@aws-cdk/core:testFlag']).toBe(true);
+      expect(parsed.context['@aws-cdk/core:existingFlag']).toBe(false);
+
+      requestResponseSpy.mockRestore();
+    } finally {
+      await fs.promises.rm(cdkYamlPath, { force: true });
+    }
+  });
+
   test('adds a context section when cdk.json does not have one', async () => {
     const cdkJsonPath = path.join(process.cwd(), 'cdk.json');
     await fs.promises.writeFile(cdkJsonPath, JSON.stringify({ app: 'node app.js' }, null, 2));
@@ -1490,7 +1524,7 @@ describe('setSafeFlags', () => {
     await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to cdk.json\'s "app" command to make this operation faster.');
+    expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to the "app" command in your CDK configuration file to make this operation faster.');
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();
@@ -1516,7 +1550,7 @@ describe('setSafeFlags', () => {
     await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to cdk.json\'s "app" command to make this operation faster.');
+    expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to the "app" command in your CDK configuration file to make this operation faster.');
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();

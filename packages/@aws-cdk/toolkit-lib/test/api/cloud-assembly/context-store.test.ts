@@ -1,3 +1,5 @@
+import * as path from 'path';
+import * as fs from 'fs-extra';
 import type { IContextStore } from '../../../lib';
 import { CdkAppMultiContext, FileContext, MemoryContext } from '../../../lib';
 import { TRANSIENT_CONTEXT_KEY } from '../../../lib/api';
@@ -57,4 +59,34 @@ test.each([
 
   // THEN
   expect(contents['some-key']).toEqual('some-value');
+});
+
+describe('CdkAppMultiContext with YAML config', () => {
+  test('reads context from cdk.yaml in the app directory', async () => {
+    await using tmpDir = autoCleanOutDir();
+    await fs.writeFile(path.join(tmpDir.dir, 'cdk.yaml'), 'context:\n  # why\n  yaml-key: yaml-value\n');
+
+    const contents = await new CdkAppMultiContext(tmpDir.dir).read();
+
+    expect(contents['yaml-key']).toEqual('yaml-value');
+  });
+
+  test('prefers cdk.json over cdk.yaml', async () => {
+    await using tmpDir = autoCleanOutDir();
+    await fs.writeFile(path.join(tmpDir.dir, 'cdk.json'), JSON.stringify({ context: { key: 'json' } }));
+    await fs.writeFile(path.join(tmpDir.dir, 'cdk.yaml'), 'context:\n  key: yaml\n');
+
+    const contents = await new CdkAppMultiContext(tmpDir.dir).read();
+
+    expect(contents.key).toEqual('json');
+  });
+
+  test('reads context from cdk.yml in the app directory', async () => {
+    await using tmpDir = autoCleanOutDir();
+    await fs.writeFile(path.join(tmpDir.dir, 'cdk.yml'), 'context:\n  yml-key: yml-value\n');
+
+    const contents = await new CdkAppMultiContext(tmpDir.dir).read();
+
+    expect(contents['yml-key']).toEqual('yml-value');
+  });
 });
