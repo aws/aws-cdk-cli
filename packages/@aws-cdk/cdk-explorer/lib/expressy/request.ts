@@ -43,7 +43,7 @@ export function makeRequest(raw: IncomingMessage): Request {
     },
     cookie(name: string) {
       try {
-        const cookies = parseCookieValue(raw.headers.cookie);
+        const cookies = parseCookieValue(raw.headers.cookie, name);
         return cookies[name];
       } catch (e) {
         throw new MalformedRequest(`Invalid cookie ${name}: ${e}`);
