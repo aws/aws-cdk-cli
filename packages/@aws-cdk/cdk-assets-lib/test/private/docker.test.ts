@@ -102,7 +102,7 @@ describe('Docker', () => {
       const previous = process.env.CDK_DOCKER;
       process.env.CDK_DOCKER = missing;
       try {
-        await expect(docker.build({ directory: 'foo', tag: 'bar' })).rejects.toThrow(
+        await expect(docker.build({ directory: __dirname, tag: 'bar' })).rejects.toThrow(
           new RegExp(`Failed to find and execute '${missing}'.*set the 'CDK_DOCKER' environment variable`),
         );
       } finally {

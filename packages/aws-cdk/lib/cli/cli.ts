@@ -898,7 +898,8 @@ function determineDeploymentMethod(args: any, configuration: Configuration, watc
   switch (args.method) {
     case 'execute-change-set':
       if (!args.STACKS || args.STACKS.length !== 1) {
-        throw new ToolkitError('ExactlyOneStack', `--method=execute-change-set requires exactly one stack, got ${args.STACKS?.length ?? 0}`);
+        const given = args.all ? '--all' : `${args.STACKS?.length ?? 0}`;
+        throw new ToolkitError('ExactlyOneStack', `--method=execute-change-set requires exactly one stack, got ${given}`);
       }
       if (watch || args.watch) {
         throw new ToolkitError('WatchWithExecuteChangeSet', '--method=execute-change-set cannot be used with watch');

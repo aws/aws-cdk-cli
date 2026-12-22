@@ -68,6 +68,12 @@ describe('deploy --method=execute-change-set', () => {
     ).rejects.toThrow('--method=execute-change-set requires exactly one stack, got 0');
   });
 
+  test('reports --all instead of a stack count', async () => {
+    await expect(
+      exec(['deploy', '--app', 'echo', '--method=execute-change-set', '--change-set-name=MyCS', '--all']),
+    ).rejects.toThrow('--method=execute-change-set requires exactly one stack, got --all');
+  });
+
   test('cannot be used with watch', async () => {
     await expect(
       exec(['deploy', '--app', 'echo', '--method=execute-change-set', '--change-set-name=MyCS', '--watch', 'MyStack']),

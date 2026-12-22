@@ -110,7 +110,7 @@ describe('symlinks', () => {
   test('symlinks is rejected for non-zip packaging', async () => {
     writeManifest({ path: 'some_dir/some_file', packaging: 'file', symlinks: 'FOLLOW_ALL' });
 
-    await expect(publish()).rejects.toThrow(/symlinks can only be specified if packaging is set to ZIP_DIRECTORY, got 'file'/);
+    await expect(publish()).rejects.toThrow(/symlinks can only be specified if packaging is set to ZIP_DIRECTORY \('zip'\), got 'file'/);
   });
 
   test('symlinks is rejected when packaging is omitted, reporting the default', async () => {
