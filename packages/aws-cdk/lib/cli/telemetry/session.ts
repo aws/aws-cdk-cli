@@ -11,7 +11,7 @@ import { type EventType, type SessionSchema, type State, type ErrorDetails } fro
 import type { ITelemetrySink } from './sink/sink-interface';
 import { withTelemetryState } from './telemetry-state';
 import type { Context } from '../../api/context';
-import { isCI, type IMessageSpan } from '../../api-private';
+import { isCiForReporting, type IMessageSpan } from '../../api-private';
 import type { CliIoHost } from '../io-host/cli-io-host';
 import type { EventResult } from '../telemetry/messages';
 import { CLI_PRIVATE_SPAN } from '../telemetry/messages';
@@ -107,7 +107,7 @@ export class TelemetrySession {
         },
       },
       environment: {
-        ci: isCI(),
+        ci: isCiForReporting(),
         os: {
           platform: process.platform,
           release: process.release.name,

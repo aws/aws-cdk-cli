@@ -32,3 +32,16 @@ test('reports CI when only CI is set', () => {
 
   expect(cliUserAgentMetadata()).toEqual([{ key: 'ci', value: 'true' }]);
 });
+
+test('reports CI on a CI system, also if CI behavior is switched off', () => {
+  process.env.CI = 'false';
+  process.env.CODEBUILD_BUILD_ID = 'build-1';
+
+  expect(cliUserAgentMetadata()).toEqual([{ key: 'ci', value: 'true' }]);
+});
+
+test('does not report CI if CI is false and there is no CI system', () => {
+  process.env.CI = 'false';
+
+  expect(cliUserAgentMetadata()).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
+import { withOnlyEnv } from '../_helpers/with-env';
 
 test('cdk deploy -R sets rollback to false', async () => {
   const argv = await parseCommandLineArguments(['deploy', '-R']);
@@ -138,5 +139,22 @@ describe('repeated single value options', () => {
     expect(argv.parameters).toEqual(['P1=x', 'P2=y']);
     expect(argv.verbose).toBe(2);
     expect(argv.force).toBe(true);
+  });
+});
+
+describe('--ci', () => {
+  test.each([
+    ['defaults to true on a CI system', { CODEBUILD_BUILD_ID: 'build-1' }, [], true],
+    ['defaults to false on a CI system with CI=false', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, [], false],
+    ['defaults to true with CI=true and no CI system', { CI: 'true' }, [], true],
+    ['defaults to false outside of CI', {}, [], false],
+    ['--ci wins over CI=false', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, ['--ci'], true],
+    ['--ci wins outside of CI', {}, ['--ci'], true],
+    ['--no-ci wins on a CI system', { CI: 'true', CODEBUILD_BUILD_ID: 'build-1' }, ['--no-ci'], false],
+  ])('%s', async (_description, env, flags, expected) => {
+    await withOnlyEnv(async () => {
+      const argv = await parseCommandLineArguments(['deploy', ...flags]);
+      expect(argv.ci).toBe(expected);
+    }, env);
   });
 });

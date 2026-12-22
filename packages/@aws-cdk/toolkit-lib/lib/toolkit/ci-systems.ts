@@ -1,3 +1,16 @@
+// CI detection
+//
+// "Are we in CI" is two different questions, and they have different answers
+// when `CI=false` is set on a CI system:
+//
+// - `isCI()`: should we behave as in CI? This is a setting, and an explicit
+//   `CI` variable has the last word. It decides how we behave, like where
+//   output is written.
+// - `isCiForReporting()`: are we running in CI? For reporting only. This is a
+//   fact about the environment, and `CI=false` does not switch it off on a CI
+//   system that we detect. It is what we report in telemetry and the user
+//   agent, and it never changes how we behave.
+
 interface CiSystem {
   /**
    * What's the name?
@@ -126,18 +139,45 @@ export function ciSystemIsStdErrSafe(): boolean | undefined {
 }
 
 /**
- * Returns true if the current process is running in a CI environment
+ * Whether we should behave as in CI
+ *
+ * This is a setting. An explicit `CI` environment variable wins, also over a
+ * CI system that we detect: `CI=false` on CodeBuild returns `false`. Without
+ * it, we behave as in CI if we detect a CI system.
+ *
+ * Use this to decide how to behave: the default of the `--ci` flag, the stream
+ * that output goes to, whether to print notices.
+ *
+ * Do not use this to report where we are running: use `isCiForReporting()`.
  */
 export function isCI(): boolean {
-  // First: the CI environment variable is a common indicator of running in a CI environment
-  if (process.env.CI !== undefined) {
-    return process.env.CI !== 'false' && process.env.CI !== '0';
-  }
+  return ciVariable() ?? (detectCiSystem() !== undefined);
+}
 
-  // It can be that CI is not set, but we can still detect the CI system using other environment variables.
-  if (detectCiSystem() !== undefined) {
-    return true;
-  }
+/**
+ * Whether to report the current process as running in a CI environment
+ *
+ * For reporting only: telemetry and the user agent say where we are running.
+ * Do not use this to decide how to behave: use `isCI()`.
+ *
+ * This is a fact about the environment. `CI=false` does not switch it off on
+ * a CI system that we detect: `CI=false` on CodeBuild is still CodeBuild, and
+ * returns `true`. A truthy `CI` variable also counts, because that is how CI
+ * systems that we don't detect announce themselves.
+ */
+export function isCiForReporting(): boolean {
+  return detectCiSystem() !== undefined || ciVariable() === true;
+}
 
-  return false;
+/**
+ * The value of the `CI` environment variable, or `undefined` if it is not set
+ *
+ * Every value except `false` and `0` counts as true.
+ */
+function ciVariable(): boolean | undefined {
+  const ci = process.env.CI;
+  if (ci === undefined) {
+    return undefined;
+  }
+  return ci !== 'false' && ci !== '0';
 }

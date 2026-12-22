@@ -8,7 +8,7 @@ import { type TelemetrySchema } from '../../../lib/cli/telemetry/schema';
 import { TelemetrySession, isValidWrapperUserAgent } from '../../../lib/cli/telemetry/session';
 import { IoHostTelemetrySink } from '../../../lib/cli/telemetry/sink/io-host-sink';
 import * as telemetryState from '../../../lib/cli/telemetry/telemetry-state';
-import { withEnv } from '../../_helpers/with-env';
+import { withEnv, withOnlyEnv } from '../../_helpers/with-env';
 
 let ioHost: CliIoHost;
 let session: TelemetrySession;
@@ -324,7 +324,7 @@ describe('TelemetrySession', () => {
 });
 
 test('ci is recorded properly - true', async () => {
-  await withEnv(async () => {
+  await withOnlyEnv(async () => {
     // GIVEN
     ioHost = CliIoHost.instance({
       logLevel: 'trace',
@@ -352,17 +352,11 @@ test('ci is recorded properly - true', async () => {
         ci: true,
       }),
     }));
-  }, {
-    CI: 'true',
-
-    // Our tests can run in these environments and we check for them too
-    CODEBUILD_BUILD_ID: undefined,
-    GITHUB_ACTION: undefined,
-  });
+  }, { CI: 'true' });
 });
 
 test('ci is recorded properly - false', async () => {
-  await withEnv(async () => {
+  await withOnlyEnv(async () => {
     // GIVEN
     ioHost = CliIoHost.instance({
       logLevel: 'trace',
@@ -390,13 +384,44 @@ test('ci is recorded properly - false', async () => {
         ci: false,
       }),
     }));
-  }, {
-    CI: 'false',
+  }, { CI: 'false' });
+});
 
-    // Our tests can run in these environments and we check for them too
-    CODEBUILD_BUILD_ID: undefined,
-    GITHUB_ACTION: undefined,
-  });
+// The `ci` field says where we run. `CI=false` and `--ci` only say how to behave.
+test.each([
+  ['CI=false on a CI system', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, {}, true],
+  ['--no-ci on a CI system', { CODEBUILD_BUILD_ID: 'build-1' }, { ci: false }, true],
+  ['--ci outside of CI', {}, { ci: true }, false],
+])('ci is recorded properly - %s', async (_description, env, args, expected) => {
+  await withOnlyEnv(async () => {
+    // GIVEN
+    ioHost = CliIoHost.instance({
+      logLevel: 'trace',
+    });
+
+    const client = new IoHostTelemetrySink({ ioHost });
+    clientEmitSpy = jest.spyOn(client, 'emit');
+    const ciSession = new TelemetrySession({
+      ioHost,
+      client,
+      arguments: { _: ['deploy'], STACKS: ['MyStack'], ...args },
+      context: new Context(),
+    });
+    await ciSession.begin();
+
+    // WHEN
+    await ciSession.emit({
+      eventType: 'SYNTH',
+      duration: 1234,
+    });
+
+    // THEN
+    expect(clientEmitSpy).toHaveBeenCalledWith(expect.objectContaining({
+      environment: expect.objectContaining({
+        ci: expected,
+      }),
+    }));
+  }, env);
 });
 
 test('CDK_CLI_USERAGENT is included in config when valid (sandbox)', async () => {
