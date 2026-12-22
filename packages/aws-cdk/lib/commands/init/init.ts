@@ -6,7 +6,7 @@ import { invokeBuiltinHooks } from './init-hooks';
 import { getPmCmdPrefix, type JsPackageManager } from './package-manager';
 import type { IoHelper } from '../../api-private';
 import { cliRootDir } from '../../cli/root-dir';
-import { versionNumber } from '../../cli/version';
+import { isDeveloperBuildVersion, versionNumber } from '../../cli/version';
 import { run, SubprocessError } from '../../private/tools';
 import { cdkHomeDir, formatErrorMessage, rangeFromSemver, stripCaret } from '../../util';
 import type { LanguageInfo } from '../language';
@@ -19,6 +19,22 @@ const camelCase = require('camelcase');
 const decamelize = require('decamelize');
 
 const SUPPORTED_LANGUAGE_NAMES = SUPPORTED_LANGUAGES.map((l: LanguageInfo) => l.name);
+
+/**
+ * The JSON Schema for `cdk.json` inside a locally installed CLI, relative to the project directory.
+ */
+const LOCAL_CONFIG_SCHEMA = './node_modules/aws-cdk/schema/cdk-config.schema.json';
+
+/**
+ * The JSON Schema for `cdk.json` that this CLI release publishes to npm.
+ *
+ * The address names the release, so the schema behind it never changes.
+ * A developer build is not a release and references the latest one.
+ */
+function publishedConfigSchema(): string {
+  const release = isDeveloperBuildVersion() ? '' : `@${versionNumber()}`;
+  return `https://cdn.jsdelivr.net/npm/aws-cdk${release}/schema/cdk-config.schema.json`;
+}
 
 export interface CliInitOptions {
   /**
@@ -472,6 +488,7 @@ export class InitTemplate {
       // For built-in templates, process placeholders as usual
       await this.installFiles(sourceDirectory, targetDirectory, language, projectInfo, packageManager);
       await this.applyFutureFlags(targetDirectory);
+      await this.applySchemaRef(targetDirectory, language);
       await invokeBuiltinHooks(
         ioHelper,
         { targetDirectory, language, templateName: this.name },
@@ -557,6 +574,25 @@ export class InitTemplate {
     };
 
     await fs.writeJson(cdkJson, config, { spaces: 2 });
+  }
+
+  /**
+   * Points `cdk.json` in the generated project at the JSON Schema for the file,
+   * so editors can complete and check its settings.
+   *
+   * TypeScript and JavaScript projects install the CLI into `node_modules`, so they
+   * reference the schema of the CLI version they use. Other languages have no
+   * local copy and reference the schema of the CLI release that created the project.
+   */
+  private async applySchemaRef(projectDir: string, language: string) {
+    const cdkJson = path.join(projectDir, 'cdk.json');
+    if (!(await fs.pathExists(cdkJson))) {
+      return;
+    }
+
+    const config = await fs.readJson(cdkJson);
+    const schemaRef = ['typescript', 'javascript'].includes(language) ? LOCAL_CONFIG_SCHEMA : publishedConfigSchema();
+    await fs.writeJson(cdkJson, { $schema: schemaRef, ...config }, { spaces: 2 });
   }
 
   public async addMigrateContext(projectDir: string) {
