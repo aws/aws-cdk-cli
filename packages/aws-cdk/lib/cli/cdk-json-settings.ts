@@ -6,23 +6,24 @@ import type { CdkJsonSettings } from '@aws-cdk/user-input-gen';
  *
  * `cdk.json` is merged into the same settings object as the command line
  * arguments (see `commandLineArgumentsToSettings` in `user-configuration.ts`).
- * A key belongs here if setting it in `cdk.json` changes what the CLI does, or
- * if the user guide documents it. Options the CLI only reads from `argv` have
- * no effect in `cdk.json` and are left out, and so are settings that the
- * default of their command line option always overrides.
- * `test/cli/cdk-json-settings.test.ts` checks both.
+ * A key belongs here if setting it in `cdk.json` changes what the CLI does.
+ * Options the CLI only reads from `argv` have no effect in `cdk.json` and are
+ * left out, and so are settings that the default of their command line option
+ * always overrides. `test/cli/cdk-json-settings.test.ts` checks both.
  *
  * `schema/cdk-config.schema.json` is generated from this table and `cli-config.ts`.
  */
 export const CDK_JSON_SETTINGS: CdkJsonSettings = {
   app: {
-    option: 'app',
-    description: 'The command that executes the CDK app, or a cloud assembly directory (e.g. "node bin/my-app.js")',
+    schema: {
+      type: ['string', 'array'],
+      items: { type: 'string' },
+      description: 'The command that executes the CDK app, or a cloud assembly directory (e.g. "node bin/my-app.js")',
+    },
   },
   allowChange: { command: 'deploy', option: 'allow-change' },
   assetMetadata: { option: 'asset-metadata' },
   assetParallelism: { command: 'deploy', option: 'asset-parallelism' },
-  browser: { command: 'docs', option: 'browser' },
   build: { option: 'build' },
   caBundlePath: { option: 'ca-bundle-path' },
   context: {
@@ -51,7 +52,6 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     option: 'language',
     description: 'The language to be used for new projects',
   },
-  lookups: { option: 'lookups' },
   notices: { option: 'notices' },
   output: { option: 'output' },
   outputsFile: { command: 'deploy', option: 'outputs-file' },
@@ -66,10 +66,10 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
   quiet: { command: 'synth', option: 'quiet' },
   region: { option: 'region' },
   requireApproval: { command: 'deploy', option: 'require-approval' },
-  rollback: { command: 'deploy', option: 'rollback' },
-  staging: {
-    option: 'staging',
-    description: 'Copy assets to the output directory (set to false to let the SAM CLI reference the original source files for local debugging)',
+  rollback: {
+    command: 'deploy',
+    option: 'rollback',
+    description: 'Rollback stack to stable state on failure',
   },
   tags: {
     schema: {
@@ -87,7 +87,7 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     },
   },
   toolkitBucket: {
-    description: 'Settings for the CDK toolkit bucket that `cdk bootstrap` creates',
+    description: 'Settings for the CDK toolkit bucket that "cdk bootstrap" creates',
     properties: {
       bucketName: { command: 'bootstrap', option: 'bootstrap-bucket-name' },
       kmsKeyId: { command: 'bootstrap', option: 'bootstrap-kms-key-id' },
@@ -98,12 +98,13 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     option: 'toolkit-stack-name',
     description: 'The name of the CDK toolkit stack',
   },
+  validation: { command: 'synth', option: 'validation' },
   versionReporting: {
     option: 'version-reporting',
     description: 'Include the "AWS::CDK::Metadata" resource in synthesized templates (enabled by default)',
   },
   watch: {
-    description: 'The files `cdk watch` monitors for changes',
+    description: 'The files "cdk watch" monitors for changes',
     properties: {
       include: {
         schema: {

@@ -57,14 +57,10 @@ export interface CdkJsonSettings {
 
 /**
  * The subset of JSON Schema (draft-07) that the generator emits.
- *
- * `markdownDescription` is not part of the specification. VS Code and JetBrains
- * IDEs render it in hover tooltips.
  */
 export interface JsonSchemaProperty {
   readonly type?: JsonSchemaType | JsonSchemaType[];
   readonly description?: string;
-  readonly markdownDescription?: string;
   readonly enum?: Array<string | number | boolean>;
   readonly default?: unknown;
   readonly items?: JsonSchemaProperty;
@@ -97,8 +93,9 @@ export function renderJsonSchema(config: CliConfig, settings: CdkJsonSettings): 
   const schema = {
     $schema: 'http://json-schema.org/draft-07/schema#',
     $id: 'https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json',
+    $comment: `Generated from ${SOURCE_OF_TRUTH}. Do not edit by hand.`,
     title: 'CDK Configuration',
-    description: `JSON Schema for cdk.json. Generated from ${SOURCE_OF_TRUTH}. Do not edit by hand.`,
+    description: 'Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json',
     type: 'object',
     additionalProperties: true,
     properties,
@@ -120,7 +117,6 @@ function settingToSchema(config: CliConfig, path: string, setting: CdkJsonSettin
     return {
       type: 'object',
       description: setting.description,
-      markdownDescription: setting.description,
       additionalProperties: false,
       properties,
     };
@@ -158,7 +154,7 @@ function optionToSchema(option: CliOption): JsonSchemaProperty {
 
   return {
     ...typeOf(option, choices),
-    ...(description ? { description, markdownDescription: description } : {}),
+    ...(description ? { description } : {}),
     // Only values JSON can hold. Some options default to an object or a function for yargs.
     ...(isJsonDefault(option.default) ? { default: option.default } : {}),
   };

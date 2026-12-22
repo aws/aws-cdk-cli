@@ -49,6 +49,10 @@ test('the schema is a draft-07 object schema that allows custom keys', () => {
   expect(schema.additionalProperties).toEqual(true);
 });
 
+test('the schema says where it is generated from', () => {
+  expect(render({}).$comment).toContain('Generated from packages/aws-cdk/lib/cli/cli-config.ts');
+});
+
 test('$schema is always a valid key', () => {
   expect(render({}).properties.$schema.type).toEqual('string');
 });
@@ -93,7 +97,6 @@ test('a setting with the same name as a command takes the type of the option', (
   expect(schema.properties.notices).toEqual({
     type: 'boolean',
     description: 'Show relevant notices',
-    markdownDescription: 'Show relevant notices',
   });
   expect(schema.properties.rollback.type).toEqual('boolean');
 });
@@ -104,7 +107,6 @@ test('type, description and default come from the option', () => {
   expect(schema.properties.debug).toEqual({
     type: 'boolean',
     description: 'Debug mode',
-    markdownDescription: 'Debug mode',
     default: false,
   });
 });
@@ -113,7 +115,6 @@ test('a setting can replace the description of its option', () => {
   const schema = render({ app: { option: 'app', description: 'The command that runs the app' } });
 
   expect(schema.properties.app.description).toEqual('The command that runs the app');
-  expect(schema.properties.app.markdownDescription).toEqual('The command that runs the app');
 });
 
 test('a count option is a number', () => {
@@ -190,7 +191,6 @@ test('an object setting only allows its own keys', () => {
   expect(schema.properties.hotswap.properties.ecs.properties.minimumHealthyPercent).toEqual({
     type: 'number',
     description: 'Lower limit of running tasks',
-    markdownDescription: 'Lower limit of running tasks',
   });
 });
 

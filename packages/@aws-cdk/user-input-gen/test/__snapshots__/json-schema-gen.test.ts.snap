@@ -4,8 +4,9 @@ exports[`schema output matches snapshot 1`] = `
 "{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json",
+  "$comment": "Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
   "title": "CDK Configuration",
-  "description": "JSON Schema for cdk.json. Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
+  "description": "Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -15,8 +16,7 @@ exports[`schema output matches snapshot 1`] = `
     },
     "app": {
       "type": "string",
-      "description": "The command that runs the app",
-      "markdownDescription": "The command that runs the app"
+      "description": "The command that runs the app"
     },
     "context": {
       "type": "object",
@@ -25,21 +25,18 @@ exports[`schema output matches snapshot 1`] = `
     },
     "execute": {
       "type": "boolean",
-      "description": "(Deprecated) Execute change set",
-      "markdownDescription": "(Deprecated) Execute change set"
+      "description": "(Deprecated) Execute change set"
     },
     "notices": {
       "type": "boolean",
-      "description": "Show relevant notices",
-      "markdownDescription": "Show relevant notices"
+      "description": "Show relevant notices"
     },
     "plugin": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Plugins to load",
-      "markdownDescription": "Plugins to load"
+      "description": "Plugins to load"
     },
     "requireApproval": {
       "type": "string",
@@ -48,19 +45,16 @@ exports[`schema output matches snapshot 1`] = `
         "any-change",
         "broadening"
       ],
-      "description": "Approval level",
-      "markdownDescription": "Approval level"
+      "description": "Approval level"
     },
     "toolkitBucket": {
       "type": "object",
       "description": "The toolkit bucket",
-      "markdownDescription": "The toolkit bucket",
       "additionalProperties": false,
       "properties": {
         "name": {
           "type": "string",
-          "description": "Old name. Deprecated: use --new-name",
-          "markdownDescription": "Old name. Deprecated: use --new-name"
+          "description": "Old name. Deprecated: use --new-name"
         }
       }
     }

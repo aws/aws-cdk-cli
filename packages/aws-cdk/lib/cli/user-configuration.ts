@@ -6,7 +6,7 @@ import { Context, PROJECT_CONTEXT } from '../api/context';
 import { Settings } from '../api/settings';
 import type { Tag } from '../api/tags';
 import type { IoHelper } from '../api-private';
-import { validateConfigurationFile } from './validate-config';
+import { validateConfigurationFiles } from './validate-config';
 
 export const PROJECT_CONFIG = 'cdk.json';
 export { PROJECT_CONTEXT } from '../api/context';
@@ -166,8 +166,10 @@ export class Configuration {
     this._projectConfig = await loadAndLog(this.ioHelper, PROJECT_CONFIG);
     this._projectContext = await loadAndLog(this.ioHelper, PROJECT_CONTEXT);
 
-    await validateConfigurationFile(this.ioHelper, USER_DEFAULTS, userConfig);
-    await validateConfigurationFile(this.ioHelper, PROJECT_CONFIG, this._projectConfig);
+    await validateConfigurationFiles(this.ioHelper, {
+      [USER_DEFAULTS]: userConfig,
+      [PROJECT_CONFIG]: this._projectConfig,
+    });
 
     if (userConfig.get(['build'])) {
       throw new ToolkitError(
@@ -306,6 +308,9 @@ function expandHomeDir(x: string) {
  * The advantage is that they can be configured via `cdk.json` and
  * `$HOME/.cdk.json`. Arguments not listed below and accessed via this object
  * can only be specified on the command line.
+ *
+ * A setting that works in `cdk.json` also needs an entry in `CDK_JSON_SETTINGS`
+ * (`cdk-json-settings.ts`), which the JSON Schema for the file is generated from.
  *
  * @param argv - the received CLI arguments.
  * @returns a new Settings object.

@@ -6,43 +6,43 @@ import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-argu
 import type { Arguments } from '../../lib/cli/user-configuration';
 import { Command, commandLineArgumentsToSettings, Configuration } from '../../lib/cli/user-configuration';
 import type { ConfigSchema } from '../../lib/cli/validate-config';
-import { CONFIG_SCHEMA_PATH, findConfigurationProblems } from '../../lib/cli/validate-config';
+import { CONFIG_SCHEMA_PATH } from '../../lib/cli/validate-config';
 import { TestIoHost } from '../_helpers/io-host';
 
 // The home directory is where the CLI looks for the user configuration
 jest.mock('os', () => ({ ...jest.requireActual('os'), homedir: jest.fn() }));
 
 /**
- * The command that reads a setting, for the settings that not every command reads.
+ * The command to load the configuration for when checking a setting, for the
+ * settings that `deploy` does not read.
  */
 const COMMAND_FOR: Record<string, string> = {
-  browser: 'docs',
   language: 'init',
   quiet: 'synth',
-  validation: 'synth',
   toolkitBucket: 'bootstrap',
 };
 
 /**
  * Settings the CLI reads from the merged settings, but that have no effect in
- * `cdk.json` today: their command line option has a default, and the default
- * always wins over the file. `notices` had the same problem, see
- * https://github.com/aws/aws-cdk-cli/issues/724.
+ * `cdk.json` when the given command runs: their command line option has a
+ * default, and the default always wins over the file. `notices` had the same
+ * problem, see https://github.com/aws/aws-cdk-cli/issues/724.
  *
- * The value is what to put in `cdk.json` to see the default win.
+ * [setting, command, a value for cdk.json that differs from the default]
  */
-const OVERRIDDEN_BY_COMMAND_LINE_DEFAULT: Record<string, unknown> = {
-  // In the schema, because the user guide documents them
-  browser: 'firefox %u',
-  lookups: false,
-  staging: false,
-  // Not in the schema
-  assetBuildConcurrency: 4,
-  assetPrebuild: false,
-  debugApp: true,
-  unstable: ['gc'],
-  validation: false,
-};
+const OVERRIDDEN_BY_COMMAND_LINE_DEFAULT: Array<[string, string, unknown]> = [
+  // Global options, overridden for every command. `lookups` and `staging` are in the user guide.
+  ['debugApp', 'deploy', true],
+  ['lookups', 'deploy', false],
+  ['staging', 'deploy', false],
+  ['unstable', 'deploy', ['gc']],
+  // Overridden for the only command that reads them. `browser` is in the user guide.
+  ['assetBuildConcurrency', 'deploy', 4],
+  ['assetPrebuild', 'deploy', false],
+  ['browser', 'docs', 'firefox %u'],
+  // Overridden for `synth` only, every other command passes the setting on to the app. In the schema.
+  ['validation', 'synth', false],
+];
 
 /**
  * Settings the command line arguments are converted to that `cdk.json` cannot set.
@@ -54,9 +54,11 @@ const NOT_A_CDK_JSON_SETTING: Record<string, string> = {
   verbose: 'the CLI reads --verbose from argv, only `cdk doctor` reports the setting',
   assetBuildConcurrency: 'overridden by the default of --asset-build-concurrency',
   assetPrebuild: 'overridden by the default of --asset-prebuild',
+  browser: 'overridden by the default of --browser',
   debugApp: 'overridden by the default of --debug-app',
+  lookups: 'overridden by the default of --lookups',
+  staging: 'overridden by the default of --staging',
   unstable: 'overridden by the default of --unstable',
-  validation: 'overridden by the default of --validation',
 };
 
 let schema: ConfigSchema;
@@ -126,11 +128,10 @@ test('the schema has a property for every setting in the table', () => {
 test('a value from cdk.json reaches the settings for every setting in the schema', async () => {
   const lost: string[] = [];
 
-  for (const name of settingNames.filter((n) => !(n in OVERRIDDEN_BY_COMMAND_LINE_DEFAULT))) {
+  for (const name of settingNames) {
     const value = sampleValue(schema.properties![name]);
     const { settings, warnings } = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
 
-    expect(findConfigurationProblems({ [name]: value }, schema)).toEqual([]);
     expect(warnings).toEqual([]);
     if (JSON.stringify(settings.get([name])) !== JSON.stringify(value)) {
       lost.push(name);
@@ -138,13 +139,20 @@ test('a value from cdk.json reaches the settings for every setting in the schema
   }
 
   expect(lost).toEqual([]);
-}, 30_000);
+});
 
-// If one of these fails, the setting started to work: remove it from the list, and add it to CDK_JSON_SETTINGS.
-test.each(Object.entries(OVERRIDDEN_BY_COMMAND_LINE_DEFAULT))('%s in cdk.json is overridden by the default of its option', async (name, value) => {
-  const { settings } = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
+// If one of these fails, the setting started to work for that command. Remove it from the list,
+// and add it to CDK_JSON_SETTINGS if it is not there yet.
+test.each(OVERRIDDEN_BY_COMMAND_LINE_DEFAULT)('%s in cdk.json is overridden by the default of its option for cdk %s', async (name, command, value) => {
+  const { settings } = await loadConfiguration(command, { [name]: value });
 
   expect(settings.get([name])).not.toEqual(value);
+});
+
+test('validation in cdk.json is passed on to the app by commands other than synth', async () => {
+  const { settings } = await loadConfiguration('deploy', { validation: false });
+
+  expect(settings.get(['validation'])).toEqual(false);
 });
 
 test('every setting the command line arguments are converted to is in the schema, or cannot be set in cdk.json', async () => {
@@ -169,24 +177,24 @@ test('a cdk.json with problems still loads, with a warning for each problem', as
   const { settings, warnings } = await loadConfiguration('deploy', {
     app: 'node app.js',
     requireApproval: 'sometimes',
-    deploy: { rollback: false },
+    toolkitStackNam: 'MyToolkit',
+    team: 'platform',
   });
 
   expect(settings.get(['app'])).toEqual('node app.js');
   expect(settings.get(['requireApproval'])).toEqual('sometimes');
+  expect(settings.get(['team'])).toEqual('platform');
   expect(warnings).toEqual([
     "cdk.json: 'requireApproval' should be one of 'never', 'any-change', 'broadening', 'destructive', got 'sometimes'",
-    "cdk.json: unknown key 'deploy' is not read by the CDK CLI. Put your own values under 'context'.",
+    "cdk.json: unknown key 'toolkitStackNam', did you mean 'toolkitStackName'?",
   ]);
 });
 
 test('the user configuration is validated like cdk.json', async () => {
-  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', mine: true });
+  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', notices: 'no' });
 
   const { settings, warnings } = await loadConfiguration('deploy', { app: 'node app.js' });
 
   expect(settings.get(['profile'])).toEqual('dev');
-  expect(warnings).toEqual([
-    "~/.cdk.json: unknown key 'mine' is not read by the CDK CLI. Put your own values under 'context'.",
-  ]);
+  expect(warnings).toEqual(["~/.cdk.json: 'notices' should be of type boolean, got string"]);
 });

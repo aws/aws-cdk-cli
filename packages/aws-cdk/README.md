@@ -2165,7 +2165,7 @@ Projects that do not install the CLI into `node_modules` can reference the schem
 `https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json`.
 
 When the CLI loads a configuration file, it warns about settings that have a value of the wrong type and about
-keys it does not read. These are warnings, the command still runs. Put your own values under the `context` key.
+keys that look like a misspelled setting. These are warnings, the command still runs. Keys of your own are left alone.
 
 ### Environment
 

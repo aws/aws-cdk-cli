@@ -22,13 +22,16 @@ export interface ConfigSchema {
 }
 
 /**
- * Check the settings loaded from a configuration file against the JSON Schema
+ * Check the settings loaded from configuration files against the JSON Schema
  * for `cdk.json` and warn about everything that does not match.
  *
  * This only ever warns. A configuration file that worked before keeps working.
+ *
+ * @param files - the settings of each file, by the name to show for the file
  */
-export async function validateConfigurationFile(ioHelper: IoHelper, fileName: string, settings: Settings): Promise<void> {
-  if (settings.empty) {
+export async function validateConfigurationFiles(ioHelper: IoHelper, files: { [fileName: string]: Settings }): Promise<void> {
+  const nonEmpty = Object.entries(files).filter(([_, settings]) => !settings.empty);
+  if (nonEmpty.length === 0) {
     return;
   }
 
@@ -37,8 +40,10 @@ export async function validateConfigurationFile(ioHelper: IoHelper, fileName: st
     return;
   }
 
-  for (const problem of findConfigurationProblems(settings.all, schema)) {
-    await ioHelper.defaults.warning(`${fileName}: ${problem}`);
+  for (const [fileName, settings] of nonEmpty) {
+    for (const problem of findConfigurationProblems(settings.all, schema)) {
+      await ioHelper.defaults.warning(`${fileName}: ${problem}`);
+    }
   }
 }
 
@@ -61,35 +66,42 @@ async function loadConfigSchema(ioHelper: IoHelper): Promise<ConfigSchema | unde
 /**
  * Compare a configuration object to the schema and describe every difference.
  *
- * Top-level keys that are not in the schema are reported, even though the schema
- * allows them: the CLI does not read them, which is worth knowing for a
- * misspelled setting. Keys starting with `//` are comments and stay quiet.
+ * Users keep their own values in these files, so a top-level key that is not
+ * a setting is fine. It is only reported when it looks like a misspelled setting.
+ * Keys starting with `//` are comments, and `null` means a setting is not set.
  */
 export function findConfigurationProblems(config: unknown, schema: ConfigSchema): string[] {
-  const problems: string[] = [];
-
   if (typeName(config) !== 'object') {
     return [`expected an object, got ${typeName(config)}`];
   }
 
+  const problems: string[] = [];
+  const settings = schema.properties ?? {};
+
   for (const [key, value] of Object.entries(config as object)) {
-    if (key.startsWith('//')) {
+    if (isComment(key)) {
       continue;
     }
 
-    const propertySchema = schema.properties?.[key];
-    if (!propertySchema) {
-      problems.push(`unknown key '${key}' is not read by the CDK CLI. Put your own values under 'context'.`);
+    if (Object.hasOwn(settings, key)) {
+      checkValue(key, value, settings[key], problems);
       continue;
     }
 
-    checkValue(key, value, propertySchema, problems);
+    const intended = misspelledSetting(key, Object.keys(settings));
+    if (intended) {
+      problems.push(`unknown key '${key}', did you mean '${intended}'?`);
+    }
   }
 
   return problems;
 }
 
 function checkValue(name: string, value: unknown, schema: ConfigSchema, problems: string[]): void {
+  if (value === null) {
+    return;
+  }
+
   const actualType = typeName(value);
   const allowedTypes = schema.type === undefined ? undefined : [schema.type].flat();
   if (allowedTypes && !allowedTypes.includes(actualType)) {
@@ -109,25 +121,77 @@ function checkValue(name: string, value: unknown, schema: ConfigSchema, problems
   }
 
   if (actualType === 'object' && schema.properties) {
-    checkObject(name, value as { [key: string]: unknown }, schema, problems);
+    checkObject(name, value as { [key: string]: unknown }, schema, schema.properties, problems);
   }
 }
 
-function checkObject(name: string, value: { [key: string]: unknown }, schema: ConfigSchema, problems: string[]): void {
+function checkObject(
+  name: string,
+  value: { [key: string]: unknown },
+  schema: ConfigSchema,
+  properties: { [name: string]: ConfigSchema },
+  problems: string[],
+): void {
   for (const required of schema.required ?? []) {
-    if (!(required in value)) {
+    if (!Object.hasOwn(value, required)) {
       problems.push(`'${name}' is missing the key '${required}'`);
     }
   }
 
   for (const [key, item] of Object.entries(value)) {
-    const propertySchema = schema.properties?.[key];
-    if (propertySchema) {
-      checkValue(`${name}.${key}`, item, propertySchema, problems);
+    if (isComment(key)) {
+      continue;
+    }
+
+    if (Object.hasOwn(properties, key)) {
+      checkValue(`${name}.${key}`, item, properties[key], problems);
     } else if (schema.additionalProperties === false) {
       problems.push(`unknown key '${name}.${key}' is not read by the CDK CLI`);
     }
   }
+}
+
+function isComment(key: string): boolean {
+  return key.startsWith('//');
+}
+
+/**
+ * The shortest setting name that is guessed to be a misspelling
+ */
+const SHORTEST_GUESSED_SETTING = 8;
+
+/**
+ * The setting a key was most likely meant to be, if any.
+ *
+ * A key that only differs from a setting in case is a mistake. Other
+ * differences are only trusted for long setting names: a custom key like
+ * `regions` is not a misspelled `region`.
+ */
+function misspelledSetting(key: string, settings: string[]): string | undefined {
+  const sameLetters = settings.find((setting) => setting.toLowerCase() === key.toLowerCase());
+  if (sameLetters) {
+    return sameLetters;
+  }
+
+  return settings.find((setting) => setting.length >= SHORTEST_GUESSED_SETTING && editDistance(key, setting) <= 2);
+}
+
+/**
+ * The number of single-character insertions, deletions and substitutions that turn `a` into `b`
+ */
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const substitution = previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);
+      current.push(Math.min(substitution, previous[j] + 1, current[j - 1] + 1));
+    }
+    previous = current;
+  }
+
+  return previous[b.length];
 }
 
 /**

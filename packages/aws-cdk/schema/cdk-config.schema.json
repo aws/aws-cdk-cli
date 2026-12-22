@@ -1,8 +1,9 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json",
+  "$comment": "Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
   "title": "CDK Configuration",
-  "description": "JSON Schema for cdk.json. Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
+  "description": "Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -15,38 +16,33 @@
       "items": {
         "type": "string"
       },
-      "description": "Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for",
-      "markdownDescription": "Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for"
+      "description": "Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for"
     },
     "app": {
-      "type": "string",
-      "description": "The command that executes the CDK app, or a cloud assembly directory (e.g. \"node bin/my-app.js\")",
-      "markdownDescription": "The command that executes the CDK app, or a cloud assembly directory (e.g. \"node bin/my-app.js\")"
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "The command that executes the CDK app, or a cloud assembly directory (e.g. \"node bin/my-app.js\")"
     },
     "assetMetadata": {
       "type": "boolean",
-      "description": "Include \"aws:asset:*\" CloudFormation metadata for resources that uses assets (enabled by default)",
-      "markdownDescription": "Include \"aws:asset:*\" CloudFormation metadata for resources that uses assets (enabled by default)"
+      "description": "Include \"aws:asset:*\" CloudFormation metadata for resources that uses assets (enabled by default)"
     },
     "assetParallelism": {
       "type": "boolean",
-      "description": "Whether to build/publish assets in parallel",
-      "markdownDescription": "Whether to build/publish assets in parallel"
-    },
-    "browser": {
-      "type": "string",
-      "description": "the command to use to open the browser, using %u as a placeholder for the path of the file to open",
-      "markdownDescription": "the command to use to open the browser, using %u as a placeholder for the path of the file to open"
+      "description": "Whether to build/publish assets in parallel"
     },
     "build": {
       "type": "string",
-      "description": "Command-line for a pre-synth build",
-      "markdownDescription": "Command-line for a pre-synth build"
+      "description": "Command-line for a pre-synth build"
     },
     "caBundlePath": {
       "type": "string",
-      "description": "Path to CA certificate to use when validating HTTPS requests. If not specified, it is resolved from the AWS_CA_BUNDLE environment variable, then the ca_bundle setting of the AWS profile, then the REQUESTS_CA_BUNDLE environment variable",
-      "markdownDescription": "Path to CA certificate to use when validating HTTPS requests. If not specified, it is resolved from the AWS_CA_BUNDLE environment variable, then the ca_bundle setting of the AWS profile, then the REQUESTS_CA_BUNDLE environment variable"
+      "description": "Path to CA certificate to use when validating HTTPS requests. If not specified, it is resolved from the AWS_CA_BUNDLE environment variable, then the ca_bundle setting of the AWS profile, then the REQUESTS_CA_BUNDLE environment variable"
     },
     "context": {
       "type": "object",
@@ -56,35 +52,29 @@
     "debug": {
       "type": "boolean",
       "description": "Produce more detailed output to help diagnose unexpected behavior for the CDK app and CDK CLI. Note that this will significantly slow down synthesis time.",
-      "markdownDescription": "Produce more detailed output to help diagnose unexpected behavior for the CDK app and CDK CLI. Note that this will significantly slow down synthesis time.",
       "default": false
     },
     "hotswap": {
       "type": "object",
       "description": "Settings for hotswap deployments",
-      "markdownDescription": "Settings for hotswap deployments",
       "additionalProperties": false,
       "properties": {
         "ecs": {
           "type": "object",
           "description": "Settings for hotswapping ECS services",
-          "markdownDescription": "Settings for hotswapping ECS services",
           "additionalProperties": false,
           "properties": {
             "maximumHealthyPercent": {
               "type": "number",
-              "description": "Upper limit on the number of your service's tasks that are allowed in the RUNNING or PENDING state during a deployment, as a percentage of the desiredCount",
-              "markdownDescription": "Upper limit on the number of your service's tasks that are allowed in the RUNNING or PENDING state during a deployment, as a percentage of the desiredCount"
+              "description": "Upper limit on the number of your service's tasks that are allowed in the RUNNING or PENDING state during a deployment, as a percentage of the desiredCount"
             },
             "minimumHealthyPercent": {
               "type": "number",
-              "description": "Lower limit on the number of your service's tasks that must remain in the RUNNING state during a deployment, as a percentage of the desiredCount",
-              "markdownDescription": "Lower limit on the number of your service's tasks that must remain in the RUNNING state during a deployment, as a percentage of the desiredCount"
+              "description": "Lower limit on the number of your service's tasks that must remain in the RUNNING state during a deployment, as a percentage of the desiredCount"
             },
             "stabilizationTimeoutSeconds": {
               "type": "number",
-              "description": "Number of seconds to wait for a single service to reach stable state, where the desiredCount is equal to the runningCount",
-              "markdownDescription": "Number of seconds to wait for a single service to reach stable state, where the desiredCount is equal to the runningCount"
+              "description": "Number of seconds to wait for a single service to reach stable state, where the desiredCount is equal to the runningCount"
             }
           }
         }
@@ -106,47 +96,34 @@
         "typescript",
         "ts"
       ],
-      "description": "The language to be used for new projects",
-      "markdownDescription": "The language to be used for new projects"
-    },
-    "lookups": {
-      "type": "boolean",
-      "description": "Perform context lookups (synthesis fails if this is disabled and context lookups need to be performed)",
-      "markdownDescription": "Perform context lookups (synthesis fails if this is disabled and context lookups need to be performed)",
-      "default": true
+      "description": "The language to be used for new projects"
     },
     "notices": {
       "type": "boolean",
-      "description": "Show relevant notices",
-      "markdownDescription": "Show relevant notices"
+      "description": "Show relevant notices"
     },
     "output": {
       "type": "string",
-      "description": "Emits the synthesized cloud assembly into a directory (default: cdk.out)",
-      "markdownDescription": "Emits the synthesized cloud assembly into a directory (default: cdk.out)"
+      "description": "Emits the synthesized cloud assembly into a directory (default: cdk.out)"
     },
     "outputsFile": {
       "type": "string",
-      "description": "Path to file where stack outputs will be written as JSON",
-      "markdownDescription": "Path to file where stack outputs will be written as JSON"
+      "description": "Path to file where stack outputs will be written as JSON"
     },
     "pathMetadata": {
       "type": "boolean",
-      "description": "Include \"aws:cdk:path\" CloudFormation metadata for each resource (enabled by default)",
-      "markdownDescription": "Include \"aws:cdk:path\" CloudFormation metadata for each resource (enabled by default)"
+      "description": "Include \"aws:cdk:path\" CloudFormation metadata for each resource (enabled by default)"
     },
     "plugin": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Names or paths of node packages that extend the CDK features",
-      "markdownDescription": "Names or paths of node packages that extend the CDK features"
+      "description": "Names or paths of node packages that extend the CDK features"
     },
     "profile": {
       "type": "string",
-      "description": "Use the indicated AWS profile as the default environment",
-      "markdownDescription": "Use the indicated AWS profile as the default environment"
+      "description": "Use the indicated AWS profile as the default environment"
     },
     "progress": {
       "type": "string",
@@ -155,24 +132,20 @@
         "events",
         "errors-only"
       ],
-      "description": "Display mode for stack activity events",
-      "markdownDescription": "Display mode for stack activity events"
+      "description": "Display mode for stack activity events"
     },
     "proxy": {
       "type": "string",
-      "description": "Use the indicated proxy. Will read from HTTPS_PROXY environment variable if not specified",
-      "markdownDescription": "Use the indicated proxy. Will read from HTTPS_PROXY environment variable if not specified"
+      "description": "Use the indicated proxy. Will read from HTTPS_PROXY environment variable if not specified"
     },
     "quiet": {
       "type": "boolean",
       "description": "Do not output CloudFormation Template to stdout",
-      "markdownDescription": "Do not output CloudFormation Template to stdout",
       "default": false
     },
     "region": {
       "type": "string",
-      "description": "Use the indicated AWS region as the default region",
-      "markdownDescription": "Use the indicated AWS region as the default region"
+      "description": "Use the indicated AWS region as the default region"
     },
     "requireApproval": {
       "type": "string",
@@ -182,19 +155,11 @@
         "broadening",
         "destructive"
       ],
-      "description": "What changes require manual approval",
-      "markdownDescription": "What changes require manual approval"
+      "description": "What changes require manual approval"
     },
     "rollback": {
       "type": "boolean",
-      "description": "Rollback stack to stable state on failure. Defaults to 'true' for non-express mode deployments, defaults to 'false' for express mode deploymentsiterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail",
-      "markdownDescription": "Rollback stack to stable state on failure. Defaults to 'true' for non-express mode deployments, defaults to 'false' for express mode deploymentsiterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail"
-    },
-    "staging": {
-      "type": "boolean",
-      "description": "Copy assets to the output directory (set to false to let the SAM CLI reference the original source files for local debugging)",
-      "markdownDescription": "Copy assets to the output directory (set to false to let the SAM CLI reference the original source files for local debugging)",
-      "default": true
+      "description": "Rollback stack to stable state on failure"
     },
     "tags": {
       "type": "array",
@@ -218,36 +183,35 @@
     },
     "toolkitBucket": {
       "type": "object",
-      "description": "Settings for the CDK toolkit bucket that `cdk bootstrap` creates",
-      "markdownDescription": "Settings for the CDK toolkit bucket that `cdk bootstrap` creates",
+      "description": "Settings for the CDK toolkit bucket that \"cdk bootstrap\" creates",
       "additionalProperties": false,
       "properties": {
         "bucketName": {
           "type": "string",
-          "description": "The name of the CDK toolkit bucket; bucket will be created and must not exist",
-          "markdownDescription": "The name of the CDK toolkit bucket; bucket will be created and must not exist"
+          "description": "The name of the CDK toolkit bucket; bucket will be created and must not exist"
         },
         "kmsKeyId": {
           "type": "string",
-          "description": "AWS KMS master key ID used for the SSE-KMS encryption (specify AWS_MANAGED_KEY to use an AWS-managed key)",
-          "markdownDescription": "AWS KMS master key ID used for the SSE-KMS encryption (specify AWS_MANAGED_KEY to use an AWS-managed key)"
+          "description": "AWS KMS master key ID used for the SSE-KMS encryption (specify AWS_MANAGED_KEY to use an AWS-managed key)"
         }
       }
     },
     "toolkitStackName": {
       "type": "string",
-      "description": "The name of the CDK toolkit stack",
-      "markdownDescription": "The name of the CDK toolkit stack"
+      "description": "The name of the CDK toolkit stack"
+    },
+    "validation": {
+      "type": "boolean",
+      "description": "After synthesis, validate stacks with the \"validateOnSynth\" attribute set (can also be controlled with CDK_VALIDATION)",
+      "default": true
     },
     "versionReporting": {
       "type": "boolean",
-      "description": "Include the \"AWS::CDK::Metadata\" resource in synthesized templates (enabled by default)",
-      "markdownDescription": "Include the \"AWS::CDK::Metadata\" resource in synthesized templates (enabled by default)"
+      "description": "Include the \"AWS::CDK::Metadata\" resource in synthesized templates (enabled by default)"
     },
     "watch": {
       "type": "object",
-      "description": "The files `cdk watch` monitors for changes",
-      "markdownDescription": "The files `cdk watch` monitors for changes",
+      "description": "The files \"cdk watch\" monitors for changes",
       "additionalProperties": false,
       "properties": {
         "exclude": {
