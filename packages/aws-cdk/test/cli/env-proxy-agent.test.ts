@@ -41,6 +41,6 @@ describe('ProxyAgent', () => {
 
   test('rejects a PAC proxy', async () => {
     const agent = new ProxyAgent({ getProxyForUrl: () => 'pac+http://localhost/proxy.pac' });
-    await expect(connect(agent, true)).rejects.toThrow(/Unsupported protocol/);
+    await expect(connect(agent, true)).rejects.toThrow(/unsupported protocol/);
   });
 });
