@@ -1,3 +1,4 @@
+// eslint-disable-next-line import/no-extraneous-dependencies
 import type { CdkJsonSettings } from '@aws-cdk/user-input-gen';
 
 /**
