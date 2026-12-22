@@ -1078,7 +1078,7 @@ export class CliIoHost implements IIoHost, ObservableIoHost {
   private formatMessage(msg: IoMessage<unknown>): string {
     // apply provided style or a default style if we're in TTY mode
     let message_text;
-    if (msg.code?.match(/CDK_TOOLKIT_[EIW]9600/)) {
+    if (msg.code === 'CDK_TOOLKIT_E9600') {
       // Message is pre-styled
       message_text = msg.message;
     } else {
