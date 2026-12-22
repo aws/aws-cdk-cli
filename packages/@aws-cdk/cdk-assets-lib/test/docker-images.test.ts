@@ -2,6 +2,7 @@ jest.mock('child_process');
 
 import 'aws-sdk-client-mock-jest';
 
+import * as child_process from 'child_process';
 import fs from 'fs';
 import { Manifest } from '@aws-cdk/cloud-assembly-schema';
 import type { GetAuthorizationTokenResponse } from '@aws-sdk/client-ecr';
@@ -442,10 +443,10 @@ describe('with a complete manifest', () => {
 
   test('successful run does not need to query account ID', async () => {
     mockEcr.on(DescribeImagesCommand).resolves({});
+    const discoverCurrentAccount = jest.spyOn(aws, 'discoverCurrentAccount');
 
     await pub.publish();
 
-    const discoverCurrentAccount = jest.spyOn(aws, 'discoverCurrentAccount');
     expect(discoverCurrentAccount).not.toHaveBeenCalled();
   });
 
@@ -743,8 +744,10 @@ test('correctly identify Docker directory if path is absolute', async () => {
 
   await pub.publish();
 
-  expect(true).toBeTruthy(); // Expect no exception, satisfy linter
   expectAllSpawns();
+  // mockSpawn only compares the tail of cwd, so check the full build directory here
+  const buildCall = (child_process.spawn as unknown as jest.Mock).mock.calls.find(([, args]) => args[0] === 'build');
+  expect(buildCall[2].cwd).toEqual(absoluteDockerPath);
 });
 
 test('when external credentials are present, explicit Docker config directories are used', async () => {
