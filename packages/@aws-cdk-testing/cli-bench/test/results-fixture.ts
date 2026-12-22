@@ -1,3 +1,4 @@
+import { GENERATED_APP, generatedContext } from '../lib/generated';
 import type { BenchRecord, CliRole, ResultsFile, RunInfo } from '../lib/results';
 import { SCHEMA_VERSION } from '../lib/results';
 import type { RowsMs } from '../lib/rows';
@@ -57,4 +58,27 @@ export function resultsFile(records: BenchRecord[], runOverrides: Partial<RunInf
     records,
     profiles: [],
   };
+}
+
+/**
+ * A record of 'synth generated <stacks> stacks' (25 resources per stack) whose wall time and synthesis
+ * grow by `msPerResource`; the other rows stay the same
+ */
+export function generatedRecord(role: CliRole, stacks: number, msPerResource: number, overrides: Partial<BenchRecord> = {}): BenchRecord {
+  const resources = 25 * stacks;
+  return benchRecord(role, 1, {
+    benchmark: `synth generated ${stacks} stacks`,
+    app: GENERATED_APP,
+    configuration: { flags: [], context: generatedContext(stacks) },
+    wallMs: 1000 + msPerResource * resources,
+    rowsMs: { ...ROWS_MS, synthesis: 100 + msPerResource * resources },
+    counters: { resources },
+    ...overrides,
+  });
+}
+
+/** Nightly results of 10, 50 and 1000 generated stacks: 500 ms per 1,000 resources on the baseline, 600 on the candidate */
+export function growthResults(extra: BenchRecord[] = []): ResultsFile {
+  const records = [10, 50, 1000].flatMap(stacks => [generatedRecord('baseline', stacks, 0.5), generatedRecord('candidate', stacks, 0.6)]);
+  return resultsFile([...records, ...extra], { nightly: true });
 }

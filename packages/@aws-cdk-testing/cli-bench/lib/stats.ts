@@ -22,3 +22,20 @@ export function spread(values: number[]): number {
 export function deltaPct(base: number, head: number): number {
   return ((head - base) / base) * 100;
 }
+
+/** Least-squares; undefined without two different x values */
+export function slope(points: Array<readonly [x: number, y: number]>): number | undefined {
+  if (new Set(points.map(([x]) => x)).size < 2) {
+    return undefined;
+  }
+  const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+  const mx = mean(points.map(([x]) => x));
+  const my = mean(points.map(([, y]) => y));
+  let sxy = 0;
+  let sxx = 0;
+  for (const [x, y] of points) {
+    sxy += (x - mx) * (y - my);
+    sxx += (x - mx) ** 2;
+  }
+  return sxy / sxx;
+}

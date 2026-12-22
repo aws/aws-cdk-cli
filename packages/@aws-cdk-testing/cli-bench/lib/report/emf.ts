@@ -1,11 +1,14 @@
 import type { EmfMetric } from '@aws-cdk-testing/cli-integ/lib/emf';
 import { createEmf } from '@aws-cdk-testing/cli-integ/lib/emf';
+import { growth } from './growth';
+import { GENERATED_APP } from '../generated';
 import type { ResultsFile } from '../results';
 import { CLI_ROLES, DURATION_NAMES, durationsMs, groupByCommand, isMeasured } from '../results';
 import { MEMORY_NAMES } from '../rows';
 
 /**
- * CloudWatch EMF lines, one per benchmark, command, CLI and row, holding the values of the measured iterations
+ * CloudWatch EMF lines, one per benchmark, command, CLI and row, holding the values of the measured iterations;
+ * nightly also one per command, CLI and row with the growth slope
  */
 export function renderEmf(results: ResultsFile): string[] {
   const timestamp = Date.parse(results.run.finishedAt);
@@ -34,6 +37,19 @@ export function renderEmf(results: ResultsFile): string[] {
         for (const name of MEMORY_NAMES) {
           emit(dimensions(name), { name: 'Memory', unit: 'Megabytes', value: memory.map(m => m[name]) });
         }
+      }
+    }
+  }
+
+  for (const g of growth(results)) {
+    for (const cli of results.run.clis) {
+      const slopes = g.slopes[cli.role];
+      if (!slopes) {
+        continue;
+      }
+      for (const name of DURATION_NAMES) {
+        emit({ command: g.command, fixture: GENERATED_APP, row: name, cliVersion: cli.version, cli: cli.role },
+          { name: 'SlopeMsPer1000Resources', unit: 'Milliseconds', value: slopes[name] });
       }
     }
   }

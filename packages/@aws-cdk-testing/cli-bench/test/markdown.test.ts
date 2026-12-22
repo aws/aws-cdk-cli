@@ -1,4 +1,4 @@
-import { benchRecord, resultsFile } from './results-fixture';
+import { benchRecord, generatedRecord, growthResults, resultsFile } from './results-fixture';
 import { renderSummary } from '../lib/report/markdown';
 import type { BenchRecord, CliRole, ResultsFile } from '../lib/results';
 
@@ -119,6 +119,33 @@ test('with one CLI there is a single value column', () => {
   expect(summary).not.toContain('delta');
 });
 
+test('nightly: growth in ms per 1,000 resources across the generated default-pattern sizes', () => {
+  const summary = renderSummary(growthResults([
+    // other patterns, configurations and apps are not sizes of the default generated app
+    generatedRecord('candidate', 1000, 10, { benchmark: 'synth generated 1000 stacks (regions)', configuration: { flags: [], context: { stacks: '1000', pattern: 'regions' } } }),
+    generatedRecord('candidate', 1000, 10, { benchmark: 'synth generated 1000 stacks (flag)', configuration: { flags: ['--strict'], context: { stacks: '1000' } } }),
+    generatedRecord('baseline', 40, 10, { benchmark: 'synth other', app: 'other-app' }),
+  ]));
+
+  expect(summary).toContain('### Growth: `synth`');
+  expect(summary).toContain('| wall | 500ms | 600ms | +100ms |');
+  expect(summary).toContain('| synthesis | 500ms | 600ms | +100ms |');
+  expect(summary).toContain('| cliTime | 0ms | 0ms | +0ms |');
+});
+
+test('growth leaves failed iterations out, and so the sizes a CLI failed to measure', () => {
+  const summary = renderSummary(resultsFile([
+    ...[10, 50].flatMap(stacks => [generatedRecord('baseline', stacks, 0.5), generatedRecord('candidate', stacks, 0.5)]),
+    generatedRecord('candidate', 50, 10, { iteration: 2, exitCode: 1, rowsMs: undefined }),
+    // superlinear cost at 1000 stacks, which the candidate failed to measure
+    generatedRecord('baseline', 1000, 0.6),
+    generatedRecord('candidate', 1000, 0.6, { exitCode: 1, rowsMs: undefined }),
+  ], { nightly: true }));
+
+  expect(summary).toContain('across `synth generated 10 stacks`, `synth generated 50 stacks`.');
+  expect(summary).toContain('| wall | 500ms | 500ms | +0ms |');
+});
+
 test('the header names each CLI with its source and build commit', () => {
   const summary = renderSummary(resultsFile([rec('baseline', 1), rec('candidate', 1)], {
     clis: [
@@ -139,8 +166,8 @@ test('the header says why the run used an older aws-cdk-lib than requested', () 
 
 test('text from results.json cannot add markdown to the summary', () => {
   const payload = 'x\n# h <img src=x> [l](https://e.x) @someone #1 ` a\\| b\u202E\u200B';
-  const failed = benchRecord('candidate', 2, { exitCode: 1, rowsMs: undefined, error: 'synth failed' });
-  const run = resultsFile([benchRecord('baseline', 1), benchRecord('candidate', 1), failed]);
+  const failed = generatedRecord('candidate', 10, 0.6, { iteration: 2, exitCode: 1, rowsMs: undefined, error: 'synth failed' });
+  const run = growthResults([failed]);
   const withText = (text: (s: string) => string): ResultsFile => ({
     ...run,
     run: {
@@ -159,6 +186,7 @@ test('text from results.json cannot add markdown to the summary', () => {
   const benign = renderSummary(withText(s => s));
   const hostile = renderSummary(withText(s => s + payload));
 
+  expect(hostile).toContain('Growth');
   expect(hostile).toContain('Failed iterations');
   expect(shape(hostile)).toEqual(shape(benign));
   const outsideCode = hostile.replace(/`[^`]*`/g, '');

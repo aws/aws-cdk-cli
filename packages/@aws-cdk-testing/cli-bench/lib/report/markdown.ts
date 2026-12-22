@@ -2,6 +2,7 @@ import type { BenchRecord, CliInfo, CliRole, MeasuredRecord, ResultsFile } from 
 import { CLI_ROLES, DURATION_NAMES, durationsMs, groupByCommand, isMeasured } from '../results';
 import { MEMORY_NAMES } from '../rows';
 import { deltaPct, median, spread } from '../stats';
+import { growth } from './growth';
 
 const LABELS: Record<CliRole, string> = { baseline: 'base', candidate: 'head' };
 
@@ -41,6 +42,27 @@ export function renderSummary(results: ResultsFile): string {
       tableHeader(['', ...valueHeaders, 'n'], 1),
       ...DURATION_NAMES.filter(name => name !== 'cliTime').map(name => row([name, ...compare(g.records, roles, r => durationsMs(r)[name], formatMs)])),
       ...MEMORY_NAMES.map(name => row([name, ...compare(g.records, roles, r => r.memoryMb?.[name], formatMb)])),
+    );
+  }
+
+  for (const g of growth(results)) {
+    const slopes = roles.map(role => g.slopes[role]);
+    lines.push(
+      '',
+      `### Growth: ${code(g.command)}`,
+      '',
+      `ms per 1,000 resources: least-squares slope of the medians over the resources in cdk.out, across ${g.benchmarks.map(code).join(', ')}.`,
+      '',
+      tableHeader(['', ...valueHeaders], 1),
+      ...DURATION_NAMES.map(name => {
+        const values = slopes.map(s => s?.[name]);
+        const cells = values.map(v => (v === undefined ? '-' : formatMs(v)));
+        if (roles.length === 2) {
+          const [base, head] = values;
+          cells.push(base === undefined || head === undefined ? '-' : formatSigned(head - base));
+        }
+        return row([name, ...cells]);
+      }),
     );
   }
 
@@ -127,6 +149,10 @@ function formatMs(ms: number): string {
 
 function formatMb(mb: number): string {
   return `${Math.round(mb)}MB`;
+}
+
+function formatSigned(ms: number): string {
+  return `${ms >= 0 ? '+' : ''}${formatMs(ms)}`;
 }
 
 function formatPct(pct: number): string {
