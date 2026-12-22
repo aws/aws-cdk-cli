@@ -6,9 +6,9 @@
 // - `isCI()`: should we behave as in CI? This is a setting, and an explicit
 //   `CI` variable has the last word. It decides how we behave, like where
 //   output is written.
-// - `runsInCiEnvironment()`: are we running in CI? For reporting only. This is
-//   a fact about the environment, and `CI=false` does not switch it off on a
-//   CI system that we detect. It is what we report in telemetry and the user
+// - `isCiForReporting()`: are we running in CI? For reporting only. This is a
+//   fact about the environment, and `CI=false` does not switch it off on a CI
+//   system that we detect. It is what we report in telemetry and the user
 //   agent, and it never changes how we behave.
 
 interface CiSystem {
@@ -148,14 +148,14 @@ export function ciSystemIsStdErrSafe(): boolean | undefined {
  * Use this to decide how to behave: the default of the `--ci` flag, the stream
  * that output goes to, whether to print notices.
  *
- * Do not use this to report where we are running: use `runsInCiEnvironment()`.
+ * Do not use this to report where we are running: use `isCiForReporting()`.
  */
 export function isCI(): boolean {
   return ciVariable() ?? (detectCiSystem() !== undefined);
 }
 
 /**
- * Whether the current process is running in a CI environment
+ * Whether to report the current process as running in a CI environment
  *
  * For reporting only: telemetry and the user agent say where we are running.
  * Do not use this to decide how to behave: use `isCI()`.
@@ -165,7 +165,7 @@ export function isCI(): boolean {
  * returns `true`. A truthy `CI` variable also counts, because that is how CI
  * systems that we don't detect announce themselves.
  */
-export function runsInCiEnvironment(): boolean {
+export function isCiForReporting(): boolean {
   return detectCiSystem() !== undefined || ciVariable() === true;
 }
 
