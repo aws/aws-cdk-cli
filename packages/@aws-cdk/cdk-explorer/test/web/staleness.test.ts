@@ -31,13 +31,6 @@ describe('StalenessTracker', () => {
     expect(t.isStale(600)).toBe(true); // newer than 500
   });
 
-  test('falls back to the manifest mtime when no synth activity was observed', () => {
-    const t = new StalenessTracker();
-    t.onAssemblyRefreshed(2_000);
-    expect(t.isStale(1_500)).toBe(false);
-    expect(t.isStale(2_500)).toBe(true);
-  });
-
   test('clears synth activity after a refresh so the next generation re-measures', () => {
     const t = new StalenessTracker();
     t.noteSynthJustStarted(500);

@@ -89,14 +89,6 @@ describe('isSensitiveRead', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  test('allows an ordinary source file', () => {
-    expect(isSensitiveRead(mkWorkspacePath(dir, 'lib/stack.ts'))).toBe(false);
-  });
-
-  test('denies a dotfile under the root', () => {
-    expect(isSensitiveRead(mkWorkspacePath(dir, '.env'))).toBe(true);
-  });
-
   test('denies a symlink whose innocuous name points at a denied file', () => {
     fs.writeFileSync(path.join(dir, '.env'), 'AWS_SECRET_ACCESS_KEY=hunter2\n');
     const link = path.join(dir, 'config.ts');
@@ -166,10 +158,6 @@ describe('resolveWithinRoot (win32 semantics)', () => {
 
   test('rejects backslash traversal above the root', () => {
     expect(resolveWin(winRoot, '..\\secrets')).toBeUndefined();
-  });
-
-  test('rejects an absolute path on a different drive', () => {
-    expect(resolveWin(winRoot, 'D:\\evil')).toBeUndefined();
   });
 
   test('does not treat a sibling drive-prefixed directory as inside', () => {

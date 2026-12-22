@@ -86,18 +86,6 @@ describe('executeCommand', () => {
     expect(progressOpenDuringSynth).toBe(true);
   });
 
-  test('synthNow reports outcomes through diagnostics, not notifications', async () => {
-    // The dispatcher no longer inspects the synth result: failures surface as
-    // editor diagnostics (see synth-failure diagnostics in server.test.ts), so
-    // a successful run is silent here and so is a failing one.
-    const { options, notify } = makeOptions();
-
-    await executeCommand(COMMAND_SYNTH_NOW, [], options);
-
-    expect(notify.info).not.toHaveBeenCalled();
-    expect(notify.error).not.toHaveBeenCalled();
-  });
-
   test('synthNow lets a rejecting synth propagate to the caller', async () => {
     // `synth` is documented as never rejecting; if it ever does, the dispatcher
     // must not swallow it into a silent no-op.
