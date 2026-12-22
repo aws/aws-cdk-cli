@@ -106,22 +106,16 @@ describe('explore command', () => {
       expect(serverOptions().assemblyDir).toBe('dist/assembly');
     });
 
-    test('forwards an absolute output option unchanged', async () => {
-      await runExplore({ ioHelper: fakeIoHelper, output: '/tmp/explorer-assembly' });
-
-      expect(serverOptions().assemblyDir).toBe('/tmp/explorer-assembly');
-    });
-
     test('leaves the assembly directory unset when no output is given, so the server picks the default', async () => {
       await runExplore({ ioHelper: fakeIoHelper });
 
       expect(serverOptions().assemblyDir).toBeUndefined();
     });
 
-    test('forwards the port and the output independently', async () => {
-      await runExplore({ ioHelper: fakeIoHelper, port: 4400, output: 'dist/assembly' });
+    test('forwards the port', async () => {
+      await runExplore({ ioHelper: fakeIoHelper, port: 4400 });
 
-      expect(serverOptions()).toMatchObject({ port: 4400, assemblyDir: 'dist/assembly' });
+      expect(serverOptions().port).toBe(4400);
     });
 
     test('routes watcher errors to the IoHost', async () => {

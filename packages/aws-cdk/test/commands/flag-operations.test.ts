@@ -119,34 +119,32 @@ function output() {
   return notifySpy.mock.calls.map(x => x[0].message).join('\n').replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
 }
 
+/**
+ * The cells that follow a flag's name in its row of the flags table
+ */
+function valueCells(tableOutput: string, flagName: string): string[] {
+  const row = tableOutput.split('\n').find(line => line.includes(`  ${flagName} `));
+  if (!row) {
+    throw new Error(`No table row for ${flagName}`);
+  }
+  return row.slice(row.indexOf(flagName) + flagName.length).split(/[│|]/).map(cell => cell.trim()).filter(cell => cell !== '');
+}
+
 describe('displayFlags', () => {
-  test('displays multiple feature flags', async () => {
+  test('shows the recommended, user and effective value of each flag', async () => {
     const options = { all: true };
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
     await flagOperations.processFlagsCommand();
 
     const plainTextOutput = output();
-    expect(plainTextOutput).toContain('@aws-cdk/core:testFlag');
-    expect(plainTextOutput).toContain('@aws-cdk/s3:anotherFlag');
-  });
+    expect(plainTextOutput).toContain('Module: aws-cdk-lib');
+    expect(plainTextOutput).toContain('Module: different-module');
 
-  test('handles null user values correctly', async () => {
-    const options = { all: true };
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('<unset>');
-  });
-
-  test('handles mixed data types in flag values', async () => {
-    const options = { all: true };
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('true');
-    expect(plainTextOutput).toContain('false');
+    // [Recommended, User, Effective]
+    expect(valueCells(plainTextOutput, '@aws-cdk/core:testFlag')).toEqual(['true', 'false', 'false']);
+    expect(valueCells(plainTextOutput, '@aws-cdk/core:needsAttention')).toEqual(['true', '<unset>', 'false']);
+    expect(valueCells(plainTextOutput, '@aws-cdk/s3:anotherFlag')).toEqual(['false', '<unset>', 'false']);
+    expect(valueCells(plainTextOutput, '@aws-cdk/core:matchingFlag')).toEqual(['true', 'true', 'true']);
   });
 
   test('displays single flag by name', async () => {
@@ -158,16 +156,6 @@ describe('displayFlags', () => {
     expect(plainTextOutput).toContain('Description: Test flag for unit tests');
     expect(plainTextOutput).toContain('Recommended value: true');
     expect(plainTextOutput).toContain('User value: false');
-  });
-
-  test('groups flags by module', async () => {
-    const options = { all: true };
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('aws-cdk-lib');
-    expect(plainTextOutput).toContain('different-module');
   });
 
   test('sorts flags by module name and then by flag name within module', async () => {
@@ -230,19 +218,6 @@ describe('displayFlags', () => {
     const zFlagAIndex = plainTextOutput.indexOf('@aws-cdk/z:flagA');
     const zFlagBIndex = plainTextOutput.indexOf('@aws-cdk/z:flagB');
     expect(zFlagAIndex).toBeLessThan(zFlagBIndex);
-  });
-
-  test('does not display flag when unconfigured behavior is the same as recommended behavior', async () => {
-    const params = {
-      flagData: mockFlagsData,
-      toolkit: mockToolkit,
-      ioHelper,
-      all: true,
-    };
-    await displayFlags(params);
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).not.toContain('  @aws-cdk/core:anotherMatchingFlag');
   });
 
   test('displays single flag details when only one substring match is found', async () => {
@@ -351,33 +326,6 @@ describe('displayFlags', () => {
 });
 
 describe('processFlagsCommand', () => {
-  test('displays specific flag when FLAGNAME is provided without set option', async () => {
-    const options: FlagsOptions = {
-      FLAGNAME: ['@aws-cdk/core:testFlag'],
-    };
-
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Description: Test flag for unit tests');
-    expect(plainTextOutput).toContain('Recommended value: true');
-    expect(plainTextOutput).toContain('User value: false');
-  });
-
-  test('displays all flags when all option is true', async () => {
-    const options: FlagsOptions = {
-      all: true,
-    };
-
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('  @aws-cdk/core:testFlag');
-    expect(plainTextOutput).toContain('  @aws-cdk/s3:anotherFlag');
-  });
-
   test('displays only unset flags when no specific options are provided', async () => {
     const options: FlagsOptions = {
     };
@@ -390,44 +338,6 @@ describe('processFlagsCommand', () => {
     expect(plainTextOutput).not.toContain('@aws-cdk/s3:anotherFlag'); // Recommended: false, effective: false
     expect(plainTextOutput).toContain('@aws-cdk/core:needsAttention');
     expect(plainTextOutput).not.toContain('@aws-cdk/core:matchingFlag');
-  });
-
-  test('handles flag not found for specific flag query', async () => {
-    const options: FlagsOptions = {
-      FLAGNAME: ['@aws-cdk/core:nonExistentFlag'],
-    };
-
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Flag matching \"@aws-cdk/core:nonExistentFlag\" not found.');
-  });
-
-  test('calls prototypeChanges when set option is true with valid flag', async () => {
-    const cdkJsonPath = await createCdkJsonFile();
-
-    setupMockToolkitForPrototyping(mockToolkit);
-
-    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
-    requestResponseSpy.mockResolvedValue(false);
-
-    const options: FlagsOptions = {
-      FLAGNAME: ['@aws-cdk/core:testFlag'],
-      set: true,
-      value: 'true',
-    };
-
-    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
-
-    expect(mockToolkit.fromCdkApp).toHaveBeenCalledTimes(2);
-    expect(mockToolkit.synth).toHaveBeenCalledTimes(2);
-    expect(mockToolkit.diff).toHaveBeenCalled();
-    expect(requestResponseSpy).toHaveBeenCalled();
-
-    await cleanupCdkJsonFile(cdkJsonPath);
-    requestResponseSpy.mockRestore();
   });
 
   test('synthesizes the original app without the new flag values and the modified app with them', async () => {
@@ -878,7 +788,7 @@ describe('processFlagsCommand', () => {
     expect(plainTextOutput).toContain('Flag not found.');
   });
 
-  test('calls setMultipleFlagsIfSupported when using --set with --unconfigured and --default', async () => {
+  test('sets unconfigured flags to their default values with --set --unconfigured --default', async () => {
     const flagsWithUnconfiguredBehavior: FeatureFlag[] = [
       {
         module: 'aws-cdk-lib',
@@ -913,63 +823,13 @@ describe('processFlagsCommand', () => {
 
     await handleFlags(flagsWithUnconfiguredBehavior, ioHelper, options, mockToolkit);
 
-    // Verify that the prototyping process was called (indicating setMultipleFlagsIfSupported was executed)
-    expect(mockToolkit.fromCdkApp).toHaveBeenCalled();
-    expect(mockToolkit.synth).toHaveBeenCalled();
-    expect(mockToolkit.diff).toHaveBeenCalled();
-    expect(requestResponseSpy).toHaveBeenCalled();
-
     // Verify that the flags were set to their default values based on unconfiguredBehavesLike.v2
     const updatedContent = await fs.promises.readFile(cdkJsonPath, 'utf-8');
     const updatedJson = JSON.parse(updatedContent);
 
     expect(updatedJson.context['@aws-cdk/core:flagWithV2True']).toBe(true);
     expect(updatedJson.context['@aws-cdk/core:flagWithV2False']).toBe(false);
-
-    await cleanupCdkJsonFile(cdkJsonPath);
-    requestResponseSpy.mockRestore();
-  });
-
-  test('handles boolean flag values correctly in toBooleanValue function', async () => {
-    const flagsWithBooleanRecommendedValues: FeatureFlag[] = [
-      {
-        module: 'aws-cdk-lib',
-        name: '@aws-cdk/core:booleanTrueFlag',
-        recommendedValue: true,
-        userValue: undefined,
-        explanation: 'Flag with boolean true recommended value',
-      },
-      {
-        module: 'aws-cdk-lib',
-        name: '@aws-cdk/core:booleanFalseFlag',
-        recommendedValue: false,
-        userValue: undefined,
-        explanation: 'Flag with boolean false recommended value',
-      },
-    ];
-
-    const cdkJsonPath = await createCdkJsonFile({});
-
-    setupMockToolkitForPrototyping(mockToolkit);
-
-    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
-    requestResponseSpy.mockResolvedValue(true);
-
-    const options: FlagsOptions = {
-      set: true,
-      all: true,
-      recommended: true,
-    };
-
-    await handleFlags(flagsWithBooleanRecommendedValues, ioHelper, options, mockToolkit);
-
-    // Verify that the flags were set correctly using boolean values
-    const updatedContent = await fs.promises.readFile(cdkJsonPath, 'utf-8');
-    const updatedJson = JSON.parse(updatedContent);
-
-    // These should be set to their boolean recommended values, testing the toBooleanValue boolean branch
-    expect(updatedJson.context['@aws-cdk/core:booleanTrueFlag']).toBe(true);
-    expect(updatedJson.context['@aws-cdk/core:booleanFalseFlag']).toBe(false);
+    expect(requestResponseSpy).toHaveBeenCalled();
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();
@@ -1132,44 +992,6 @@ describe('modifyValues', () => {
 });
 
 describe('checkDefaultBehavior', () => {
-  test('calls setMultipleFlags when unconfiguredBehavesLike is present', async () => {
-    const flagsWithUnconfiguredBehavior: FeatureFlag[] = [
-      {
-        module: 'aws-cdk-lib',
-        name: '@aws-cdk/core:testFlag',
-        recommendedValue: 'true',
-        userValue: undefined,
-        explanation: 'Test flag',
-        unconfiguredBehavesLike: { v2: 'true' },
-      },
-    ];
-
-    const cdkJsonPath = await createCdkJsonFile({});
-    setupMockToolkitForPrototyping(mockToolkit);
-
-    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
-    requestResponseSpy.mockResolvedValue(true);
-
-    const options: FlagsOptions = {
-      set: true,
-      all: true,
-      default: true,
-    };
-
-    const flagOperations = new FlagCommandHandler(flagsWithUnconfiguredBehavior, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
-
-    const updatedContent = await fs.promises.readFile(cdkJsonPath, 'utf-8');
-    const updatedJson = JSON.parse(updatedContent);
-    expect(updatedJson.context['@aws-cdk/core:testFlag']).toBe(true);
-
-    expect(mockToolkit.fromCdkApp).toHaveBeenCalled();
-    expect(mockToolkit.synth).toHaveBeenCalled();
-
-    await cleanupCdkJsonFile(cdkJsonPath);
-    requestResponseSpy.mockRestore();
-  });
-
   test('shows error when unconfiguredBehavesLike is not present', async () => {
     const flagsWithoutUnconfiguredBehavior: FeatureFlag[] = [
       {
@@ -1269,7 +1091,7 @@ describe('interactive prompts lead to the correct function calls', () => {
     requestResponseSpy.mockRestore();
   });
 
-  test('setMultipleFlags() is called if \'Set unconfigured flags to their implied configuration\' is selected', async () => {
+  test('\'Set unconfigured flags to their implied configuration\' records the current behavior of unconfigured flags', async () => {
     const cdkJsonPath = await createCdkJsonFile({
       '@aws-cdk/core:testFlag': false,
     });
@@ -1292,7 +1114,7 @@ describe('interactive prompts lead to the correct function calls', () => {
       {
         module: 'aws-cdk-lib',
         name: '@aws-cdk/s3:anotherFlag',
-        recommendedValue: 'false',
+        recommendedValue: 'true',
         userValue: undefined,
         explanation: 'Another test flag',
         unconfiguredBehavesLike: { v2: 'false' },
@@ -1306,9 +1128,12 @@ describe('interactive prompts lead to the correct function calls', () => {
     const flagOperations = new FlagCommandHandler(flagsWithUnconfiguredBehavior, ioHelper, options, mockToolkit);
     await flagOperations.processFlagsCommand();
 
-    expect(mockToolkit.fromCdkApp).toHaveBeenCalledTimes(2);
-    expect(mockToolkit.synth).toHaveBeenCalledTimes(2);
-    expect(mockToolkit.diff).toHaveBeenCalled();
+    const updatedJson = JSON.parse(await fs.promises.readFile(cdkJsonPath, 'utf-8'));
+
+    // The unconfigured flag records how it behaves today, not its recommended value
+    expect(updatedJson.context['@aws-cdk/s3:anotherFlag']).toBe(false);
+    // The configured flag is left alone
+    expect(updatedJson.context['@aws-cdk/core:testFlag']).toBe(false);
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();

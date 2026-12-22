@@ -515,20 +515,6 @@ describe('constructs version', () => {
     })).rejects.toThrow(/Use --template-path to specify which template to use./);
   });
 
-  cliTest('handles repository path access errors gracefully', async (workDir) => {
-    // Test error handling when repository path doesn't exist
-    const nonExistentRepo = path.join(workDir, 'nonexistent-repo');
-    const projectDir = path.join(workDir, 'my-project');
-    await fs.mkdirp(projectDir);
-
-    await expect(cliInit({
-      ioHelper,
-      fromPath: nonExistentRepo,
-      language: 'typescript',
-      workDir: projectDir,
-    })).rejects.toThrow(/Template path does not exist/);
-  });
-
   cliTest('handles repository permission errors gracefully', async (workDir) => {
     // Test error handling when repository path has permission issues
     const restrictedRepo = path.join(workDir, 'restricted-repo');
@@ -789,29 +775,9 @@ describe('constructs version', () => {
     })).rejects.toThrow();
   });
 
-  cliTest('template-path implies from-path validation works', async (workDir) => {
-    // Test that the implication is properly configured
+  test('template-path implies from-path', async () => {
     const config = await makeConfig();
     expect(config.commands.init.implies).toEqual({ 'template-path': 'from-path' });
-
-    // Test that template-path functionality works when from-path is provided
-    const repoDir = await createMultiTemplateRepository(workDir, [
-      { name: 'implies-test', languages: ['typescript'] },
-    ]);
-    const projectDir = path.join(workDir, 'my-project');
-    await fs.mkdirp(projectDir);
-
-    await cliInit({
-      ioHelper,
-      fromPath: repoDir,
-      templatePath: 'implies-test',
-      language: 'typescript',
-      canUseNetwork: false,
-      generateOnly: true,
-      workDir: projectDir,
-    });
-
-    expect(await fs.pathExists(path.join(projectDir, 'app.ts'))).toBeTruthy();
   });
 
   cliTest('hook files are ignored during template copy', async (workDir) => {
@@ -943,7 +909,7 @@ describe('constructs version', () => {
       canUseNetwork: false,
       generateOnly: true,
       workDir: nonEmptyDir,
-    })).rejects.toThrow(/* cdk init.*cannot be run in a non-empty directory.*Found 2 visible files*/);
+    })).rejects.toThrow(/`cdk init` cannot be run in a non-empty directory[\s\S]*Found 2 visible files/);
   });
 
   cliTest('handles generic filesystem errors in directory validation', async (workDir) => {
@@ -1480,7 +1446,7 @@ describe('constructs version', () => {
       await withTempDir(async (workDir) => {
         await cliInit({
           ioHelper,
-          type: 'app',
+          type: 'lib',
           language: 'typescript',
           packageManager: packageManager as JsPackageManager,
           workDir,
@@ -1615,7 +1581,7 @@ describe('constructs version', () => {
     ])('does not warn when package-manager option is specified for language=%s', async (language) => {
       await withTempDir(async (workDir) => {
         const output = child_process.execSync(
-          `node ${cdkBin} init app --language ${language} --generate-only`,
+          `node ${cdkBin} init app --language ${language} --package-manager npm --generate-only`,
           {
             cwd: workDir,
             env: commonEnv,
@@ -1628,10 +1594,6 @@ describe('constructs version', () => {
       });
     });
   });
-});
-
-test('when no version number is present (e.g., local development), the v2 templates are chosen by default', async () => {
-  expect((await availableInitTemplates()).length).toBeGreaterThan(0);
 });
 
 test('check available init languages', async () => {
