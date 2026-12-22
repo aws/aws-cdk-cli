@@ -324,7 +324,7 @@ describe('TelemetrySession', () => {
 });
 
 test('ci is recorded properly - true', async () => {
-  await withEnv(async () => {
+  await withOnlyEnv(async () => {
     // GIVEN
     ioHost = CliIoHost.instance({
       logLevel: 'trace',
@@ -352,17 +352,11 @@ test('ci is recorded properly - true', async () => {
         ci: true,
       }),
     }));
-  }, {
-    CI: 'true',
-
-    // Our tests can run in these environments and we check for them too
-    CODEBUILD_BUILD_ID: undefined,
-    GITHUB_ACTION: undefined,
-  });
+  }, { CI: 'true' });
 });
 
 test('ci is recorded properly - false', async () => {
-  await withEnv(async () => {
+  await withOnlyEnv(async () => {
     // GIVEN
     ioHost = CliIoHost.instance({
       logLevel: 'trace',
@@ -390,13 +384,7 @@ test('ci is recorded properly - false', async () => {
         ci: false,
       }),
     }));
-  }, {
-    CI: 'false',
-
-    // Our tests can run in these environments and we check for them too
-    CODEBUILD_BUILD_ID: undefined,
-    GITHUB_ACTION: undefined,
-  });
+  }, { CI: 'false' });
 });
 
 // The `ci` field says where we run. `CI=false` and `--ci` only say how to behave.
