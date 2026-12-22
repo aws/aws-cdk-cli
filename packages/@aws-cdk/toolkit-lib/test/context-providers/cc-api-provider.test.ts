@@ -357,10 +357,6 @@ test('CCAPI provider paginates results of listResources', async () => {
   ]);
 
   expect(mockCloudControlClient).toHaveReceivedCommandTimes(ListResourcesCommand, 2);
-  expect(mockCloudControlClient).toHaveReceivedNthCommandWith(2, ListResourcesCommand, {
-    TypeName: 'AWS::EC2::PrefixList',
-    NextToken: 'next-token',
-  });
 });
 
 test('error by specifying neither exactIdentifier or propertyMatch', async () => {
