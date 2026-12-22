@@ -63,7 +63,7 @@ export class ProxyAgent extends Agent {
     if (!agent) {
       const protocol = new URL(proxy).protocol.replace(/:$/, '');
       if (!(protocol in proxies)) {
-        throw new ToolkitError('InvalidProxyAddress', `Unsupported protocol for proxy URL: ${proxy}`);
+        throw new ToolkitError('InvalidProxyAddress', `unsupported protocol in proxy URL '${proxy}': PAC (pac+) proxy URLs are not supported, set HTTPS_PROXY or --proxy to the address of the proxy itself, e.g. 'http://proxy.example.com:8080'`);
       }
       const Ctor = proxies[protocol as keyof typeof proxies][secureEndpoint ? 1 : 0];
       agent = new Ctor(proxy, this.opts);
