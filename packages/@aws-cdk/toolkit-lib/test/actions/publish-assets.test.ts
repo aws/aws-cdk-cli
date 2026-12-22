@@ -69,7 +69,10 @@ describe('publish-assets', () => {
     ioHost.expectMessage({ containing: 'Assets published successfully', level: 'result' });
   });
 
-  test('respects force option', async () => {
+  test('republishes already published assets when force is true', async () => {
+    // GIVEN - the asset is already published
+    jest.spyOn(deployments.Deployments.prototype, 'isSingleAssetPublished').mockResolvedValue(true);
+
     // WHEN - publish with force
     const cx = await builderFixture(toolkit, 'stack-with-asset');
     const result = await toolkit.publishAssets(cx, {
@@ -80,6 +83,11 @@ describe('publish-assets', () => {
     // THEN
     expect(result.publishedAssets.length).toBeGreaterThan(0);
     ioHost.expectMessage({ containing: 'Assets published successfully', level: 'result' });
+    expect(deployments.Deployments.prototype.publishSingleAsset).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ forcePublish: true }),
+    );
   });
 
   test('skips already published assets when force is false', async () => {

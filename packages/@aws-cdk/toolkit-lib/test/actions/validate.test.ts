@@ -48,14 +48,23 @@ describe('validate', () => {
     expect(result.conclusion).toBe('success');
   });
 
-  test('passes stack selector to synthesis', async () => {
-    const cx = await cdkOutFixture(toolkit, 'stack-with-validation-report');
-    const result = await toolkit.validate(cx, {
-      stacks: { strategy: StackSelectionStrategy.ALL_STACKS },
-      online: false,
+  test('validates only the stacks matched by the stack selector', async () => {
+    jest.spyOn(awsauth.SdkProvider.prototype, '_makeSdk').mockReturnValue(new MockSdk());
+    const spy = jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.noProblem(),
     });
 
-    expect(result.conclusion).toBe('failure');
+    const cx = await builderFixture(toolkit, 'two-empty-stacks');
+    await toolkit.validate(cx, {
+      stacks: { strategy: StackSelectionStrategy.PATTERN_MATCH, patterns: ['Stack1'] },
+      online: true,
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      stack: expect.objectContaining({ hierarchicalId: 'Stack1' }),
+    }));
   });
 
   test('parses violation details correctly', async () => {
