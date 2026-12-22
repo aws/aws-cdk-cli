@@ -44,13 +44,13 @@ export class EnvironmentPlaceholders {
     let needPartition = false;
 
     this.recurse(object, value => {
-      if (value.indexOf(EnvironmentPlaceholders.CURRENT_REGION) > 1) {
+      if (value.includes(EnvironmentPlaceholders.CURRENT_REGION)) {
         needRegion = true;
       }
-      if (value.indexOf(EnvironmentPlaceholders.CURRENT_ACCOUNT) > 1) {
+      if (value.includes(EnvironmentPlaceholders.CURRENT_ACCOUNT)) {
         needAccountId = true;
       }
-      if (value.indexOf(EnvironmentPlaceholders.CURRENT_PARTITION) > 1) {
+      if (value.includes(EnvironmentPlaceholders.CURRENT_PARTITION)) {
         needPartition = true;
       }
       return value;
