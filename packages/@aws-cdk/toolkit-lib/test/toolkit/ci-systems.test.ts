@@ -27,6 +27,10 @@ test.each([
   [{ CODEBUILD_BUILD_ID: 'build-1' }, { behaveAsCi: true, runsInCi: true }],
   [{ GITHUB_ACTION: 'run' }, { behaveAsCi: true, runsInCi: true }],
 
+  // Every value of the CI variable except 'false' and '0' counts as true, also an empty one
+  [{ CI: '' }, { behaveAsCi: true, runsInCi: true }],
+  [{ CI: '', CODEBUILD_BUILD_ID: 'build-1' }, { behaveAsCi: true, runsInCi: true }],
+
   // Both agree
   [{ CI: 'true', GITHUB_ACTION: 'run' }, { behaveAsCi: true, runsInCi: true }],
 

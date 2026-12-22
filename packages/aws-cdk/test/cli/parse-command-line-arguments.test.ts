@@ -1,5 +1,5 @@
 import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
-import { withEnv } from '../_helpers/with-env';
+import { withOnlyEnv } from '../_helpers/with-env';
 
 test('cdk deploy -R sets rollback to false', async () => {
   const argv = await parseCommandLineArguments(['deploy', '-R']);
@@ -143,20 +143,16 @@ describe('repeated single value options', () => {
 });
 
 describe('--ci', () => {
-  // Our tests can run in these environments, so always set or clear both
-  const onCodeBuild = { CODEBUILD_BUILD_ID: 'build-1', GITHUB_ACTION: undefined };
-  const noCiSystem = { CODEBUILD_BUILD_ID: undefined, GITHUB_ACTION: undefined };
-
   test.each([
-    ['defaults to true on a CI system', { CI: undefined, ...onCodeBuild }, [], true],
-    ['defaults to false on a CI system with CI=false', { CI: 'false', ...onCodeBuild }, [], false],
-    ['defaults to true with CI=true and no CI system', { CI: 'true', ...noCiSystem }, [], true],
-    ['defaults to false outside of CI', { CI: undefined, ...noCiSystem }, [], false],
-    ['--ci wins over CI=false', { CI: 'false', ...onCodeBuild }, ['--ci'], true],
-    ['--ci wins outside of CI', { CI: undefined, ...noCiSystem }, ['--ci'], true],
-    ['--no-ci wins on a CI system', { CI: 'true', ...onCodeBuild }, ['--no-ci'], false],
+    ['defaults to true on a CI system', { CODEBUILD_BUILD_ID: 'build-1' }, [], true],
+    ['defaults to false on a CI system with CI=false', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, [], false],
+    ['defaults to true with CI=true and no CI system', { CI: 'true' }, [], true],
+    ['defaults to false outside of CI', {}, [], false],
+    ['--ci wins over CI=false', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, ['--ci'], true],
+    ['--ci wins outside of CI', {}, ['--ci'], true],
+    ['--no-ci wins on a CI system', { CI: 'true', CODEBUILD_BUILD_ID: 'build-1' }, ['--no-ci'], false],
   ])('%s', async (_description, env, flags, expected) => {
-    await withEnv(async () => {
+    await withOnlyEnv(async () => {
       const argv = await parseCommandLineArguments(['deploy', ...flags]);
       expect(argv.ci).toBe(expected);
     }, env);

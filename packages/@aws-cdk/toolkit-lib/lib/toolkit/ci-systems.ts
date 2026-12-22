@@ -1,15 +1,14 @@
-/**
- * CI detection
- *
- * "Are we in CI" is two different questions, and they have different answers
- * when a user sets `CI=false` on a CI system:
- *
- * - `isCI()`: should we behave as in CI? This is a setting, and the user has
- *   the last word. It decides how we behave, like where output is written.
- * - `runsInCiEnvironment()`: are we running in CI? This is a fact about the
- *   environment, and no setting changes it. It is what we report, like in
- *   telemetry.
- */
+// CI detection
+//
+// "Are we in CI" is two different questions, and they have different answers
+// when `CI=false` is set on a CI system:
+//
+// - `isCI()`: should we behave as in CI? This is a setting, and an explicit
+//   `CI` variable has the last word. It decides how we behave, like where
+//   output is written.
+// - `runsInCiEnvironment()`: are we running in CI? This is a fact about the
+//   environment, and `CI=false` does not switch it off on a CI system that we
+//   detect. It is what we report, like in telemetry.
 
 interface CiSystem {
   /**
@@ -141,10 +140,9 @@ export function ciSystemIsStdErrSafe(): boolean | undefined {
 /**
  * Whether we should behave as in CI
  *
- * This is a setting. An explicit `CI` environment variable is the user's
- * choice and wins, also over a CI system that we detect: `CI=false` on
- * CodeBuild returns `false`. Without it, we behave as in CI if we detect a CI
- * system.
+ * This is a setting. An explicit `CI` environment variable wins, also over a
+ * CI system that we detect: `CI=false` on CodeBuild returns `false`. Without
+ * it, we behave as in CI if we detect a CI system.
  *
  * Use this to decide how to behave: the default of the `--ci` flag, the stream
  * that output goes to, whether to print notices.
@@ -158,10 +156,10 @@ export function isCI(): boolean {
 /**
  * Whether the current process is running in a CI environment
  *
- * This is a fact about the environment, and a setting does not change it:
- * `CI=false` on CodeBuild is still CodeBuild, and returns `true`. A truthy `CI`
- * variable also counts, because that is how CI systems that we don't know
- * announce themselves.
+ * This is a fact about the environment. `CI=false` does not switch it off on
+ * a CI system that we detect: `CI=false` on CodeBuild is still CodeBuild, and
+ * returns `true`. A truthy `CI` variable also counts, because that is how CI
+ * systems that we don't detect announce themselves.
  *
  * Use this to report where we are running: telemetry, the user agent.
  *

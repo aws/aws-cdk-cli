@@ -8,7 +8,7 @@ import { type TelemetrySchema } from '../../../lib/cli/telemetry/schema';
 import { TelemetrySession, isValidWrapperUserAgent } from '../../../lib/cli/telemetry/session';
 import { IoHostTelemetrySink } from '../../../lib/cli/telemetry/sink/io-host-sink';
 import * as telemetryState from '../../../lib/cli/telemetry/telemetry-state';
-import { withEnv } from '../../_helpers/with-env';
+import { withEnv, withOnlyEnv } from '../../_helpers/with-env';
 
 let ioHost: CliIoHost;
 let session: TelemetrySession;
@@ -401,11 +401,11 @@ test('ci is recorded properly - false', async () => {
 
 // The `ci` field says where we run. `CI=false` and `--ci` only say how to behave.
 test.each([
-  ['CI=false on a CI system', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1', GITHUB_ACTION: undefined }, {}, true],
-  ['--no-ci on a CI system', { CI: undefined, CODEBUILD_BUILD_ID: 'build-1', GITHUB_ACTION: undefined }, { ci: false }, true],
-  ['--ci outside of CI', { CI: undefined, CODEBUILD_BUILD_ID: undefined, GITHUB_ACTION: undefined }, { ci: true }, false],
+  ['CI=false on a CI system', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1' }, {}, true],
+  ['--no-ci on a CI system', { CODEBUILD_BUILD_ID: 'build-1' }, { ci: false }, true],
+  ['--ci outside of CI', {}, { ci: true }, false],
 ])('ci is recorded properly - %s', async (_description, env, args, expected) => {
-  await withEnv(async () => {
+  await withOnlyEnv(async () => {
     // GIVEN
     ioHost = CliIoHost.instance({
       logLevel: 'trace',
