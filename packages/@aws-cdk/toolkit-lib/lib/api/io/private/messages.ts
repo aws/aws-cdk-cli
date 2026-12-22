@@ -555,15 +555,9 @@ export const IO = {
     interface: 'ValidateResult',
   }),
 
-  CDK_TOOLKIT_W9600: make.warn<ValidateResult>({
-    code: 'CDK_TOOLKIT_W9600',
-    description: 'Validation found warnings',
-    interface: 'ValidateResult',
-  }),
-
   CDK_TOOLKIT_E9600: make.error<ValidateResult>({
     code: 'CDK_TOOLKIT_E9600',
-    description: 'Validation found errors',
+    description: 'Validation found problems (warnings or errors)',
     interface: 'ValidateResult',
   }),
 

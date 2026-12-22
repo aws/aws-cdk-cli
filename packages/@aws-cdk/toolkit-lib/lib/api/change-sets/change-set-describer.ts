@@ -406,9 +406,7 @@ export async function createAndPrintValidationReport(
     violations: policyViolationFromEarlyValidation(diagnosis, stackArtifact, { displayOnlineWarnings: showWarnings }),
   }];
 
-  const messageType = diagnosis.type === 'problem' ? IO.CDK_TOOLKIT_E9600 : IO.CDK_TOOLKIT_W9600;
-
-  await ioHelper.notify(messageType.msg(formatValidationReports(process.cwd(), violations).join('\n\n'), {
+  await ioHelper.notify(IO.CDK_TOOLKIT_E9600.msg(formatValidationReports(process.cwd(), violations).join('\n\n'), {
     conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
     pluginReports: violations,
   }));
