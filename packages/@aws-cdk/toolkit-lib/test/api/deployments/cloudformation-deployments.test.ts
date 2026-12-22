@@ -1576,6 +1576,10 @@ describe('stackExists', () => {
 });
 
 describe('asset publisher per environment', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   // Regression test: the publisher cache used to be keyed only by the AssetManifest
   // object, so if the same AssetManifest instance were ever passed in for two different
   // environments (e.g. a long-lived Deployments instance reused to deploy the same
@@ -1602,7 +1606,6 @@ describe('asset publisher per environment', () => {
     expect(PublishingAws).toHaveBeenNthCalledWith(1, expect.anything(), expect.objectContaining({ account: '111111111111', region: 'us-east-1' }));
     expect(PublishingAws).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ account: '222222222222', region: 'eu-west-1' }));
     expect(isEntryPublished.mock.contexts[1]).not.toBe(isEntryPublished.mock.contexts[0]);
-    isEntryPublished.mockRestore();
   });
 
   test('builds and publishes assets of one environment with the same publisher', async () => {
@@ -1624,12 +1627,14 @@ describe('asset publisher per environment', () => {
     // THEN
     expect(PublishingAws).toHaveBeenCalledTimes(1);
     expect(publishEntry.mock.contexts[0]).toBe(buildEntry.mock.contexts[0]);
-    buildEntry.mockRestore();
-    publishEntry.mockRestore();
   });
 });
 
 describe('cross-account asset publishing per environment', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   // Regression test: the cross-account-asset-publishing answer used to be cached in a
   // single un-keyed instance field, so the first stack's environment's answer was
   // silently reused for every other stack's environment on the same Deployments
@@ -1656,7 +1661,6 @@ describe('cross-account asset publishing per environment', () => {
     expect(publishEntry).toHaveBeenNthCalledWith(1, asset, expect.objectContaining({ allowCrossAccount: false }));
     expect(publishEntry).toHaveBeenNthCalledWith(2, asset, expect.objectContaining({ allowCrossAccount: true }));
     expect(mockDetermine).toHaveBeenCalledTimes(2);
-    publishEntry.mockRestore();
   });
 
   test('checks cross-account publishing once per environment', async () => {
@@ -1681,7 +1685,6 @@ describe('cross-account asset publishing per environment', () => {
     expect(mockDetermine).toHaveBeenCalledTimes(1);
     expect(publishEntry).toHaveBeenNthCalledWith(1, asset, expect.objectContaining({ allowCrossAccount: true }));
     expect(publishEntry).toHaveBeenNthCalledWith(2, asset, expect.objectContaining({ allowCrossAccount: true }));
-    publishEntry.mockRestore();
   });
 });
 

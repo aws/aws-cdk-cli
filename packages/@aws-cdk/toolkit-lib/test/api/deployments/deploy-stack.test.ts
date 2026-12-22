@@ -2138,6 +2138,27 @@ describe('execute-change-set deployment method', () => {
     expect(mockCloudFormationClient).not.toHaveReceivedCommand(ExecuteChangeSetCommand);
   });
 
+  test('is never skipped by canSkipDeploy', async () => {
+    // GIVEN - the stack already has the template being deployed, so a change-set deploy would be skipped
+    givenStackExists();
+    givenTemplateIs(defaultTargetTemplate());
+    givenChangeSetExists({
+      Status: 'CREATE_COMPLETE',
+      ChangeSetName: 'my-change-set',
+      Changes: [{ Type: 'Resource' as const }],
+    });
+
+    // WHEN
+    const result = await testDeployStack({
+      ...standardDeployStackArguments(),
+      deploymentMethod: { method: 'execute-change-set', changeSetName: 'my-change-set' },
+    });
+
+    // THEN
+    expect(result.type).toEqual('did-deploy-stack');
+    expect(mockCloudFormationClient).toHaveReceivedCommand(ExecuteChangeSetCommand);
+  });
+
   test.each([
     ['13: recorded DisableRollback false, caller rollback off -> ExpressStackFailPaused', { DisableRollback: false }, { rollback: false }, 'no-replacement', 'refused'],
     ['14: recorded DisableRollback true, caller rollback on, no replacement -> deploys', { DisableRollback: true }, { rollback: true }, 'no-replacement', 'deploys'],
