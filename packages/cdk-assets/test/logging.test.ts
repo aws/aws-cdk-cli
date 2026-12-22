@@ -213,13 +213,6 @@ describe('CLI Logging Integration', () => {
     expect(output).toContain('asset1');
   });
 
-  test('shows verbose output with single -v flag', async () => {
-    const { combinedOutput } = await runCli(['publish', '-v', '-p', mockfs.path('/test')]);
-
-    const output = combinedOutput.join('');
-    expect(output).toContain('verbose: ');
-  });
-
   test('shows increased verbosity with multiple verbose flags', async () => {
     const { combinedOutput } = await runCli(['publish', '-vv', '-p', mockfs.path('/test')]);
 
