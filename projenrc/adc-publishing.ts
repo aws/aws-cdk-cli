@@ -70,6 +70,7 @@ export class AdcPublishing extends Component {
           env: {
             PUBLISHING_ROLE_ARN: '${{ vars.PUBLISHING_ROLE_ARN }}',
             TARGET_BUCKETS: '${{ vars.TARGET_BUCKETS }}',
+            TARGET_BUCKETS_SIGNING_KEY_ARN: '${{ vars.TARGET_BUCKETS_SIGNING_KEY_ARN }}',
             SIGNED_TARGET_BUCKET: '${{ vars.SIGNED_TARGET_BUCKET }}',
             SIGNING_KEY_ARN: '${{ vars.SIGNING_KEY_ARN }}',
             DESTINATION_PARTITIONS: '${{ vars.DESTINATION_PARTITIONS }}',
