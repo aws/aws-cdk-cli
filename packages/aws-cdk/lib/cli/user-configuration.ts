@@ -166,10 +166,8 @@ export class Configuration {
     this._projectConfig = await loadAndLog(this.ioHelper, PROJECT_CONFIG);
     this._projectContext = await loadAndLog(this.ioHelper, PROJECT_CONTEXT);
 
-    // Validate project config against schema (warn-only, never blocks)
-    if (!this._projectConfig.empty) {
-      await validateConfigurationFile(this._projectConfig.all, this.ioHelper);
-    }
+    await validateConfigurationFile(this.ioHelper, USER_DEFAULTS, userConfig);
+    await validateConfigurationFile(this.ioHelper, PROJECT_CONFIG, this._projectConfig);
 
     if (userConfig.get(['build'])) {
       throw new ToolkitError(

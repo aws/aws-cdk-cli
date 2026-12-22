@@ -2149,6 +2149,24 @@ This can be used to build Lambda Functions, CDK Application code, or other asset
 and must be specified in the Project configuration. The command specified
 in `build` will be executed by the "watch" process before deployment.
 
+#### JSON Schema
+
+The CLI ships a [JSON Schema](https://json-schema.org/) for the JSON configuration files. Reference it with the
+`$schema` key to get completion and validation in your editor. `cdk init` adds the key to new projects.
+
+```json
+{
+  "$schema": "./node_modules/aws-cdk/schema/cdk-config.schema.json",
+  "app": "node bin/main.js"
+}
+```
+
+Projects that do not install the CLI into `node_modules` can reference the schema of the latest release instead:
+`https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json`.
+
+When the CLI loads a configuration file, it warns about settings that have a value of the wrong type and about
+keys it does not read. These are warnings, the command still runs. Put your own values under the `context` key.
+
 ### Environment
 
 The following environment variables affect aws-cdk:

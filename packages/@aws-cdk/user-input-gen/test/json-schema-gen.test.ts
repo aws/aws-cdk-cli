@@ -1,203 +1,237 @@
+import type { CdkJsonSettings } from '../lib/json-schema-gen';
 import { renderJsonSchema } from '../lib/json-schema-gen';
 import type { CliConfig } from '../lib/yargs-types';
 
-describe('renderJsonSchema', () => {
-  const minimalConfig: CliConfig = {
-    globalOptions: {
-      app: { type: 'string', desc: 'Command-line for executing your app' },
-      debug: { type: 'boolean', desc: 'Debug mode', default: false },
-      verbose: { type: 'boolean', desc: 'Verbose output', default: false, count: true },
-      context: { type: 'array', desc: 'Context values' },
-    },
-    commands: {
-      deploy: {
-        description: 'Deploy stacks',
-        options: {
-          'require-approval': { type: 'string', choices: ['never', 'any-change', 'broadening'], desc: 'Approval level' },
-          'rollback': { type: 'boolean', desc: 'Rollback on failure' },
-          'concurrency': { type: 'number', desc: 'Parallel deploys', default: 1 },
-          'hotswap': { type: 'boolean', desc: 'Hotswap deploy' },
-        },
-        arg: { name: 'STACKS', variadic: true },
-      },
-      watch: {
-        description: 'Watch and deploy',
-        options: {
-          hotswap: { type: 'boolean', desc: 'Hotswap deploy' },
-          logs: { type: 'boolean', desc: 'Show logs', default: true },
-          concurrency: { type: 'number', desc: 'Parallel deploys', default: 1 },
-        },
-      },
-      context: {
-        description: 'Manage context',
-        options: {
-          reset: { type: 'string', desc: 'Reset context key' },
-          clear: { type: 'boolean', desc: 'Clear all', default: false },
-        },
-      },
-      destroy: {
-        description: 'Destroy stacks',
-        options: {
-          force: { type: 'boolean', desc: 'Skip confirmation' },
-        },
-        arg: { name: 'STACKS', variadic: true },
-      },
-      doctor: {
-        description: 'Check setup',
+const config: CliConfig = {
+  globalOptions: {
+    app: { type: 'string', desc: 'Command-line for executing your app' },
+    debug: { type: 'boolean', desc: 'Debug mode', default: false },
+    verbose: { type: 'boolean', desc: 'Verbose output', count: true },
+    plugin: { type: 'array', desc: 'Plugins to load' },
+    notices: { type: 'boolean', desc: 'Show relevant notices' },
+  },
+  commands: {
+    deploy: {
+      description: 'Deploy stacks',
+      options: {
+        'require-approval': { type: 'string', choices: ['never', 'any-change', 'broadening'], desc: 'Approval level' },
+        'rollback': { type: 'boolean', desc: 'Rollback on failure' },
+        'concurrency': { type: 'number', desc: 'Parallel deploys', default: 1 },
+        'parameters': { type: 'array', desc: 'Parameters', default: {} },
+        'only': { type: 'array', desc: 'Things to deploy', choices: ['stacks', 'assets'], default: ['stacks'] },
+        'execute': { type: 'boolean', desc: 'Execute change set', deprecated: true },
+        'old-name': { type: 'string', desc: 'Old name', deprecated: 'use --new-name' },
+        'undocumented': { type: 'string', deprecated: true },
+        'hotswap-ecs-minimum-healthy-percent': { type: 'number', desc: 'Lower limit of running tasks' },
       },
     },
-  };
+    // Share their name with a setting. Settings win, commands never become keys.
+    notices: {
+      description: 'Returns a list of relevant notices',
+      options: { unacknowledged: { type: 'boolean', desc: 'Only unacknowledged notices' } },
+    },
+    rollback: {
+      description: 'Rolls back stacks',
+      options: { force: { type: 'boolean', desc: 'Force the rollback' } },
+    },
+  },
+};
 
-  let schema: any;
+function render(settings: CdkJsonSettings) {
+  return JSON.parse(renderJsonSchema(config, settings));
+}
 
-  beforeAll(() => {
-    schema = JSON.parse(renderJsonSchema(minimalConfig));
+test('the schema is a draft-07 object schema that allows custom keys', () => {
+  const schema = render({});
+
+  expect(schema.$schema).toEqual('http://json-schema.org/draft-07/schema#');
+  expect(schema.type).toEqual('object');
+  expect(schema.additionalProperties).toEqual(true);
+});
+
+test('$schema is always a valid key', () => {
+  expect(render({}).properties.$schema.type).toEqual('string');
+});
+
+test('only keys listed as settings become properties', () => {
+  const schema = render({
+    app: { option: 'app' },
+    requireApproval: { command: 'deploy', option: 'require-approval' },
   });
 
-  test('produces valid JSON Schema draft-07', () => {
-    expect(schema.$schema).toBe('http://json-schema.org/draft-07/schema#');
-    expect(schema.type).toBe('object');
-    expect(schema.additionalProperties).toBe(true);
+  expect(Object.keys(schema.properties)).toEqual(['$schema', 'app', 'requireApproval']);
+});
+
+test('properties are sorted by name', () => {
+  const schema = render({
+    rollback: { command: 'deploy', option: 'rollback' },
+    app: { option: 'app' },
+    debug: { option: 'debug' },
   });
 
-  test('includes global options as top-level properties', () => {
-    expect(schema.properties.app).toEqual({
-      type: 'string',
-      description: 'Command-line for executing your app',
-      markdownDescription: 'Command-line for executing your app',
-    });
-    expect(schema.properties.debug).toEqual({
-      type: 'boolean',
-      description: 'Debug mode',
-      markdownDescription: 'Debug mode',
-      default: false,
-    });
+  expect(Object.keys(schema.properties)).toEqual(['$schema', 'app', 'debug', 'rollback']);
+});
+
+test('a setting is named by its key, not by the option it comes from', () => {
+  const schema = render({
+    toolkitBucket: {
+      description: 'The toolkit bucket',
+      properties: { name: { command: 'deploy', option: 'old-name' } },
+    },
   });
 
-  test('converts kebab-case to camelCase', () => {
-    expect(schema.properties.app).toBeDefined();
-    expect(schema.properties.debug).toBeDefined();
+  expect(schema.properties.toolkitBucket.properties.name.type).toEqual('string');
+  expect(schema.properties.oldName).toBeUndefined();
+});
+
+test('a setting with the same name as a command takes the type of the option', () => {
+  const schema = render({
+    notices: { option: 'notices' },
+    rollback: { command: 'deploy', option: 'rollback' },
   });
 
-  test('handles count type as number', () => {
-    expect(schema.properties.verbose.type).toBe('number');
+  expect(schema.properties.notices).toEqual({
+    type: 'boolean',
+    description: 'Show relevant notices',
+    markdownDescription: 'Show relevant notices',
   });
+  expect(schema.properties.rollback.type).toEqual('boolean');
+});
 
-  test('includes per-command config blocks', () => {
-    expect(schema.properties.deploy).toBeDefined();
-    expect(schema.properties.deploy.type).toBe('object');
-    expect(schema.properties.deploy.properties.requireApproval).toBeDefined();
-    expect(schema.properties.deploy.properties.rollback).toBeDefined();
-    expect(schema.properties.deploy.properties.concurrency).toBeDefined();
-    expect(schema.properties.deploy.properties.hotswap).toBeDefined();
-  });
+test('type, description and default come from the option', () => {
+  const schema = render({ debug: { option: 'debug' } });
 
-  test('command blocks have additionalProperties: false', () => {
-    expect(schema.properties.deploy.additionalProperties).toBe(false);
-    expect(schema.properties.destroy.additionalProperties).toBe(false);
-  });
-
-  test('skips commands with no options', () => {
-    expect(schema.properties.doctor).toBeUndefined();
-  });
-
-  test('includes enum choices', () => {
-    expect(schema.properties.deploy.properties.requireApproval.enum).toEqual(['never', 'any-change', 'broadening']);
-  });
-
-  test('includes default values', () => {
-    expect(schema.properties.deploy.properties.concurrency.default).toBe(1);
-  });
-
-  test('context is not overwritten by context command', () => {
-    expect(schema.properties.context.type).toBe('object');
-    expect(schema.properties.context.additionalProperties).toBe(true);
-    // Must NOT have reset/clear from the 'context' command
-    expect(schema.properties.context.properties).toBeUndefined();
-  });
-
-  test('watch merges file-watching and command options', () => {
-    expect(schema.properties.watch.type).toBe('object');
-    // File-watching properties
-    expect(schema.properties.watch.properties.include).toBeDefined();
-    expect(schema.properties.watch.properties.exclude).toBeDefined();
-    // Command options merged in
-    expect(schema.properties.watch.properties.hotswap).toEqual({
-      type: 'boolean',
-      description: 'Hotswap deploy',
-      markdownDescription: 'Hotswap deploy',
-    });
-    expect(schema.properties.watch.properties.logs).toEqual({
-      type: 'boolean',
-      description: 'Show logs',
-      markdownDescription: 'Show logs',
-      default: true,
-    });
-    expect(schema.properties.watch.properties.concurrency).toEqual({
-      type: 'number',
-      description: 'Parallel deploys',
-      markdownDescription: 'Parallel deploys',
-      default: 1,
-    });
-  });
-
-  test('handles deprecated options via description text', () => {
-    const configWithDeprecated: CliConfig = {
-      globalOptions: {},
-      commands: {
-        deploy: {
-          description: 'Deploy',
-          options: {
-            'execute': { type: 'boolean', desc: 'Execute changeset', deprecated: true },
-            'old-param': { type: 'string', desc: 'Old param', deprecated: 'use --new-param' },
-          },
-        },
-      },
-    };
-    const result = JSON.parse(renderJsonSchema(configWithDeprecated));
-    // No 'deprecated: true' boolean (non-standard in draft-07)
-    expect(result.properties.deploy.properties.execute.deprecated).toBeUndefined();
-    expect(result.properties.deploy.properties.execute.description).toContain('Deprecated');
-    expect(result.properties.deploy.properties.oldParam.deprecated).toBeUndefined();
-    expect(result.properties.deploy.properties.oldParam.description).toContain('use --new-param');
-  });
-
-  test('output is valid JSON ending with newline', () => {
-    const output = renderJsonSchema(minimalConfig);
-    expect(() => JSON.parse(output)).not.toThrow();
-    expect(output.endsWith('\n')).toBe(true);
+  expect(schema.properties.debug).toEqual({
+    type: 'boolean',
+    description: 'Debug mode',
+    markdownDescription: 'Debug mode',
+    default: false,
   });
 });
 
-describe('renderJsonSchema snapshot', () => {
-  test('schema output matches snapshot', () => {
-    const config: CliConfig = {
-      globalOptions: {
-        app: { type: 'string', desc: 'Command-line for executing your app' },
-        debug: { type: 'boolean', desc: 'Debug mode', default: false },
-        lookups: { type: 'boolean', desc: 'Perform context lookups', default: true },
-      },
-      commands: {
-        deploy: {
-          description: 'Deploy stacks',
-          options: {
-            'require-approval': { type: 'string', choices: ['never', 'any-change', 'broadening'], desc: 'Approval level' },
-            'rollback': { type: 'boolean', desc: 'Rollback on failure' },
-            'execute': { type: 'boolean', desc: 'Execute change set', deprecated: true },
-          },
-        },
-        watch: {
-          description: 'Watch and deploy',
-          options: {
-            hotswap: { type: 'boolean', desc: 'Hotswap deploy' },
-          },
-        },
-        context: {
-          description: 'Manage context',
-          options: { clear: { type: 'boolean', desc: 'Clear all' } },
-        },
-      },
-    };
-    expect(renderJsonSchema(config)).toMatchSnapshot();
+test('a setting can replace the description of its option', () => {
+  const schema = render({ app: { option: 'app', description: 'The command that runs the app' } });
+
+  expect(schema.properties.app.description).toEqual('The command that runs the app');
+  expect(schema.properties.app.markdownDescription).toEqual('The command that runs the app');
+});
+
+test('a count option is a number', () => {
+  expect(render({ verbose: { option: 'verbose' } }).properties.verbose.type).toEqual('number');
+  expect(renderJsonSchema(
+    { globalOptions: { verbose: { type: 'count' } }, commands: {} },
+    { verbose: { option: 'verbose' } },
+  )).toContain('"type": "number"');
+});
+
+test('an array option is an array of strings', () => {
+  const schema = render({ plugin: { option: 'plugin' } });
+
+  expect(schema.properties.plugin.type).toEqual('array');
+  expect(schema.properties.plugin.items).toEqual({ type: 'string' });
+});
+
+test('choices become an enum', () => {
+  const schema = render({ requireApproval: { command: 'deploy', option: 'require-approval' } });
+
+  expect(schema.properties.requireApproval.enum).toEqual(['never', 'any-change', 'broadening']);
+});
+
+test('choices of an array option apply to its items', () => {
+  const schema = render({ only: { command: 'deploy', option: 'only' } });
+
+  expect(schema.properties.only.enum).toBeUndefined();
+  expect(schema.properties.only.items).toEqual({ type: 'string', enum: ['stacks', 'assets'] });
+  expect(schema.properties.only.default).toEqual(['stacks']);
+});
+
+test('a default that JSON cannot express as a setting value is left out', () => {
+  const schema = render({
+    parameters: { command: 'deploy', option: 'parameters' },
+    app: { option: 'app' },
   });
+
+  expect(schema.properties.parameters).not.toHaveProperty('default');
+  expect(schema.properties.app).not.toHaveProperty('default');
+});
+
+test('deprecation is part of the description', () => {
+  const schema = render({
+    execute: { command: 'deploy', option: 'execute' },
+    oldName: { command: 'deploy', option: 'old-name' },
+    undocumented: { command: 'deploy', option: 'undocumented' },
+  });
+
+  expect(schema.properties.execute.description).toEqual('(Deprecated) Execute change set');
+  expect(schema.properties.oldName.description).toEqual('Old name. Deprecated: use --new-name');
+  expect(schema.properties.undocumented.description).toEqual('Deprecated');
+  // Not a draft-07 keyword
+  expect(schema.properties.execute).not.toHaveProperty('deprecated');
+});
+
+test('an object setting only allows its own keys', () => {
+  const schema = render({
+    hotswap: {
+      description: 'Hotswap settings',
+      properties: {
+        ecs: {
+          description: 'ECS settings',
+          properties: {
+            minimumHealthyPercent: { command: 'deploy', option: 'hotswap-ecs-minimum-healthy-percent' },
+          },
+        },
+      },
+    },
+  });
+
+  expect(schema.properties.hotswap.type).toEqual('object');
+  expect(schema.properties.hotswap.additionalProperties).toEqual(false);
+  expect(schema.properties.hotswap.properties.ecs.additionalProperties).toEqual(false);
+  expect(schema.properties.hotswap.properties.ecs.properties.minimumHealthyPercent).toEqual({
+    type: 'number',
+    description: 'Lower limit of running tasks',
+    markdownDescription: 'Lower limit of running tasks',
+  });
+});
+
+test('a hand-written schema is used as is', () => {
+  const context = { type: 'object' as const, description: 'Context values', additionalProperties: true };
+
+  expect(render({ context: { schema: context } }).properties.context).toEqual(context);
+});
+
+test('a setting for a global option that does not exist fails', () => {
+  expect(() => render({ nope: { option: 'nope' } })).toThrow(/'nope' refers to global option 'nope'/);
+});
+
+test('a setting for a command option that does not exist fails', () => {
+  expect(() => render({ nope: { command: 'deploy', option: 'nope' } })).toThrow(/'nope' refers to option 'nope' of command 'deploy'/);
+  expect(() => render({ nope: { command: 'destroy', option: 'force' } })).toThrow(/'nope' refers to option 'force' of command 'destroy'/);
+});
+
+test('a missing option inside an object setting is reported with its full path', () => {
+  expect(() => render({
+    watch: { description: 'Watch settings', properties: { include: { option: 'nope' } } },
+  })).toThrow(/'watch.include' refers to global option 'nope'/);
+});
+
+test('the output is formatted JSON that ends with a newline', () => {
+  const output = renderJsonSchema(config, { app: { option: 'app' } });
+
+  expect(output).toEqual(JSON.stringify(JSON.parse(output), null, 2) + '\n');
+});
+
+test('schema output matches snapshot', () => {
+  expect(renderJsonSchema(config, {
+    app: { option: 'app', description: 'The command that runs the app' },
+    context: { schema: { type: 'object', description: 'Context values', additionalProperties: true } },
+    execute: { command: 'deploy', option: 'execute' },
+    notices: { option: 'notices' },
+    plugin: { option: 'plugin' },
+    requireApproval: { command: 'deploy', option: 'require-approval' },
+    toolkitBucket: {
+      description: 'The toolkit bucket',
+      properties: { name: { command: 'deploy', option: 'old-name' } },
+    },
+  })).toMatchSnapshot();
 });

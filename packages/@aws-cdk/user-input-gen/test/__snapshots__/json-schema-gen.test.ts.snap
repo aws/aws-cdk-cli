@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`renderJsonSchema snapshot schema output matches snapshot 1`] = `
+exports[`schema output matches snapshot 1`] = `
 "{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json",
@@ -9,78 +9,58 @@ exports[`renderJsonSchema snapshot schema output matches snapshot 1`] = `
   "type": "object",
   "additionalProperties": true,
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema this file is validated against. Used by editors, ignored by the CDK CLI."
+    },
     "app": {
       "type": "string",
-      "description": "Command-line for executing your app",
-      "markdownDescription": "Command-line for executing your app"
-    },
-    "debug": {
-      "type": "boolean",
-      "description": "Debug mode",
-      "markdownDescription": "Debug mode",
-      "default": false
-    },
-    "lookups": {
-      "type": "boolean",
-      "description": "Perform context lookups",
-      "markdownDescription": "Perform context lookups",
-      "default": true
+      "description": "The command that runs the app",
+      "markdownDescription": "The command that runs the app"
     },
     "context": {
       "type": "object",
-      "description": "Context values for the CDK app. Keys are context keys, values are context values.",
+      "description": "Context values",
       "additionalProperties": true
     },
-    "watch": {
-      "type": "object",
-      "description": "Configuration for \`cdk watch\`. Includes file-watching patterns and deployment options.",
-      "additionalProperties": true,
-      "properties": {
-        "include": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "File glob patterns to include in watch."
-        },
-        "exclude": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "File glob patterns to exclude from watch."
-        },
-        "hotswap": {
-          "type": "boolean",
-          "description": "Hotswap deploy",
-          "markdownDescription": "Hotswap deploy"
-        }
-      }
+    "execute": {
+      "type": "boolean",
+      "description": "(Deprecated) Execute change set",
+      "markdownDescription": "(Deprecated) Execute change set"
     },
-    "deploy": {
+    "notices": {
+      "type": "boolean",
+      "description": "Show relevant notices",
+      "markdownDescription": "Show relevant notices"
+    },
+    "plugin": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Plugins to load",
+      "markdownDescription": "Plugins to load"
+    },
+    "requireApproval": {
+      "type": "string",
+      "enum": [
+        "never",
+        "any-change",
+        "broadening"
+      ],
+      "description": "Approval level",
+      "markdownDescription": "Approval level"
+    },
+    "toolkitBucket": {
       "type": "object",
-      "description": "Configuration for \`cdk deploy\`. Deploy stacks",
+      "description": "The toolkit bucket",
+      "markdownDescription": "The toolkit bucket",
       "additionalProperties": false,
       "properties": {
-        "execute": {
-          "type": "boolean",
-          "description": "(Deprecated) Execute change set",
-          "markdownDescription": "(Deprecated) Execute change set"
-        },
-        "requireApproval": {
+        "name": {
           "type": "string",
-          "description": "Approval level",
-          "markdownDescription": "Approval level",
-          "enum": [
-            "never",
-            "any-change",
-            "broadening"
-          ]
-        },
-        "rollback": {
-          "type": "boolean",
-          "description": "Rollback on failure",
-          "markdownDescription": "Rollback on failure"
+          "description": "Old name. Deprecated: use --new-name",
+          "markdownDescription": "Old name. Deprecated: use --new-name"
         }
       }
     }

@@ -20,6 +20,16 @@ const decamelize = require('decamelize');
 
 const SUPPORTED_LANGUAGE_NAMES = SUPPORTED_LANGUAGES.map((l: LanguageInfo) => l.name);
 
+/**
+ * The JSON Schema for `cdk.json` inside a locally installed CLI, relative to the project directory.
+ */
+const LOCAL_CONFIG_SCHEMA = './node_modules/aws-cdk/schema/cdk-config.schema.json';
+
+/**
+ * The JSON Schema for `cdk.json` of the latest CLI release. Equal to the `$id` of the schema.
+ */
+const PUBLISHED_CONFIG_SCHEMA = 'https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json';
+
 export interface CliInitOptions {
   /**
    * Template name to initialize
@@ -472,7 +482,7 @@ export class InitTemplate {
       // For built-in templates, process placeholders as usual
       await this.installFiles(sourceDirectory, targetDirectory, language, projectInfo, packageManager);
       await this.applyFutureFlags(targetDirectory);
-      await this.applySchemaRef(targetDirectory);
+      await this.applySchemaRef(targetDirectory, language);
       await invokeBuiltinHooks(
         ioHelper,
         { targetDirectory, language, templateName: this.name },
@@ -561,18 +571,22 @@ export class InitTemplate {
   }
 
   /**
-   * Adds $schema reference to `cdk.json` for IDE autocomplete.
+   * Points `cdk.json` in the generated project at the JSON Schema for the file,
+   * so editors can complete and check its settings.
+   *
+   * TypeScript and JavaScript projects install the CLI into `node_modules`, so they
+   * reference the schema of the CLI version they use. Other languages have no
+   * local copy and reference the latest published schema.
    */
-  private async applySchemaRef(projectDir: string) {
+  private async applySchemaRef(projectDir: string, language: string) {
     const cdkJson = path.join(projectDir, 'cdk.json');
     if (!(await fs.pathExists(cdkJson))) {
       return;
     }
 
     const config = await fs.readJson(cdkJson);
-    // Place $schema first for convention
-    const withSchema = { $schema: './node_modules/aws-cdk/schema/cdk-config.schema.json', ...config };
-    await fs.writeJson(cdkJson, withSchema, { spaces: 2 });
+    const schemaRef = ['typescript', 'javascript'].includes(language) ? LOCAL_CONFIG_SCHEMA : PUBLISHED_CONFIG_SCHEMA;
+    await fs.writeJson(cdkJson, { $schema: schemaRef, ...config }, { spaces: 2 });
   }
 
   public async addMigrateContext(projectDir: string) {
