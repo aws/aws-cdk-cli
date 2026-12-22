@@ -19,6 +19,8 @@ tsconfig.tsbuildinfo
 /.eslintrc.json
 /dist/changelog.md
 /dist/version.txt
+/.eslintrc.cjs
+/.yarnrc.yml
 .eslintrc.js
 *.ts
 !*.d.ts

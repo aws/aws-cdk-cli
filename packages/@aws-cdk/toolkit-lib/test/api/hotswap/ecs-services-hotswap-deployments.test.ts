@@ -1,7 +1,8 @@
+import { ListExportsCommand } from '@aws-sdk/client-cloudformation';
 import { DescribeServicesCommand, RegisterTaskDefinitionCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 import { Settings } from '../../../lib/api';
 import { EcsHotswapProperties, HotswapMode, HotswapPropertyOverrides } from '../../../lib/api/hotswap';
-import { mockECSClient } from '../../_helpers/mock-sdk';
+import { mockCloudFormationClient, mockECSClient } from '../../_helpers/mock-sdk';
 import * as setup from '../_helpers/hotswap-test-setup';
 
 let hotswapMockSdkProvider: setup.HotswapMockSdkProvider;
@@ -32,6 +33,52 @@ beforeEach(() => {
 });
 
 describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hotswapMode) => {
+  test('hotswaps a task definition using a computed cross-stack export name', async () => {
+    // GIVEN
+    const template = (image: string) => ({
+      Resources: {
+        TaskDef: {
+          Type: 'AWS::ECS::TaskDefinition',
+          Properties: {
+            Family: 'my-task-def',
+            ContainerDefinitions: [{
+              Image: image,
+              Environment: [{
+                Name: 'NETWORK_SUBNET_ID',
+                Value: { 'Fn::ImportValue': { 'Fn::Sub': ['${NetworkStack}-SubnetID', { NetworkStack: 'network-stack' }] } },
+              }],
+            }],
+          },
+        },
+        Service: {
+          Type: 'AWS::ECS::Service',
+          Properties: { TaskDefinition: { Ref: 'TaskDef' } },
+        },
+      },
+    });
+    setup.setCurrentCfnStackTemplate(template('image1'));
+    setup.pushStackResourceSummaries(
+      setup.stackSummaryOf('Service', 'AWS::ECS::Service', 'arn:aws:ecs:region:account:service/my-cluster/my-service'),
+    );
+    mockCloudFormationClient.on(ListExportsCommand).resolves({
+      Exports: [{ Name: 'network-stack-SubnetID', Value: 'subnet-123' }],
+    });
+    mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+      taskDefinition: { taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:3' },
+    });
+
+    // WHEN
+    const result = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, setup.cdkStackArtifactOf({ template: template('image2') }));
+
+    // THEN
+    expect(result).not.toBeUndefined();
+    expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
+      family: 'my-task-def',
+      containerDefinitions: [{ image: 'image2', environment: [{ name: 'NETWORK_SUBNET_ID', value: 'subnet-123' }] }],
+    });
+    expect(mockECSClient).toHaveReceivedCommand(UpdateServiceCommand);
+  });
+
   test(
     'should call registerTaskDefinition and updateService for a difference only in the TaskDefinition with a Family property',
     async () => {
@@ -734,6 +781,110 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
       });
     },
   );
+
+  test('should pass EFS, FSx and S3 Files volume configurations under the names the SDK expects', async () => {
+    // GIVEN
+    const volumes = [
+      {
+        Name: 'efs',
+        EFSVolumeConfiguration: {
+          FilesystemId: 'fs-12345678',
+          AuthorizationConfig: { AccessPointId: 'fsap-12345678', IAM: 'ENABLED' },
+        },
+      },
+      {
+        Name: 'fsx',
+        FSxWindowsFileServerVolumeConfiguration: {
+          FileSystemId: 'fs-87654321',
+          AuthorizationConfig: { CredentialsParameter: 'arn:aws:ssm:region:account:parameter/creds', Domain: 'example.com' },
+        },
+      },
+      {
+        Name: 's3',
+        S3FilesVolumeConfiguration: { FileSystemArn: 'arn:aws:s3files:region:account:file-system/fs-1' },
+      },
+    ];
+    setup.setCurrentCfnStackTemplate({
+      Resources: {
+        TaskDef: {
+          Type: 'AWS::ECS::TaskDefinition',
+          Properties: {
+            Family: 'my-task-def',
+            ContainerDefinitions: [{ Image: 'image1' }],
+            Volumes: volumes,
+          },
+        },
+        Service: {
+          Type: 'AWS::ECS::Service',
+          Properties: {
+            TaskDefinition: { Ref: 'TaskDef' },
+          },
+        },
+      },
+    });
+    setup.pushStackResourceSummaries(
+      setup.stackSummaryOf(
+        'Service',
+        'AWS::ECS::Service',
+        'arn:aws:ecs:region:account:service/my-cluster/my-service',
+      ),
+    );
+    mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+      taskDefinition: {
+        taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:3',
+      },
+    });
+    const cdkStackArtifact = setup.cdkStackArtifactOf({
+      template: {
+        Resources: {
+          TaskDef: {
+            Type: 'AWS::ECS::TaskDefinition',
+            Properties: {
+              Family: 'my-task-def',
+              ContainerDefinitions: [{ Image: 'image2' }],
+              Volumes: volumes,
+            },
+          },
+          Service: {
+            Type: 'AWS::ECS::Service',
+            Properties: {
+              TaskDefinition: { Ref: 'TaskDef' },
+            },
+          },
+        },
+      },
+    });
+
+    // WHEN
+    const deployStackResult = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, cdkStackArtifact);
+
+    // THEN
+    expect(deployStackResult).not.toBeUndefined();
+    expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
+      family: 'my-task-def',
+      containerDefinitions: [{ image: 'image2' }],
+      volumes: [
+        {
+          name: 'efs',
+          efsVolumeConfiguration: {
+            fileSystemId: 'fs-12345678',
+            authorizationConfig: { accessPointId: 'fsap-12345678', iam: 'ENABLED' },
+          },
+        },
+        {
+          name: 'fsx',
+          fsxWindowsFileServerVolumeConfiguration: {
+            fileSystemId: 'fs-87654321',
+            authorizationConfig: { credentialsParameter: 'arn:aws:ssm:region:account:parameter/creds', domain: 'example.com' },
+          },
+        },
+        {
+          name: 's3',
+          s3filesVolumeConfiguration: { fileSystemArn: 'arn:aws:s3files:region:account:file-system/fs-1' },
+        },
+      ],
+    });
+  });
 });
 
 describe.each([

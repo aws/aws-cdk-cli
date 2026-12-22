@@ -265,6 +265,19 @@ describe('Legacy Integration test cases', () => {
     });
   });
 
+  test('pragma context values can contain "="', () => {
+    // GIVEN
+    fs.writeFileSync(testsFile, '/// !cdk-integ test-stack pragma:set-context:my-context-key=a=b');
+
+    // WHEN
+    const context = LegacyIntegTestSuite.getPragmaContext(testsFile);
+
+    // THEN
+    expect(context).toEqual({
+      'my-context-key': 'a=b',
+    });
+  });
+
   test('invalid pragma context throws', () => {
     // GIVEN
     fs.writeFileSync(testsFile, '/// !cdk-integ test-stack pragma:set-context:@aws-cdk/core:newStyleStackSynthesis true');

@@ -1,6 +1,6 @@
 The aws-cdk package includes the following third-party software/licensing:
 
-** @aws-sdk/checksums@3.1001.4 - https://www.npmjs.com/package/@aws-sdk/checksums/v/3.1001.4 | Apache-2.0
+** @aws-sdk/checksums@3.1003.0 - https://www.npmjs.com/package/@aws-sdk/checksums/v/3.1003.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -206,7 +206,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-appsync@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-appsync/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-appsync@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-appsync/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -412,7 +412,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-bedrock-agentcore-control@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-bedrock-agentcore-control/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-bedrock-agentcore-control@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-bedrock-agentcore-control/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -618,7 +618,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-cloudcontrol@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudcontrol/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-cloudcontrol@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudcontrol/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -824,7 +824,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-cloudformation@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudformation/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-cloudformation@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudformation/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1030,7 +1030,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-cloudtrail@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudtrail/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-cloudtrail@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudtrail/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1236,7 +1236,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-cloudwatch-logs@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudwatch-logs/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-cloudwatch-logs@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-cloudwatch-logs/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1442,7 +1442,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-codebuild@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-codebuild/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-codebuild@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-codebuild/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1648,7 +1648,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-ec2@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-ec2/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-ec2@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-ec2/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -1854,7 +1854,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-ecr@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-ecr/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-ecr@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-ecr/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -2060,7 +2060,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-ecs@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-ecs/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-ecs@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-ecs/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -2266,7 +2266,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-elastic-load-balancing-v2@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-elastic-load-balancing-v2/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-elastic-load-balancing-v2@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-elastic-load-balancing-v2/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -2472,7 +2472,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-iam@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-iam/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-iam@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-iam/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -2678,7 +2678,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-kms@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-kms/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-kms@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-kms/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -2884,7 +2884,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-lambda@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-lambda/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-lambda@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-lambda/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -3090,7 +3090,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-route-53@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-route-53/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-route-53@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-route-53/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -3296,7 +3296,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-s3@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/client-s3/v/3.1154.0 | Apache-2.0
+** @aws-sdk/client-s3@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-s3/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -3502,7 +3502,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-secrets-manager@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-secrets-manager/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-secrets-manager@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-secrets-manager/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -3708,7 +3708,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-sfn@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-sfn/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-sfn@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-sfn/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -3914,7 +3914,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-ssm@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-ssm/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-ssm@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-ssm/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -4120,7 +4120,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/client-sts@3.1153.0 - https://www.npmjs.com/package/@aws-sdk/client-sts/v/3.1153.0 | Apache-2.0
+** @aws-sdk/client-sts@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/client-sts/v/3.1194.0 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -4326,7 +4326,7 @@ The aws-cdk package includes the following third-party software/licensing:
 
 ----------------
 
-** @aws-sdk/core@3.981.4 - https://www.npmjs.com/package/@aws-sdk/core/v/3.981.4 | Apache-2.0
+** @aws-sdk/core@3.982.2 - https://www.npmjs.com/package/@aws-sdk/core/v/3.982.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -4531,7 +4531,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-cognito-identity@3.972.87 - https://www.npmjs.com/package/@aws-sdk/credential-provider-cognito-identity/v/3.972.87 | Apache-2.0
+** @aws-sdk/credential-provider-cognito-identity@3.973.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-cognito-identity/v/3.973.2 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -4737,7 +4737,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-env@3.972.88 - https://www.npmjs.com/package/@aws-sdk/credential-provider-env/v/3.972.88 | Apache-2.0
+** @aws-sdk/credential-provider-env@3.972.91 - https://www.npmjs.com/package/@aws-sdk/credential-provider-env/v/3.972.91 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -4942,11 +4942,11 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-http@3.972.91 - https://www.npmjs.com/package/@aws-sdk/credential-provider-http/v/3.972.91 | Apache-2.0
+** @aws-sdk/credential-provider-http@3.973.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-http/v/3.973.2 | Apache-2.0
 
 ----------------
 
-** @aws-sdk/credential-provider-ini@3.973.35 - https://www.npmjs.com/package/@aws-sdk/credential-provider-ini/v/3.973.35 | Apache-2.0
+** @aws-sdk/credential-provider-ini@3.974.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-ini/v/3.974.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -5151,11 +5151,11 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-login@3.972.96 - https://www.npmjs.com/package/@aws-sdk/credential-provider-login/v/3.972.96 | Apache-2.0
+** @aws-sdk/credential-provider-login@3.973.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-login/v/3.973.2 | Apache-2.0
 
 ----------------
 
-** @aws-sdk/credential-provider-node@3.972.102 - https://www.npmjs.com/package/@aws-sdk/credential-provider-node/v/3.972.102 | Apache-2.0
+** @aws-sdk/credential-provider-node@3.973.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-node/v/3.973.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -5360,7 +5360,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-process@3.972.88 - https://www.npmjs.com/package/@aws-sdk/credential-provider-process/v/3.972.88 | Apache-2.0
+** @aws-sdk/credential-provider-process@3.972.91 - https://www.npmjs.com/package/@aws-sdk/credential-provider-process/v/3.972.91 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -5565,7 +5565,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-sso@3.973.32 - https://www.npmjs.com/package/@aws-sdk/credential-provider-sso/v/3.973.32 | Apache-2.0
+** @aws-sdk/credential-provider-sso@3.974.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-sso/v/3.974.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -5770,7 +5770,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-provider-web-identity@3.972.94 - https://www.npmjs.com/package/@aws-sdk/credential-provider-web-identity/v/3.972.94 | Apache-2.0
+** @aws-sdk/credential-provider-web-identity@3.973.2 - https://www.npmjs.com/package/@aws-sdk/credential-provider-web-identity/v/3.973.2 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -5975,7 +5975,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/credential-providers@3.1189.0 - https://www.npmjs.com/package/@aws-sdk/credential-providers/v/3.1189.0 | Apache-2.0
+** @aws-sdk/credential-providers@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/credential-providers/v/3.1194.0 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -6180,7 +6180,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/ec2-metadata-service@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/ec2-metadata-service/v/3.1154.0 | Apache-2.0
+** @aws-sdk/ec2-metadata-service@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/ec2-metadata-service/v/3.1194.0 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -6385,7 +6385,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/lib-storage@3.1154.0 - https://www.npmjs.com/package/@aws-sdk/lib-storage/v/3.1154.0 | Apache-2.0
+** @aws-sdk/lib-storage@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/lib-storage/v/3.1194.0 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -6590,7 +6590,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/middleware-sdk-ec2@3.972.63 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-ec2/v/3.972.63 | Apache-2.0
+** @aws-sdk/middleware-sdk-ec2@3.972.79 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-ec2/v/3.972.79 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -6795,7 +6795,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/middleware-sdk-route53@3.972.27 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-route53/v/3.972.27 | Apache-2.0
+** @aws-sdk/middleware-sdk-route53@3.972.30 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-route53/v/3.972.30 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -7001,7 +7001,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/middleware-sdk-s3@3.972.80 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-s3/v/3.972.80 | Apache-2.0
+** @aws-sdk/middleware-sdk-s3@3.972.98 - https://www.npmjs.com/package/@aws-sdk/middleware-sdk-s3/v/3.972.98 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -7207,7 +7207,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/nested-clients@3.998.7 - https://www.npmjs.com/package/@aws-sdk/nested-clients/v/3.998.7 | Apache-2.0
+** @aws-sdk/nested-clients@3.998.10 - https://www.npmjs.com/package/@aws-sdk/nested-clients/v/3.998.10 | Apache-2.0
 
 ----------------
 
@@ -7417,7 +7417,7 @@ Apache License
 
 ----------------
 
-** @aws-sdk/token-providers@3.1188.0 - https://www.npmjs.com/package/@aws-sdk/token-providers/v/3.1188.0 | Apache-2.0
+** @aws-sdk/token-providers@3.1194.0 - https://www.npmjs.com/package/@aws-sdk/token-providers/v/3.1194.0 | Apache-2.0
 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -8007,7 +8007,7 @@ Apache License
 
 ----------------
 
-** @jridgewell/resolve-uri@3.1.2 - https://www.npmjs.com/package/@jridgewell/resolve-uri/v/3.1.2 | MIT
+** @jridgewell/resolve-uri@3.1.3 - https://www.npmjs.com/package/@jridgewell/resolve-uri/v/3.1.3 | MIT
 Copyright 2019 Justin Ridgewell <jridgewell@google.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -8030,7 +8030,7 @@ SOFTWARE.
 
 ----------------
 
-** @jridgewell/sourcemap-codec@1.5.5 - https://www.npmjs.com/package/@jridgewell/sourcemap-codec/v/1.5.5 | MIT
+** @jridgewell/sourcemap-codec@1.6.0 - https://www.npmjs.com/package/@jridgewell/sourcemap-codec/v/1.6.0 | MIT
 Copyright 2024 Justin Ridgewell <justin@ridgewell.name>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -8361,7 +8361,7 @@ Apache License
 
 ----------------
 
-** @smithy/core@3.42.0 - https://www.npmjs.com/package/@smithy/core/v/3.42.0 | Apache-2.0
+** @smithy/core@3.43.3 - https://www.npmjs.com/package/@smithy/core/v/3.43.3 | Apache-2.0
                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -10740,7 +10740,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ----------------
 
-** bowser@2.14.1 - https://www.npmjs.com/package/bowser/v/2.14.1 | MIT
+** bowser@2.15.1 - https://www.npmjs.com/package/bowser/v/2.15.1 | MIT
 Copyright 2015, Dustin Diaz (the "Original Author")
 All rights reserved.
 
@@ -11185,7 +11185,7 @@ SOFTWARE.
 
 ----------------
 
-** fastq@1.20.3 - https://www.npmjs.com/package/fastq/v/1.20.3 | ISC
+** fastq@1.20.5 - https://www.npmjs.com/package/fastq/v/1.20.5 | ISC
 Copyright (c) 2015-2020, Matteo Collina <matteo.collina@gmail.com>
 
 Permission to use, copy, modify, and/or distribute this software for any
@@ -11421,7 +11421,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------
 
-** ip-address@10.7.5 - https://www.npmjs.com/package/ip-address/v/10.7.5 | MIT
+** ip-address@10.7.7 - https://www.npmjs.com/package/ip-address/v/10.7.7 | MIT
 Copyright (C) 2011 by Beau Gunderson
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -12284,7 +12284,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------
 
-** socks@2.8.10 - https://www.npmjs.com/package/socks/v/2.8.10 | MIT
+** socks@2.8.11 - https://www.npmjs.com/package/socks/v/2.8.11 | MIT
 The MIT License (MIT)
 
 Copyright (c) 2013 Josh Glazebrook
@@ -12351,7 +12351,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ----------------
 
-** table@6.10.1 - https://www.npmjs.com/package/table/v/6.10.1 | BSD-3-Clause
+** table@6.10.4 - https://www.npmjs.com/package/table/v/6.10.4 | BSD-3-Clause
 Copyright (c) 2018, Gajus Kuizinas (http://gajus.com/)
 All rights reserved.
 

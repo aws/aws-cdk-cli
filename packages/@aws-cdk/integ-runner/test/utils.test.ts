@@ -1,5 +1,5 @@
 import child_process from 'child_process';
-import { execWithSubShell, renderCommand } from '../lib/utils';
+import { execWithSubShell, renderCommand, splitFirst } from '../lib/utils';
 
 jest.mock('child_process');
 
@@ -146,5 +146,19 @@ describe('renderCommand', () => {
 
     // THEN
     expect(result).toBe('');
+  });
+});
+
+describe('splitFirst', () => {
+  test('splits on the first separator only', () => {
+    expect(splitFirst('key=a=b', '=')).toEqual(['key', 'a=b']);
+  });
+
+  test('returns undefined as the second element when the separator is missing', () => {
+    expect(splitFirst('key', '=')).toEqual(['key', undefined]);
+  });
+
+  test('keeps an empty value after a trailing separator', () => {
+    expect(splitFirst('key=', '=')).toEqual(['key', '']);
   });
 });

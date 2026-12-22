@@ -44,7 +44,7 @@ export function parseSetCookieValues(setCookieHeaders: string | string[] | undef
  * Hand-parsed rather than pulling in `cookie-parser`: the explorer needs
  * exactly one name.
  */
-export function parseCookieValue(cookieHeader: string | string[] | null | undefined): Record<string, string> {
+export function parseCookieValue(cookieHeader: string | string[] | null | undefined, only?: string): Record<string, string> {
   if (!cookieHeader) {
     return {};
   }
@@ -59,6 +59,10 @@ export function parseCookieValue(cookieHeader: string | string[] | null | undefi
     if (eq === -1) continue;
 
     const name = part.slice(0, eq).trim();
+    // Cookies on localhost are shared across ports, so the header can carry
+    // other apps' cookies. Only decode the one asked for, so a malformed
+    // unrelated value can't make the wanted cookie unreadable.
+    if (only !== undefined && name !== only) continue;
     const value = part.slice(eq + 1).trim();
 
     ret[name] = decodeURIComponent(value);

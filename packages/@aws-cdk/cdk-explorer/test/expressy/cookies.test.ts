@@ -46,6 +46,15 @@ describe('parseCookieValue', () => {
   test('skips a segment with no "=" rather than inventing a cookie', () => {
     expect(parseCookieValue('flag; session=abc')).toEqual({ session: 'abc' });
   });
+
+  test('when asked for one cookie, ignores malformed values of the others', () => {
+    // Another app on localhost can set a cookie that isn't valid percent-encoding.
+    expect(parseCookieValue('discount=50%; session=abc', 'session')).toEqual({ session: 'abc' });
+  });
+
+  test('when asked for one cookie, still rejects that cookie being malformed', () => {
+    expect(() => parseCookieValue('session=50%', 'session')).toThrow(URIError);
+  });
 });
 
 describe('serializeSetCookieValue', () => {
