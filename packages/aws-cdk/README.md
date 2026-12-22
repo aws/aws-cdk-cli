@@ -2143,6 +2143,11 @@ Some of the interesting keys that can be used in the JSON configuration files:
 }
 ```
 
+When the CLI loads a configuration file, it warns about settings with a value of the wrong type or outside the
+allowed choices, about top-level keys that look like a misspelled setting, and about keys inside `watch`, `hotswap`,
+`toolkitBucket` and `tags` that the CLI does not read. These are warnings, the command still runs. Other top-level
+keys of your own are left alone.
+
 If specified, the command in the `build` key will be executed immediately before synthesis.
 This can be used to build Lambda Functions, CDK Application code, or other assets.
 `build` cannot be specified on the command line or in the User configuration,

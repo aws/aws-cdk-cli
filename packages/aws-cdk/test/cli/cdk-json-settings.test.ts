@@ -95,10 +95,12 @@ afterEach(async () => {
  */
 async function loadConfiguration(command: string, cdkJson: object) {
   await fs.writeJson(path.join(workDir, 'cdk.json'), cdkJson);
-  const configuration = await Configuration.fromArgsAndFiles(new TestIoHost().asHelper(), {
+  const ioHost = new TestIoHost();
+  const configuration = await Configuration.fromArgsAndFiles(ioHost.asHelper(), {
     commandLineArguments: await parseCommandLineArguments([command]) as unknown as Arguments,
   });
-  return configuration.settings;
+  const warnings = ioHost.notifySpy.mock.calls.map(([msg]) => msg).filter((msg) => msg.level === 'warn').map((msg) => msg.message);
+  return { settings: configuration.settings, warnings };
 }
 
 /**
@@ -134,8 +136,9 @@ test('a value from cdk.json reaches the settings for every setting in the schema
 
   for (const name of settingNames) {
     const value = sampleValue(schema.properties![name]);
-    const settings = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
+    const { settings, warnings } = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
 
+    expect(warnings).toEqual([]);
     if (JSON.stringify(settings.get([name])) !== JSON.stringify(value)) {
       lost.push(name);
     }
@@ -147,13 +150,13 @@ test('a value from cdk.json reaches the settings for every setting in the schema
 // If one of these fails, the setting started to work for that command. Remove it from the list,
 // and add it to CDK_JSON_SETTINGS if it is not there yet.
 test.each(OVERRIDDEN_BY_COMMAND_LINE_DEFAULT)('%s in cdk.json is overridden by the default of its option for cdk %s', async (name, command, value) => {
-  const settings = await loadConfiguration(command, { [name]: value });
+  const { settings } = await loadConfiguration(command, { [name]: value });
 
   expect(settings.get([name])).not.toEqual(value);
 });
 
 test('validation in cdk.json is passed on to the app by commands other than synth', async () => {
-  const settings = await loadConfiguration('deploy', { validation: false });
+  const { settings } = await loadConfiguration('deploy', { validation: false });
 
   expect(settings.get(['validation'])).toEqual(false);
 });
@@ -171,7 +174,7 @@ test('settings that cannot be set in cdk.json are not in the schema', () => {
 });
 
 test('debug in cdk.json switches on debugging of the app', async () => {
-  const settings = await loadConfiguration('synth', { debug: true });
+  const { settings } = await loadConfiguration('synth', { debug: true });
 
   expect(settings.get(['debugApp'])).toEqual(true);
 });
@@ -183,4 +186,30 @@ test('no setting is named after a command or its alias, except the four that alr
 
   expect(commands).toContain('publishassets');
   expect(settingNames.filter((name) => commands.includes(letters(name)))).toEqual(NAMED_LIKE_A_COMMAND);
+});
+
+test('a cdk.json with problems still loads, with a warning for each problem', async () => {
+  const { settings, warnings } = await loadConfiguration('deploy', {
+    app: 'node app.js',
+    requireApproval: 'sometimes',
+    toolkitStackNam: 'MyToolkit',
+    team: 'platform',
+  });
+
+  expect(settings.get(['app'])).toEqual('node app.js');
+  expect(settings.get(['requireApproval'])).toEqual('sometimes');
+  expect(settings.get(['team'])).toEqual('platform');
+  expect(warnings).toEqual([
+    "cdk.json: 'requireApproval' should be one of 'never', 'any-change', 'broadening', 'destructive', got 'sometimes'",
+    "cdk.json: unknown key 'toolkitStackNam', did you mean 'toolkitStackName'?",
+  ]);
+});
+
+test('the user configuration is validated like cdk.json', async () => {
+  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', notices: 0 });
+
+  const { settings, warnings } = await loadConfiguration('deploy', { app: 'node app.js' });
+
+  expect(settings.get(['profile'])).toEqual('dev');
+  expect(warnings).toEqual(["~/.cdk.json: 'notices' should be of type boolean or string, got number"]);
 });

@@ -29,6 +29,11 @@ Two rules keep the schema safe to extend:
   command. `context`, `notices`, `rollback` and `watch` were settings before this rule and keep their meaning. The
   same test fails for a fifth.
 
+When the CLI loads a configuration file, `lib/cli/validate-config.ts` checks it against the generated schema and
+emits a warning with the code `CDK_CLI_W0100` for each problem. The validator is hand-written and only knows the JSON
+Schema keywords the generator emits: `type`, `enum`, `items`, `properties`, `required` and `additionalProperties`.
+If the generator starts to emit another keyword, teach the validator to check it.
+
 ### Dynamic Values
 
 Some values, such as the user's platform, cannot be computed at build time.

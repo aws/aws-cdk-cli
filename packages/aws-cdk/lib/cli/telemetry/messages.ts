@@ -19,6 +19,13 @@ export interface EventStart {
  * Private message types specific to the CLI
  */
 export const CLI_PRIVATE_IO = {
+  // Configuration files
+  CDK_CLI_W0100: make.warn({
+    code: 'CDK_CLI_W0100',
+    description: 'A setting in cdk.json or ~/.cdk.json that the CLI cannot use',
+  }),
+
+  // Telemetry
   CDK_CLI_I1000: make.trace<EventStart>({
     code: 'CDK_CLI_I1000',
     description: 'Cloud Execution is starting',
