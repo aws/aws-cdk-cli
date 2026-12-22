@@ -15,9 +15,10 @@ built.
 ### Settings in `cdk.json`
 
 The same generator writes `schema/cdk-config.schema.json`, the JSON Schema for `cdk.json` and `~/.cdk.json`.
-The schema only has the settings listed in `lib/cli/cdk-json-settings.ts`. Each entry names the option in
-`lib/cli/cli-config.ts` that the setting gets its type, description and choices from. When you make an option
-configurable in `cdk.json` (by reading it through `configuration.settings`), add it to that table.
+The schema only has the settings listed in `lib/cli/cdk-json-settings.ts`. Most entries name the option in
+`lib/cli/cli-config.ts` that the setting gets its type, description and choices from, the others have a hand-written
+schema. When you make an option configurable in `cdk.json` (by reading it through `configuration.settings`), add it
+to that table.
 `test/cli/cdk-json-settings.test.ts` fails if a setting that `commandLineArgumentsToSettings` produces is neither in
 the table nor listed there as a setting `cdk.json` cannot set.
 
