@@ -10,6 +10,7 @@ import {
   BatchDeleteImageCommand,
   BatchGetImageCommand,
   DescribeImagesCommand,
+  InvalidParameterException,
   ListImagesCommand,
   PutImageCommand,
 } from '@aws-sdk/client-ecr';
@@ -752,6 +753,134 @@ describe('ECR Garbage Collection', () => {
         { imageDigest: 'digest3' },
       ],
     });
+  });
+
+  test('lists images again when ECR rejects an expired nextToken', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({ // default response
+      imageIds: [
+        { imageDigest: 'digest1', imageTag: 'pqrst' },
+      ],
+      nextToken: 'nextToken',
+    }).on(ListImagesCommand, { // response when nextToken is provided
+      repositoryName: 'REPO_NAME',
+      nextToken: 'nextToken',
+    }).resolvesOnce({ // counting the images
+      imageIds: [
+        { imageDigest: 'digest2', imageTag: 'fghij' },
+      ],
+    }).rejectsOnce(new InvalidParameterException({ // the token has expired
+      message: "Invalid parameter at 'NextToken' failed to satisfy constraint: 'Invalid next token provided'",
+      $metadata: {},
+    })).resolves({
+      imageIds: [
+        { imageDigest: 'digest2', imageTag: 'fghij' },
+      ],
+    });
+    ecrClient.on(BatchGetImageCommand).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest1' } },
+      ],
+    }).resolvesOnce({
+      images: [
+        { imageId: { imageDigest: 'digest2' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest1', imageTags: ['pqrst'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 100 },
+      ],
+    }).resolvesOnce({
+      imageDetails: [
+        { imageDigest: 'digest2', imageTags: ['fghij'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    // 2 calls to count the images, 2 until the token is rejected, 2 after listing again
+    expect(ecrClient).toHaveReceivedCommandTimes(ListImagesCommand, 6);
+
+    // digest1 was read before the listing was restarted, so it is not described again
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 2);
+    expect(ecrClient).toHaveReceivedNthSpecificCommandWith(1, DescribeImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [{ imageDigest: 'digest1' }],
+    });
+    expect(ecrClient).toHaveReceivedNthSpecificCommandWith(2, DescribeImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [{ imageDigest: 'digest2' }],
+    });
+
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchDeleteImageCommand, 1);
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [
+        { imageDigest: 'digest1' },
+        { imageDigest: 'digest2' },
+      ],
+    });
+  });
+
+  test('does not list images again for other listImages errors', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({ // default response
+      imageIds: [
+        { imageDigest: 'digest1', imageTag: 'pqrst' },
+      ],
+      nextToken: 'nextToken',
+    }).on(ListImagesCommand, { // response when nextToken is provided
+      repositoryName: 'REPO_NAME',
+      nextToken: 'nextToken',
+    }).resolvesOnce({ // counting the images
+      imageIds: [],
+    }).rejects(new InvalidParameterException({
+      message: "Invalid parameter at 'maxResults' failed to satisfy constraint",
+      $metadata: {},
+    }));
+    ecrClient.on(BatchGetImageCommand).resolves({
+      images: [
+        { imageId: { imageDigest: 'digest1' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolves({
+      imageDetails: [
+        { imageDigest: 'digest1', imageTags: ['pqrst'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/maxResults/);
+    expect(ecrClient).toHaveReceivedCommandTimes(ListImagesCommand, 4);
   });
 });
 
