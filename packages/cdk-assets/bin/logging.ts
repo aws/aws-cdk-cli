@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { EventType } from '@aws-cdk/cdk-assets-lib';
 
 export type LogLevel = 'verbose' | 'info' | 'error';
 let logThreshold: LogLevel = 'info';
@@ -16,6 +17,15 @@ const LOG_LEVELS: Record<LogLevel, number> = {
 
 export function setLogThreshold(threshold: LogLevel) {
   logThreshold = threshold;
+}
+
+/**
+ * Shell open, stdout and close events go to stdout; everything else goes to stderr.
+ */
+export function progressStream(type: EventType): 'stdout' | 'stderr' {
+  return [EventType.SHELL_OPEN, EventType.SHELL_STDOUT, EventType.SHELL_CLOSE].includes(type)
+    ? 'stdout'
+    : 'stderr';
 }
 
 export function log(level: LogLevel, message: string, stream?: 'stdout' | 'stderr') {

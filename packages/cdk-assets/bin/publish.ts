@@ -10,7 +10,7 @@ import {
   DestinationPattern,
 } from '@aws-cdk/cdk-assets-lib';
 import type { LogLevel } from './logging';
-import { log } from './logging';
+import { log, progressStream } from './logging';
 
 export async function publish(args: { path: string; assets?: string[]; profile?: string }) {
   let manifest = AssetManifest.fromPath(args.path);
@@ -58,7 +58,7 @@ const EVENT_TO_LEVEL: Record<EventType, LogLevel> = {
 
 class ConsoleProgress implements IPublishProgressListener {
   public onPublishEvent(type: EventType, event: IPublishProgress): void {
-    const stream = ['open', 'data_stdout', 'close'].includes(type) ? 'stdout' : 'stderr';
+    const stream = progressStream(type);
     log(EVENT_TO_LEVEL[type], `[${event.percentComplete}%] ${type}: ${event.message}`, stream);
   }
 }
