@@ -2149,6 +2149,36 @@ This can be used to build Lambda Functions, CDK Application code, or other asset
 and must be specified in the Project configuration. The command specified
 in `build` will be executed by the "watch" process before deployment.
 
+#### JSON Schema
+
+The CLI ships a [JSON Schema](https://json-schema.org/) for the JSON configuration files. Reference it with the
+`$schema` key to get completion and validation in your editor. `cdk init` adds the key to new projects.
+
+```json
+{
+  "$schema": "./node_modules/aws-cdk/schema/cdk-config.schema.json",
+  "app": "node bin/main.js"
+}
+```
+
+Projects that do not install the CLI into `node_modules` can reference the schema of a CLI release instead:
+`https://cdn.jsdelivr.net/npm/aws-cdk@<version>/schema/cdk-config.schema.json`. The address names the release, so
+the schema behind it does not change. Edit the version to get the schema of a newer CLI.
+
+The schema lists the settings the CLI reads from a configuration file today. It changes with these rules:
+
+- A setting the CLI reads keeps working. A setting the CLI stops reading stays in the schema, with a description
+  that starts with `DEPRECATED.`.
+- Any release can add a setting, add a choice to a setting, or accept another type for a setting.
+- The names of the CLI commands, such as `deploy` or `synth`, are reserved as top-level keys for settings of that
+  command, which a later release can add. `context`, `notices`, `rollback` and `watch` are settings today and keep
+  their meaning. Do not use the name of a command for a key of your own.
+- Other top-level keys of your own stay valid.
+
+These are not the rules of the
+[cloud assembly schema](https://github.com/aws/aws-cdk-cli/blob/main/packages/%40aws-cdk/cloud-assembly-schema/README.md),
+where every change is a new major version.
+
 ### Environment
 
 The following environment variables affect aws-cdk:
