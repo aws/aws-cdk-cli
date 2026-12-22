@@ -11,6 +11,7 @@ updates:
     labels:
       - auto-approve
     ignore:
+      - dependency-name: "@aws-cdk-testing/cli-bench"
       - dependency-name: "@aws-cdk-testing/cli-integ"
       - dependency-name: "@aws-cdk/cdk-assets-lib"
       - dependency-name: "@aws-cdk/cdk-explorer"
@@ -28,6 +29,7 @@ updates:
       - dependency-name: cdk-assets
     directories:
       - /
+      - /packages/@aws-cdk-testing/cli-bench
       - /packages/@aws-cdk-testing/cli-integ
       - /packages/@aws-cdk/cdk-assets-lib
       - /packages/@aws-cdk/cdk-explorer

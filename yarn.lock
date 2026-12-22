@@ -5,7 +5,48 @@ __metadata:
   version: 10
   cacheKey: 10c0
 
-"@aws-cdk-testing/cli-integ@workspace:packages/@aws-cdk-testing/cli-integ":
+"@aws-cdk-testing/cli-bench@workspace:packages/@aws-cdk-testing/cli-bench":
+  version: 0.0.0-use.local
+  resolution: "@aws-cdk-testing/cli-bench@workspace:packages/@aws-cdk-testing/cli-bench"
+  dependencies:
+    "@aws-cdk-testing/cli-integ": "npm:^0.0.0"
+    "@aws-cdk/yarn-cling": "npm:^0.0.0"
+    "@cdklabs/eslint-plugin": "npm:^2.0.30"
+    "@stylistic/eslint-plugin": "npm:^3"
+    "@types/fs-extra": "npm:^11"
+    "@types/jest": "npm:^29.5.14"
+    "@types/node": "npm:^22"
+    "@types/semver": "npm:^7"
+    "@types/yargs": "npm:^16"
+    "@typescript-eslint/eslint-plugin": "npm:^8"
+    "@typescript-eslint/parser": "npm:^8"
+    constructs: "npm:^10.0.0"
+    eslint: "npm:^9"
+    eslint-config-prettier: "npm:^10.2.0"
+    eslint-import-resolver-typescript: "npm:^4.4.6"
+    eslint-plugin-import: "npm:^2.32.0"
+    eslint-plugin-jest: "npm:^29.17.4"
+    eslint-plugin-jsdoc: "npm:^62.9.0"
+    eslint-plugin-prettier: "npm:^4.2.5"
+    fs-extra: "npm:^11"
+    jest: "npm:^29.7.0"
+    jest-junit: "npm:^16"
+    jsonschema: "npm:^1.5.0"
+    nx: "npm:^22.7.12"
+    prettier: "npm:^2.8"
+    projen: "npm:^0.105.31"
+    semver: "npm:^7"
+    ts-jest: "npm:^29.4.11"
+    tsx: "npm:*"
+    typescript: "npm:5.9"
+    typescript-json-schema: "npm:^0.68.0"
+    yargs: "npm:^16"
+  bin:
+    run-bench: bin/run-bench
+  languageName: unknown
+  linkType: soft
+
+"@aws-cdk-testing/cli-integ@npm:^0.0.0, @aws-cdk-testing/cli-integ@workspace:packages/@aws-cdk-testing/cli-integ":
   version: 0.0.0-use.local
   resolution: "@aws-cdk-testing/cli-integ@workspace:packages/@aws-cdk-testing/cli-integ"
   dependencies:
@@ -15376,6 +15417,21 @@ __metadata:
   version: 2.8.1
   resolution: "tslib@npm:2.8.1"
   checksum: 10c0/9c4759110a19c53f992d9aae23aac5ced636e99887b51b9e61def52611732872ff7668757d4e4c61f19691e36f4da981cd9485e869b4a7408d689f6bf1f14e62
+  languageName: node
+  linkType: hard
+
+"tsx@npm:*":
+  version: 4.23.16
+  resolution: "tsx@npm:4.23.16"
+  dependencies:
+    esbuild: "npm:~0.28.0"
+    fsevents: "npm:~2.3.3"
+  dependenciesMeta:
+    fsevents:
+      optional: true
+  bin:
+    tsx: dist/cli.mjs
+  checksum: 10c0/6ed1322e3ddcf7bbed66c8a70ae80fb7408a70611ac2b92211b6de0e23fc1c4baed1c82af5aac8b88541faa0a4961bd51c6b57582d6dac65e9c40cfe5a8fdfad
   languageName: node
   linkType: hard
 

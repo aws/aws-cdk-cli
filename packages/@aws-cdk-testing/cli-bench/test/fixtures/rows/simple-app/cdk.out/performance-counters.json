@@ -1,0 +1,30 @@
+{
+  "counters": {
+    "phase:Synthesis": 445,
+    "phase:Synthesis(cnt)": 1,
+    "validateTemplates": 419,
+    "validateTemplates(cnt)": 1,
+    "phase:Load": 84,
+    "phase:Load(cnt)": 1,
+    "CloudFormationValidate.validate": 58,
+    "CloudFormationValidate.validate(cnt)": 1,
+    "phase:Construction": 44,
+    "phase:Construction(cnt)": 1,
+    "fs.readFileSync": 16,
+    "fs.readFileSync(cnt)": 228,
+    "fs.realpathSync": 8,
+    "fs.realpathSync(cnt)": 334,
+    "Stack.resolve": 2,
+    "Stack.resolve(cnt)": 66,
+    "fs.existsSync": 0,
+    "fs.existsSync(cnt)": 2,
+    "fs.statSync": 0,
+    "fs.statSync(cnt)": 1,
+    "fs.writeFileSync": 0,
+    "fs.writeFileSync(cnt)": 7,
+    "CloudFormationValidate.diagnostics": 0,
+    "CloudFormationValidate.diagnostics(cnt)": 0,
+    "count:Constructs": 0,
+    "count:Constructs(cnt)": 11
+  }
+}

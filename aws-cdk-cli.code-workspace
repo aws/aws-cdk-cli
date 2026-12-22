@@ -6,6 +6,9 @@
       "name": "<root>"
     },
     {
+      "path": "packages/@aws-cdk-testing/cli-bench"
+    },
+    {
       "path": "packages/@aws-cdk-testing/cli-integ"
     },
     {
