@@ -1,4 +1,4 @@
-import { deltaPct, median, percentile, spread } from '../lib/stats';
+import { deltaPct, median, percentile, slope, spread } from '../lib/stats';
 
 test('median of odd and even length arrays, order independent', () => {
   expect(median([5, 1, 3])).toEqual(3);
@@ -23,6 +23,17 @@ test('deltaPct is the change from base to head in percent', () => {
 
 test('statistics of no values are rejected', () => {
   expect(() => median([])).toThrow(/no values/);
+});
+
+test('slope is the least-squares fit of y over x', () => {
+  // y = 2x + 1 with residuals +1, -2, +1 around it
+  expect(slope([[0, 2], [1, 1], [2, 6]])).toBeCloseTo(2);
+  expect(slope([[10, 5], [50, 5], [1000, 5]])).toEqual(0);
+});
+
+test('slope needs two different x values', () => {
+  expect(slope([[10, 1], [10, 3]])).toBeUndefined();
+  expect(slope([])).toBeUndefined();
 });
 
 test('median sorts numerically and ignores one outlier', () => {

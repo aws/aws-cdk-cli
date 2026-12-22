@@ -1,0 +1,28 @@
+{
+  "Parameters": {
+    "RetentionDays": { "Type": "Number", "Default": 7 }
+  },
+  "Resources": {
+    "AuditBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "LifecycleConfiguration": {
+          "Rules": [{ "Status": "Enabled", "ExpirationInDays": { "Ref": "RetentionDays" } }]
+        }
+      }
+    },
+    "AuditQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": { "MessageRetentionPeriod": 1209600 }
+    },
+    "AuditTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "Subscription": [{ "Protocol": "sqs", "Endpoint": { "Fn::GetAtt": ["AuditQueue", "Arn"] } }]
+      }
+    }
+  },
+  "Outputs": {
+    "AuditBucketArn": { "Value": { "Fn::GetAtt": ["AuditBucket", "Arn"] } }
+  }
+}
