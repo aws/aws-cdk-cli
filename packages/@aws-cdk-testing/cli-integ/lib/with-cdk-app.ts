@@ -28,18 +28,6 @@ import { findYarnPackages } from './yarn';
 export const DEFAULT_TEST_TIMEOUT_S = 20 * 60;
 export const EXTENDED_TEST_TIMEOUT_S = 30 * 60;
 
-/**
- * Spread into the `modEnv` of a cdk command that must send telemetry to an endpoint, or that tests
- * the default telemetry setting.
- *
- * `cdkShellEnv()` turns network telemetry off for every cdk command. This unsets that variable again:
- * a normal spawn does not pass a variable whose value is `undefined`. A `tty` or `interact` spawn
- * passes the string 'undefined' instead, which the CLI also reads as not disabled.
- */
-export const CLI_TELEMETRY_NOT_DISABLED = {
-  CDK_DISABLE_CLI_TELEMETRY: undefined,
-} as const;
-
 export interface CdkAppContextOptions {
   /**
    * Configure the AWS context of the app.
@@ -826,10 +814,6 @@ export class TestFixture extends ShellHelper {
       TESTING_CDK: 'true',
       // In these tests we want to make a distinction between stdout and sterr
       CI: 'false',
-      // Because of CI=false, telemetry from these runs would be counted as interactive use. Don't
-      // send it. '--telemetry-file' still works; tests that need the network sink opt back in with
-      // CLI_TELEMETRY_NOT_DISABLED.
-      CDK_DISABLE_CLI_TELEMETRY: 'true',
       ...awsCreds,
       // Point at a non-default endpoint, like a local emulator, if the clients use one
       ...this.aws.endpointEnv(),

@@ -1,5 +1,5 @@
 import { TELEMETRY_QUIET_PERIOD_MS } from './constants';
-import { CLI_TELEMETRY_NOT_DISABLED, integTest, sleep, withDefaultFixture } from '../../lib';
+import { integTest, sleep, withDefaultFixture } from '../../lib';
 import { startTelemetryEndpoint } from '../../lib/telemetry-endpoint';
 
 /**
@@ -22,7 +22,6 @@ integTest(
     try {
       await fixture.cdk(['cli-telemetry', '--disable'], {
         modEnv: {
-          ...CLI_TELEMETRY_NOT_DISABLED,
           CDK_HOME: fixture.integTestDir,
           TELEMETRY_ENDPOINT: endpoint.url,
         },
@@ -33,9 +32,6 @@ integTest(
           fixture.fullStackName('test-1'),
         ],
         modEnv: {
-          // Otherwise the harness's environment variable is what suppresses the POST, not the
-          // persisted setting
-          ...CLI_TELEMETRY_NOT_DISABLED,
           CDK_HOME: fixture.integTestDir,
           TELEMETRY_ENDPOINT: endpoint.url,
           NODE_EXTRA_CA_CERTS: endpoint.caBundlePath,

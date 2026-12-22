@@ -1,4 +1,4 @@
-import { CLI_TELEMETRY_NOT_DISABLED, integTest, withDefaultFixture } from '../../lib';
+import { integTest, withDefaultFixture } from '../../lib';
 import { startBlackHoleEndpoint } from '../../lib/telemetry-endpoint';
 
 /**
@@ -61,13 +61,13 @@ integTest(
   withDefaultFixture(async (fixture) => {
     const blackHole = await startBlackHoleEndpoint();
 
-    const timeSynth = async (modEnv: Record<string, string | undefined>): Promise<number> => {
+    const timeSynth = async (modEnv: Record<string, string>): Promise<number> => {
       const start = Date.now();
       await fixture.cdkSynth({ options: [fixture.fullStackName('test-1')], modEnv });
       return Date.now() - start;
     };
 
-    const fastest = async (modEnv: Record<string, string | undefined>): Promise<number> => {
+    const fastest = async (modEnv: Record<string, string>): Promise<number> => {
       const timings: number[] = [];
       for (let i = 0; i < RUNS; i++) {
         timings.push(await timeSynth(modEnv));
@@ -81,7 +81,6 @@ integTest(
 
       // The same synth, with telemetry pointed at the black hole.
       const blackHoleMs = await fastest({
-        ...CLI_TELEMETRY_NOT_DISABLED,
         CDK_HOME: fixture.integTestDir,
         TELEMETRY_ENDPOINT: blackHole.url,
       });

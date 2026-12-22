@@ -1,4 +1,4 @@
-import { CLI_TELEMETRY_NOT_DISABLED, integTest, withDefaultFixture } from '../../lib';
+import { integTest, withDefaultFixture } from '../../lib';
 import { startTelemetryEndpoint } from '../../lib/telemetry-endpoint';
 
 /**
@@ -30,7 +30,6 @@ integTest(
           fixture.fullStackName('test-1'),
         ],
         modEnv: {
-          ...CLI_TELEMETRY_NOT_DISABLED,
           CDK_HOME: fixture.integTestDir,
           TELEMETRY_ENDPOINT: endpoint.url,
           NODE_EXTRA_CA_CERTS: endpoint.caBundlePath,

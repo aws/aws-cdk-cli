@@ -1,7 +1,7 @@
 import * as https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import * as mockttp from 'mockttp';
-import { CLI_TELEMETRY_NOT_DISABLED, integTest, withDefaultFixture } from '../../lib';
+import { integTest, withDefaultFixture } from '../../lib';
 import { startProxyServer } from '../../lib/proxy';
 import { waitFor } from '../../lib/telemetry-endpoint';
 
@@ -44,7 +44,6 @@ integTest(
           '--ca-bundle-path', proxyServer.certPath,
         ],
         modEnv: {
-          ...CLI_TELEMETRY_NOT_DISABLED,
           CDK_HOME: fixture.integTestDir,
           TELEMETRY_ENDPOINT: telemetryEndpoint,
         },
