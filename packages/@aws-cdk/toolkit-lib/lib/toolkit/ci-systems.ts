@@ -6,9 +6,10 @@
 // - `isCI()`: should we behave as in CI? This is a setting, and an explicit
 //   `CI` variable has the last word. It decides how we behave, like where
 //   output is written.
-// - `runsInCiEnvironment()`: are we running in CI? This is a fact about the
-//   environment, and `CI=false` does not switch it off on a CI system that we
-//   detect. It is what we report, like in telemetry.
+// - `runsInCiEnvironment()`: are we running in CI? For reporting only. This is
+//   a fact about the environment, and `CI=false` does not switch it off on a
+//   CI system that we detect. It is what we report in telemetry and the user
+//   agent, and it never changes how we behave.
 
 interface CiSystem {
   /**
@@ -156,14 +157,13 @@ export function isCI(): boolean {
 /**
  * Whether the current process is running in a CI environment
  *
+ * For reporting only: telemetry and the user agent say where we are running.
+ * Do not use this to decide how to behave: use `isCI()`.
+ *
  * This is a fact about the environment. `CI=false` does not switch it off on
  * a CI system that we detect: `CI=false` on CodeBuild is still CodeBuild, and
  * returns `true`. A truthy `CI` variable also counts, because that is how CI
  * systems that we don't detect announce themselves.
- *
- * Use this to report where we are running: telemetry, the user agent.
- *
- * Do not use this to decide how to behave: use `isCI()`.
  */
 export function runsInCiEnvironment(): boolean {
   return detectCiSystem() !== undefined || ciVariable() === true;
