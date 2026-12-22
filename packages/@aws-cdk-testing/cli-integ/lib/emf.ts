@@ -13,32 +13,27 @@ export function emitVersionsEmf(versions: Versions) {
 }
 
 export function createVersionsEmf(versions: Versions) {
-  const emf = {
-    _aws: {
-      Timestamp: Date.now(),
-      CloudWatchMetrics: [{
-        Namespace: 'CDK/CLIInteg',
-        Dimensions: [['ProjectName']],
-        Metrics: [
-          { Name: 'CliVersion' },
-          { Name: 'LibraryVersion' },
-          { Name: 'ToolkitLibVersion' },
-          { Name: 'CdkAssetsVersion' },
-          { Name: 'TestsVersion' },
-        ],
-      }],
+  return createEmf({
+    namespace: 'CDK/CLIInteg',
+    dimensions: [['ProjectName']],
+    properties: {
+      ProjectName: process.env.CODEBUILD_BUILD_ID?.split(':')[0] ?? 'unknown',
     },
-    // Dimensions
-    ProjectName: process.env.CODEBUILD_BUILD_ID?.split(':')[0] ?? 'unknown',
-    // Metrics
-    CliVersion: scalarizeVersion(versions.cli),
-    LibraryVersion: scalarizeVersion(versions.library),
-    ToolkitLibVersion: scalarizeVersion(versions.toolkitLib),
-    CdkAssetsVersion: scalarizeVersion(versions.cdkAssets),
-    TestsVersion: scalarizeVersion(versions.tests),
+    metrics: [
+      { name: 'CliVersion', value: scalarizeVersion(versions.cli) },
+      { name: 'LibraryVersion', value: scalarizeVersion(versions.library) },
+      { name: 'ToolkitLibVersion', value: scalarizeVersion(versions.toolkitLib) },
+      { name: 'CdkAssetsVersion', value: scalarizeVersion(versions.cdkAssets) },
+      { name: 'TestsVersion', value: scalarizeVersion(versions.tests) },
+    ],
+  }) as EmfLine & {
+    readonly ProjectName: string;
+    readonly CliVersion: number;
+    readonly LibraryVersion: number;
+    readonly ToolkitLibVersion: number;
+    readonly CdkAssetsVersion: number;
+    readonly TestsVersion: number;
   };
-
-  return emf;
 
   function scalarizeVersion(version: string): number {
     const parts = version.match(/(\d+)\.(\d+)\.(\d+)/);
@@ -61,4 +56,58 @@ export interface Versions {
   readonly toolkitLib: string;
   readonly cdkAssets: string;
   readonly tests: string;
+}
+
+export interface EmfMetric {
+  readonly name: string;
+  /** A CloudWatch unit, e.g. 'Milliseconds' */
+  readonly unit?: string;
+  /** An array holds one value per observation, so CloudWatch can compute percentiles */
+  readonly value: number | number[];
+}
+
+export interface EmfEvent {
+  readonly namespace: string;
+  /** Dimension sets: each one is a list of property names */
+  readonly dimensions: string[][];
+  /** Dimension values and any other string properties */
+  readonly properties: Record<string, string>;
+  readonly metrics: EmfMetric[];
+  /** Milliseconds since the epoch; defaults to now */
+  readonly timestamp?: number;
+}
+
+/**
+ * An event in CloudWatch embedded metric format
+ */
+export interface EmfLine {
+  readonly _aws: {
+    readonly Timestamp: number;
+    readonly CloudWatchMetrics: Array<{
+      readonly Namespace: string;
+      readonly Dimensions: string[][];
+      readonly Metrics: Array<{ readonly Name: string; readonly Unit?: string }>;
+    }>;
+  };
+  /** The properties and metric values, by name */
+  readonly [name: string]: unknown;
+}
+
+/**
+ * Build an event in CloudWatch embedded metric format. Logged as one JSON line,
+ * CloudWatch turns it into metric data.
+ */
+export function createEmf(event: EmfEvent): EmfLine {
+  return {
+    _aws: {
+      Timestamp: event.timestamp ?? Date.now(),
+      CloudWatchMetrics: [{
+        Namespace: event.namespace,
+        Dimensions: event.dimensions,
+        Metrics: event.metrics.map(m => (m.unit ? { Name: m.name, Unit: m.unit } : { Name: m.name })),
+      }],
+    },
+    ...event.properties,
+    ...Object.fromEntries(event.metrics.map(m => [m.name, m.value])),
+  };
 }

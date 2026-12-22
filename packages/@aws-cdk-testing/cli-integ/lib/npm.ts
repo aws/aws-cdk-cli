@@ -5,11 +5,21 @@ import { shell } from './shell';
 
 const MINIMUM_VERSION = '3.9';
 
-export async function npmMostRecentMatching(packageName: string, range: string) {
-  const output = JSON.parse(await shell(['node', require.resolve('npm'), '--silent', 'view', `${packageName}@${range}`, 'version', '--json'], {
+/**
+ * `npm view <spec> <fields...> --json`, parsed
+ *
+ * A spec that matches several versions gives an array with one entry per version. npm unwraps each
+ * entry with a single field to that field's value, and the array itself when it has one entry.
+ */
+export async function npmView(spec: string, fields: string[]): Promise<unknown> {
+  return JSON.parse(await shell(['node', require.resolve('npm'), '--silent', 'view', spec, ...fields, '--json'], {
     show: 'error',
     captureStderr: false,
   }));
+}
+
+export async function npmMostRecentMatching(packageName: string, range: string) {
+  const output = await npmView(`${packageName}@${range}`, ['version']);
 
   if (typeof output === 'string') {
     return output;
@@ -24,6 +34,18 @@ export async function npmMostRecentMatching(packageName: string, range: string) 
   // Otherwise an array that may or may not be sorted. Sort it then get the top one.
   output.sort((a: string, b: string) => semver.compare(a, b));
   return output[output.length - 1];
+}
+
+/**
+ * Install packages into `<dir>/node_modules`, with the npm this package depends on
+ */
+export async function npmInstall(dir: string, packages: string[]) {
+  // Without --prefix, npm installs into the nearest parent directory that has a package.json or node_modules
+  await shell(['node', require.resolve('npm'), 'install', '--prefix', dir, ...packages], {
+    cwd: dir,
+    show: 'error',
+    outputs: [process.stderr],
+  });
 }
 
 export async function npmQueryInstalledVersion(packageName: string, dir: string) {
