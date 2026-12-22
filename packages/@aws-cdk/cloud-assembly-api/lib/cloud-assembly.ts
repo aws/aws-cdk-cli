@@ -538,6 +538,9 @@ function ignore(_x: any) {
  * Turn the given optional output directory into a fixed output directory
  */
 function determineOutputDirectory(outdir?: string) {
+  if (outdir === '') {
+    throw new CloudAssemblyError('outdir cannot be an empty string. Leave it undefined to use a temporary directory.');
+  }
   if (outdir) {
     return outdir;
   }
