@@ -545,7 +545,7 @@ function determineOutputDirectory(outdir?: string) {
   // Make a temporary directory; clean it up automatically if this is done for testing.
   const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cdk.out'));
   TEMPORARY_ASSEMBLY_DIRS.push(tmpDir);
-  return outdir ?? tmpDir;
+  return tmpDir;
 }
 
 function ensureDirSync(dir: string) {
