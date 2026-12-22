@@ -1,0 +1,150 @@
+[
+  {
+    "event": {
+      "command": {
+        "path": [
+          "synth"
+        ],
+        "parameters": {
+          "notices": false,
+          "lookups": false,
+          "context": "<redacted>",
+          "telemetry-file": "<redacted>",
+          "ignore-errors": false,
+          "verbose": false,
+          "debug": false,
+          "debug-app": false,
+          "debug-cli": false,
+          "staging": true,
+          "no-color": false,
+          "ci": false,
+          "unstable": "<redacted>",
+          "yes": false,
+          "validation": true,
+          "quiet": false,
+          "json": false
+        },
+        "config": {
+          "context": {}
+        }
+      },
+      "state": "SUCCEEDED",
+      "eventType": "SYNTH"
+    },
+    "identifiers": {
+      "installationId": "e707fb9c-f03f-44a3-897c-19c249eaf54b",
+      "sessionId": "4f6d5bd5-1a08-4798-ac4f-8466a6b05a29",
+      "telemetryVersion": "2.0",
+      "cdkCliVersion": "0.0.0",
+      "cdkLibraryVersion": "2.277.0",
+      "region": "us-east-1",
+      "eventId": "4f6d5bd5-1a08-4798-ac4f-8466a6b05a29:1",
+      "timestamp": "2026-11-24T05:41:10.033Z"
+    },
+    "environment": {
+      "ci": false,
+      "os": {
+        "platform": "linux",
+        "release": "node"
+      },
+      "nodeVersion": "v24.16.0"
+    },
+    "project": {},
+    "duration": {
+      "total": 847
+    },
+    "counters": {
+      "phase:Synthesis": 445,
+      "phase:Synthesis(cnt)": 1,
+      "validateTemplates": 419,
+      "validateTemplates(cnt)": 1,
+      "phase:Load": 84,
+      "phase:Load(cnt)": 1,
+      "CloudFormationValidate.validate": 58,
+      "CloudFormationValidate.validate(cnt)": 1,
+      "phase:Construction": 44,
+      "phase:Construction(cnt)": 1,
+      "fs.readFileSync": 16,
+      "fs.readFileSync(cnt)": 228,
+      "fs.realpathSync": 8,
+      "fs.realpathSync(cnt)": 334,
+      "Stack.resolve": 2,
+      "Stack.resolve(cnt)": 66,
+      "fs.existsSync": 0,
+      "fs.existsSync(cnt)": 2,
+      "fs.statSync": 0,
+      "fs.statSync(cnt)": 1,
+      "fs.writeFileSync": 0,
+      "fs.writeFileSync(cnt)": 7,
+      "CloudFormationValidate.diagnostics": 0,
+      "CloudFormationValidate.diagnostics(cnt)": 0,
+      "count:Constructs": 0,
+      "count:Constructs(cnt)": 11,
+      "stacks": 1,
+      "assemblies": 1,
+      "errorAnns": 0,
+      "warnings": 0
+    }
+  },
+  {
+    "event": {
+      "command": {
+        "path": [
+          "synth"
+        ],
+        "parameters": {
+          "notices": false,
+          "lookups": false,
+          "context": "<redacted>",
+          "telemetry-file": "<redacted>",
+          "ignore-errors": false,
+          "verbose": false,
+          "debug": false,
+          "debug-app": false,
+          "debug-cli": false,
+          "staging": true,
+          "no-color": false,
+          "ci": false,
+          "unstable": "<redacted>",
+          "yes": false,
+          "validation": true,
+          "quiet": false,
+          "json": false
+        },
+        "config": {
+          "context": {}
+        }
+      },
+      "state": "SUCCEEDED",
+      "eventType": "INVOKE"
+    },
+    "identifiers": {
+      "installationId": "e707fb9c-f03f-44a3-897c-19c249eaf54b",
+      "sessionId": "4f6d5bd5-1a08-4798-ac4f-8466a6b05a29",
+      "telemetryVersion": "2.0",
+      "cdkCliVersion": "0.0.0",
+      "cdkLibraryVersion": "2.277.0",
+      "region": "us-east-1",
+      "eventId": "4f6d5bd5-1a08-4798-ac4f-8466a6b05a29:2",
+      "timestamp": "2026-11-24T05:41:10.041Z"
+    },
+    "environment": {
+      "ci": false,
+      "os": {
+        "platform": "linux",
+        "release": "node"
+      },
+      "nodeVersion": "v24.16.0"
+    },
+    "project": {},
+    "duration": {
+      "total": 858
+    },
+    "counters": {
+      "load_ms": 903,
+      "load_cnt": 1,
+      "init_ms": 18,
+      "init_cnt": 1
+    }
+  }
+]

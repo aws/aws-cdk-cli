@@ -1849,6 +1849,80 @@ new NpmPublishAfter(repoProject, cliInteg, [cli]);
 
 // #endregion
 //////////////////////////////////////////////////////////////////////
+// #region @aws-cdk-testing/cli-bench
+
+const cliBench = configureProject(
+  new yarn.TypeScriptWorkspace({
+    // Not published yet: a later PR removes `private` once the corpus is in and npm trusted publishing is set up
+    ...genericCdkProps({ private: true }),
+    parent: repo,
+    name: '@aws-cdk-testing/cli-bench',
+    description: 'Synth benchmarks for the AWS CDK CLI',
+
+    // A new package with no version history: start at 1.x and stay there
+    // (neverMajor), like cli-integ stays at 3.x. RC versions for testing.
+    majorVersion: 1,
+    nextVersionCommand: 'tsx ../../../projenrc/next-version.ts neverMajor maybeRc',
+
+    // Like cli-integ: release on any change in this directory, the nightly canary installs the latest release.
+    releasableCommits: pj.ReleasableCommits.exec('git log --no-merges --oneline $LATEST_TAG..HEAD -- .'),
+
+    srcdir: '.',
+    libdir: '.',
+    deps: [
+      cliInteg,
+      'fs-extra@^11',
+      'jsonschema@^1.5.0',
+      'semver@^7',
+      'yargs@^16',
+      // Jest is a runtime dependency here, like in cli-integ: run-bench calls jest.run()
+      'jest@^29',
+    ],
+    devDeps: [
+      yarnCling,
+      '@types/fs-extra@^11',
+      '@types/semver@^7',
+      '@types/yargs@^16',
+      'typescript-json-schema@^0.68.0',
+      'tsx',
+    ],
+    bin: {
+      'run-bench': 'bin/run-bench',
+    },
+    tsconfig: {
+      compilerOptions: {
+        ...defaultTsOptions,
+        target: 'es2022',
+        lib: ['es2022', 'esnext.disposable', 'dom'],
+      },
+      include: ['**/*.ts'],
+      exclude: ['resources/**/*'],
+    },
+    jestOptions: jestOptionsForProject({}),
+  }),
+);
+cliBench.eslint?.addIgnorePattern('resources/**/*.ts');
+
+for (const compiledDir of ['benchmarks', 'test', 'lib', 'build-tools']) {
+  cliBench.gitignore.addPatterns(`${compiledDir}/**/*.js`);
+  cliBench.gitignore.addPatterns(`${compiledDir}/**/*.d.ts`);
+}
+// The probe preload is hand-written JS, not compiled
+cliBench.gitignore.addPatterns('!resources/**/*.js', '!lib/probe/probe.js');
+cliBench.npmignore?.addPatterns('!resources/**/*');
+
+// The results schema is generated from the ResultsFile type, like cloud-assembly-schema's
+cliBench.preCompileTask.spawn(cliBench.addTask('update-schema', {
+  description: 'Generate schema/results.schema.json from the ResultsFile type',
+  exec: 'tsx build-tools/update-schema.ts',
+}));
+
+// Installed with `npm install` on the canary, like cli-integ: ship a shrinkwrap
+cliBench.postCompileTask.exec('yarn-cling');
+cliBench.gitignore.addPatterns('npm-shrinkwrap.json');
+
+// #endregion
+//////////////////////////////////////////////////////////////////////
 // #region shared setup
 
 // The pj.github.Dependabot component is only for a single Node project,

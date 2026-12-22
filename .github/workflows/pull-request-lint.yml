@@ -39,6 +39,7 @@ jobs:
             cdk-assets-lib
             cdk-explorer
             cli
+            cli-bench
             cli-integ
             cli-plugin-contract
             cloud-assembly-api

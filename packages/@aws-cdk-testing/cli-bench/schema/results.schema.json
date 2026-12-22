@@ -1,0 +1,345 @@
+{
+  "description": "The results.json of a run-bench run",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "startedAt": {
+          "description": "ISO timestamps",
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        },
+        "benchVersion": {
+          "description": "The version of the cli-bench package that ran",
+          "type": "string"
+        },
+        "nodeVersion": {
+          "description": "process.version without 'v'",
+          "type": "string"
+        },
+        "npmVersion": {
+          "description": "The npm on the PATH of the measured commands",
+          "type": "string"
+        },
+        "platform": {
+          "type": "object",
+          "properties": {
+            "os": {
+              "type": "string"
+            },
+            "kernel": {
+              "description": "os.release()",
+              "type": "string"
+            },
+            "arch": {
+              "type": "string"
+            },
+            "cpus": {
+              "type": "integer"
+            },
+            "cpuModel": {
+              "type": "string"
+            },
+            "totalMemoryMb": {
+              "type": "number"
+            },
+            "codebuildImage": {
+              "description": "CODEBUILD_BUILD_IMAGE, when the run is on CodeBuild",
+              "type": "string"
+            }
+          },
+          "required": [
+            "arch",
+            "cpuModel",
+            "cpus",
+            "kernel",
+            "os",
+            "totalMemoryMb"
+          ]
+        },
+        "awsCdkLibVersion": {
+          "description": "Resolved, never 'latest'",
+          "type": "string"
+        },
+        "awsCdkLibNote": {
+          "description": "Why awsCdkLibVersion is older than the requested version",
+          "type": "string"
+        },
+        "clis": {
+          "description": "The candidate always, the baseline when given",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "enum": [
+                  "baseline",
+                  "candidate"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "npm",
+                  "repo",
+                  "tarball"
+                ],
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              },
+              "commit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "source",
+              "version"
+            ]
+          }
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "warmupIterations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "profiledIteration": {
+          "type": "boolean"
+        },
+        "nightly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "awsCdkLibVersion",
+        "benchVersion",
+        "clis",
+        "finishedAt",
+        "iterations",
+        "nightly",
+        "nodeVersion",
+        "npmVersion",
+        "platform",
+        "profiledIteration",
+        "startedAt",
+        "warmupIterations"
+      ]
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "benchmark": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "iteration": {
+            "description": "1-based, measured iterations only",
+            "type": "integer",
+            "minimum": 1
+          },
+          "cli": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "enum": [
+                  "baseline",
+                  "candidate"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "npm",
+                  "repo",
+                  "tarball"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "role",
+              "source",
+              "version"
+            ]
+          },
+          "awsCdkLibVersion": {
+            "type": "string"
+          },
+          "nodeVersion": {
+            "type": "string"
+          },
+          "configuration": {
+            "description": "Benchmark-specific extras only",
+            "type": "object",
+            "properties": {
+              "flags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "context": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "context",
+              "flags"
+            ]
+          },
+          "exitCode": {
+            "type": "integer"
+          },
+          "wallMs": {
+            "type": "number"
+          },
+          "rowsMs": {
+            "type": "object",
+            "properties": {
+              "cliModuleLoad": {
+                "type": "number"
+              },
+              "cliCommand": {
+                "type": "number"
+              },
+              "appModuleLoad": {
+                "type": "number"
+              },
+              "construction": {
+                "type": "number"
+              },
+              "synthesis": {
+                "type": "number"
+              },
+              "validation": {
+                "type": "number"
+              },
+              "processOverhead": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "appModuleLoad",
+              "cliCommand",
+              "cliModuleLoad",
+              "construction",
+              "processOverhead",
+              "synthesis",
+              "validation"
+            ]
+          },
+          "memoryMb": {
+            "type": "object",
+            "properties": {
+              "cliPeakRss": {
+                "type": "number"
+              },
+              "appPeakRss": {
+                "type": "number"
+              },
+              "appPeakHeap": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "appPeakHeap",
+              "appPeakRss",
+              "cliPeakRss"
+            ]
+          },
+          "counters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "null",
+                "number"
+              ]
+            }
+          },
+          "error": {
+            "description": "Why rows are missing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "awsCdkLibVersion",
+          "benchmark",
+          "cli",
+          "command",
+          "configuration",
+          "exitCode",
+          "iteration",
+          "nodeVersion",
+          "wallMs"
+        ]
+      }
+    },
+    "profiles": {
+      "description": "Paths relative to the output dir",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "benchmark": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "baseline",
+              "candidate"
+            ],
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "benchmark",
+          "files",
+          "role"
+        ]
+      }
+    }
+  },
+  "required": [
+    "profiles",
+    "records",
+    "run",
+    "schemaVersion"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
