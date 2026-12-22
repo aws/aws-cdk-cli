@@ -91,8 +91,6 @@ export class CcApiContextProviderPlugin implements ContextProviderPlugin {
    * See https://docs.aws.amazon.com/cli/latest/reference/cloudcontrol/list-resources.html
    *
    * Will return 0 or more resources.
-   *
-   * Does not currently paginate through more than one result page.
    */
   private async listResources(
     cc: ICloudControlClient,
