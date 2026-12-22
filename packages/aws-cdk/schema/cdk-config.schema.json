@@ -99,8 +99,11 @@
       "description": "The language to be used for new projects"
     },
     "notices": {
-      "type": "boolean",
-      "description": "Show relevant notices"
+      "type": [
+        "boolean",
+        "string"
+      ],
+      "description": "Show relevant notices. The string \"false\" also turns them off"
     },
     "output": {
       "type": "string",

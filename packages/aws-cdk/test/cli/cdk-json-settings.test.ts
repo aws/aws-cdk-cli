@@ -191,10 +191,10 @@ test('a cdk.json with problems still loads, with a warning for each problem', as
 });
 
 test('the user configuration is validated like cdk.json', async () => {
-  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', notices: 'no' });
+  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', notices: 0 });
 
   const { settings, warnings } = await loadConfiguration('deploy', { app: 'node app.js' });
 
   expect(settings.get(['profile'])).toEqual('dev');
-  expect(warnings).toEqual(["~/.cdk.json: 'notices' should be of type boolean, got string"]);
+  expect(warnings).toEqual(["~/.cdk.json: 'notices' should be of type boolean or string, got number"]);
 });

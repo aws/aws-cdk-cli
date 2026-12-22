@@ -103,13 +103,31 @@ describe('findConfigurationProblems with the cdk.json schema', () => {
   test.each([
     ['app', 1, "'app' should be of type string or array, got number"],
     ['rollback', 'false', "'rollback' should be of type boolean, got string"],
-    ['notices', 0, "'notices' should be of type boolean, got number"],
+    ['notices', 0, "'notices' should be of type boolean or string, got number"],
     ['plugin', 'my-plugin', "'plugin' should be of type array, got string"],
     ['context', 'key=value', "'context' should be of type object, got string"],
     ['watch', ['**'], "'watch' should be of type object, got array"],
     ['tags', { team: 'cdk' }, "'tags' should be of type array, got object"],
   ])('%s with a value of the wrong type is reported', (key, value, problem) => {
     expect(findConfigurationProblems({ [key]: value }, schema)).toEqual([problem]);
+  });
+
+  test('notices can be the string "false", which the CLI reads as false', () => {
+    expect(findConfigurationProblems({ notices: 'false' }, schema)).toEqual([]);
+  });
+
+  test('a top-level key is only a misspelled setting up to 2 edits away', () => {
+    expect(findConfigurationProblems({ requireApprovalXy: 'never' }, schema)).toEqual([
+      "unknown key 'requireApprovalXy', did you mean 'requireApproval'?",
+    ]);
+    expect(findConfigurationProblems({ requireApprovalXyz: 'never' }, schema)).toEqual([]);
+  });
+
+  test('a key of the user is left alone at the top level, and reported inside a setting', () => {
+    expect(findConfigurationProblems({ hot: true }, schema)).toEqual([]);
+    expect(findConfigurationProblems({ watch: { hot: true, include: ['**'] } }, schema)).toEqual([
+      "unknown key 'watch.hot' is not read by the CDK CLI",
+    ]);
   });
 
   test('null means a setting is not set', () => {

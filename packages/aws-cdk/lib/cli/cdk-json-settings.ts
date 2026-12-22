@@ -52,7 +52,13 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     option: 'language',
     description: 'The language to be used for new projects',
   },
-  notices: { option: 'notices' },
+  notices: {
+    // The CLI reads the string "false" as false, see `cli.ts`
+    schema: {
+      type: ['boolean', 'string'],
+      description: 'Show relevant notices. The string "false" also turns them off',
+    },
+  },
   output: { option: 'output' },
   outputsFile: { command: 'deploy', option: 'outputs-file' },
   pathMetadata: { option: 'path-metadata' },

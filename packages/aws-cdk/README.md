@@ -2164,8 +2164,10 @@ The CLI ships a [JSON Schema](https://json-schema.org/) for the JSON configurati
 Projects that do not install the CLI into `node_modules` can reference the schema of the latest release instead:
 `https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json`.
 
-When the CLI loads a configuration file, it warns about settings that have a value of the wrong type and about
-keys that look like a misspelled setting. These are warnings, the command still runs. Keys of your own are left alone.
+When the CLI loads a configuration file, it warns about settings with a value of the wrong type or outside the
+allowed choices, about top-level keys that look like a misspelled setting, and about keys inside `watch`, `hotswap`,
+`toolkitBucket` and `tags` that the CLI does not read. These are warnings, the command still runs. Other top-level
+keys of your own are left alone.
 
 ### Environment
 
