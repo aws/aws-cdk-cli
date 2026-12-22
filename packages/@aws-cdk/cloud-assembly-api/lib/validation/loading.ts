@@ -168,7 +168,7 @@ function splitDescriptionAndId(message: string): { message: string; ruleName?: s
     const ruleName = ackMatch[1].slice(annotationPrefix.length).replace(/::/g, '_');
 
     return {
-      message: message.replace(ackMatch[0], '').trim(),
+      message: message.replace(/\s*\[ack: [^\]]+\]/, '').trim(),
       ruleName: `${annotationPrefix}${ruleName}`,
     };
   }

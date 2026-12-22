@@ -111,6 +111,68 @@ WARNING Test violation (CloudFormation)
 `);
 });
 
+test('ack tag in the middle of a description keeps the words on either side apart', () => {
+  const output = defaultFormatValidateReports([
+    {
+      conclusion: 'failure',
+      pluginName: 'test-plugin',
+      violations: [
+        {
+          severity: 'error',
+          description: 'Bucket is public [ack: R] see docs',
+          ruleName: 'test-rule',
+          violatingConstructs: [
+            {
+              constructPath: 'Stack/MyConstruct',
+              stackTraces: [
+                mkStackTrace('/root/src/file1.ts:10:20'),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  expect(stripAnsi(output)).toMatchInlineSnapshot(`
+"src/file1.ts:10:20
+ERROR Bucket is public see docs (test-plugin)
+   Stack/MyConstruct
+   Acknowledge with 'test-plugin::test-rule'"
+`);
+});
+
+test('ack tag at the end of a description is stripped without leftover whitespace', () => {
+  const output = defaultFormatValidateReports([
+    {
+      conclusion: 'failure',
+      pluginName: 'test-plugin',
+      violations: [
+        {
+          severity: 'error',
+          description: 'Bucket is public [ack: R]',
+          ruleName: 'test-rule',
+          violatingConstructs: [
+            {
+              constructPath: 'Stack/MyConstruct',
+              stackTraces: [
+                mkStackTrace('/root/src/file1.ts:10:20'),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+
+  expect(stripAnsi(output)).toMatchInlineSnapshot(`
+"src/file1.ts:10:20
+ERROR Bucket is public (test-plugin)
+   Stack/MyConstruct
+   Acknowledge with 'test-plugin::test-rule'"
+`);
+});
+
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {
   return new ValidationReportFormatter({
     fileLocationRenderer: relativeFileLocationRenderer('/root'),

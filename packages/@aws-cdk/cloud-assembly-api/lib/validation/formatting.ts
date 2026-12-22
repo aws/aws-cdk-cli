@@ -177,7 +177,7 @@ function getSeverityColor(severity: string): (str: string) => string {
 }
 
 function stripAckTag(description: string): string {
-  return description.replace(/\s*\[ack:\s*[^\]]+\]\s*/g, '').trim();
+  return description.replace(/\s*\[ack:\s*[^\]]+\]/g, '').trim();
 }
 
 function formatPluginFailure(f: PluginError): string {
