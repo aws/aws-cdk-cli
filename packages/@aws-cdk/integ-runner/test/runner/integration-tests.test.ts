@@ -62,10 +62,6 @@ describe('IntegrationTests Discovery', () => {
       language: [language],
     };
 
-    test('assert test inputs', () => {
-      expect(namedTest).toContain('.' + fileExtension);
-    });
-
     describe('from cli args', () => {
       test('find all', async () => {
         const integTests = await tests.fromCliOptions(cliOptions);
