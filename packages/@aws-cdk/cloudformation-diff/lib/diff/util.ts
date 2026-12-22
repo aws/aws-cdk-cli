@@ -7,7 +7,7 @@ import type { Resource, SpecDatabase } from '@aws-cdk/service-spec-types';
  * object prototype into account for the purpose of the comparison, only the values of
  * properties reported by +Object.keys+.
  *
- * If both operands can be parsed to equivalent numbers, will return true.
+ * If one operand is a number and the other is a string that parses to the same number, will return true.
  * This makes diff consistent with CloudFormation, where a numeric 10 and a literal "10"
  * are considered equivalent.
  *
@@ -29,6 +29,7 @@ export function deepEqual(lvalue: any, rvalue: any): boolean {
   // allows a numeric 10 and a literal "10" to be equivalent;
   // this is consistent with CloudFormation.
   if ((typeof lvalue === 'string' || typeof rvalue === 'string') &&
+      (typeof lvalue === 'number' || typeof rvalue === 'number') &&
       safeParseFloat(lvalue) === safeParseFloat(rvalue)) {
     return true;
   }
