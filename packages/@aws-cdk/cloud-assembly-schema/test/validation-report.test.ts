@@ -66,11 +66,13 @@ describe('Manifest.loadValidationReport', () => {
     expect(report.pluginReports[0].metadata).toEqual({ environment: 'production' });
   });
 
-  test('throws on missing required fields', () => {
+  test.each([
+    ['version', { title: 'Validation Report', pluginReports: [] }],
+    ['pluginReports', { title: 'Validation Report', version: '1.0.0' }],
+    ['version and pluginReports', { title: 'Validation Report' }],
+  ])('throws on missing required field %s', (_field, report) => {
     const reportPath = path.join(tmpDir, 'validation-report.json');
-    fs.writeFileSync(reportPath, JSON.stringify({
-      title: 'Validation Report',
-    }));
+    fs.writeFileSync(reportPath, JSON.stringify(report));
 
     expect(() => Manifest.loadValidationReport(reportPath)).toThrow();
   });
