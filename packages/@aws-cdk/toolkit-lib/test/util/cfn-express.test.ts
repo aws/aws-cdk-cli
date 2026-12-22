@@ -36,6 +36,10 @@ describe('isStabilizingResourceEvent', () => {
     expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.UPDATE_COMPLETE }))).toBe(true);
   });
 
+  test('returns true for DELETE_COMPLETE, which the destroy warning lists', () => {
+    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.DELETE_COMPLETE }))).toBe(true);
+  });
+
   test('returns false for AWS::CloudFormation::Stack events', () => {
     const event = stackEvent({
       ResourceType: 'AWS::CloudFormation::Stack',
