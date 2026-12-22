@@ -17,6 +17,7 @@ import { NpmPublishAfter } from './projenrc/npm-publish-after';
 import { PrLabeler } from './projenrc/pr-labeler';
 import { RecordPublishingTimestamp } from './projenrc/record-publishing-timestamp';
 import { S3DocsPublishing } from './projenrc/s3-docs-publishing';
+import { SynthBenchmarkWorkflow } from './projenrc/synth-benchmark';
 import { defineTools } from './projenrc/tools';
 import { TypecheckTests } from './projenrc/TypecheckTests';
 import { YarnVersion } from './projenrc/yarn-version';
@@ -2030,6 +2031,14 @@ new CdkCliIntegTestsWorkflow(repo, {
   additionalNodeVersionsToTest: [
     '22', '24', '26',
   ],
+});
+
+new SynthBenchmarkWorkflow(repo, {
+  runsOn: POWERFUL_RUNNER,
+  cliPackage: cli,
+  benchPackage: cliBench,
+  // writes cli-version.json in pre-compile, which lib/manifest.ts imports
+  preCompilePackages: [cloudAssemblySchema],
 });
 
 new CodeCovWorkflow(repo, {
