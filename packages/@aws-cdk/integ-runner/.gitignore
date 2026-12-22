@@ -52,7 +52,7 @@ jspm_packages/
 !/.eslintrc.json
 /dist/changelog.md
 /dist/version.txt
-!/.eslintrc.cjs
+!/.eslintrc.js
 test/test-archive-follow/data/linked
 !test/test-data/cdk-integ.out*/
 !**/*.snapshot/**/asset.*/*.js
