@@ -2152,7 +2152,8 @@ in `build` will be executed by the "watch" process before deployment.
 #### JSON Schema
 
 The CLI ships a [JSON Schema](https://json-schema.org/) for the JSON configuration files. Reference it with the
-`$schema` key to get completion and validation in your editor. `cdk init` adds the key to new projects.
+`$schema` key to get completion and validation in your editor. `cdk init` and `cdk migrate` add the key to the
+projects they create. A project from a `--from-path` template is copied as it is.
 
 ```json
 {

@@ -724,11 +724,19 @@ describe('constructs version', () => {
     }
   });
 
-  cliTest('a developer build has no release and references the latest schema', async (workDir) => {
-    await cliInit({ ioHelper, type: 'app', language: 'python', canUseNetwork: false, generateOnly: true, workDir });
+  test('a developer build has no release and references the latest schema', async () => {
+    // The release build sets the version in package.json before it runs the tests, so do not rely on 0.0.0
+    const developerBuild = jest.spyOn(cliVersion, 'isDeveloperBuildVersion').mockReturnValue(true);
+    try {
+      await withTempDir(async (workDir) => {
+        await cliInit({ ioHelper, type: 'app', language: 'python', canUseNetwork: false, generateOnly: true, workDir });
 
-    const cdkJson = await fs.readJson(path.join(workDir, 'cdk.json'));
-    expect(cdkJson.$schema).toEqual('https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json');
+        const cdkJson = await fs.readJson(path.join(workDir, 'cdk.json'));
+        expect(cdkJson.$schema).toEqual('https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json');
+      });
+    } finally {
+      developerBuild.mockRestore();
+    }
   });
 
   cliTest('$schema is the first key of cdk.json and the rest of the file is kept', async (workDir) => {
