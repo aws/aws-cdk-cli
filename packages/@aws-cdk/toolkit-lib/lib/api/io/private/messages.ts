@@ -555,9 +555,15 @@ export const IO = {
     interface: 'ValidateResult',
   }),
 
+  CDK_TOOLKIT_W9600: make.error<ValidateResult>({
+    code: 'CDK_TOOLKIT_W9600',
+    description: 'Validation found warnings',
+    interface: 'ValidateResult',
+  }),
+
   CDK_TOOLKIT_E9600: make.error<ValidateResult>({
     code: 'CDK_TOOLKIT_E9600',
-    description: 'Policy validation failed',
+    description: 'Validation found errors',
     interface: 'ValidateResult',
   }),
 
@@ -569,11 +575,6 @@ export const IO = {
   CDK_TOOLKIT_W9602: make.warn({
     code: 'CDK_TOOLKIT_W9602',
     description: 'Online validation could not be completed for a stack',
-  }),
-
-  CDK_TOOLKIT_I9602: make.info({
-    code: 'CDK_TOOLKIT_I9602',
-    description: 'Online validation failed',
   }),
 
   // Notices

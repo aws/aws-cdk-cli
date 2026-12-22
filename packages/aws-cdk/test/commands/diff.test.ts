@@ -1251,7 +1251,7 @@ There were no differences`);
 
   test('diff falls back to non-changeset diff for nested stacks', async () => {
     // GIVEN
-    const changeSetSpy = jest.spyOn(ChangeSetDescriber.prototype, 'waitAndThrowOnProblem');
+    const changeSetSpy = jest.spyOn(ChangeSetDescriber.prototype, 'reportAndPossiblyThrow');
 
     // WHEN
     const exitCode = await toolkit.diff({

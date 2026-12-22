@@ -405,5 +405,11 @@ export async function createAndPrintValidationReport(
     conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
     violations: policyViolationFromEarlyValidation(diagnosis, stackArtifact, { displayOnlineWarnings: showWarnings }),
   }];
-  await ioHelper.notify(IO.CDK_TOOLKIT_I9602.msg(formatValidationReports(process.cwd(), violations).join('\n\n')));
+
+  const messageType = diagnosis.type === 'problem' ? IO.CDK_TOOLKIT_E9600 : IO.CDK_TOOLKIT_W9600;
+
+  await ioHelper.notify(messageType.msg(formatValidationReports(process.cwd(), violations).join('\n\n'), {
+    conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
+    pluginReports: violations,
+  }));
 }

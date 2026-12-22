@@ -678,7 +678,11 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         result: diagnosis.result,
       };
 
-      if (ret.result.type === 'problem') {
+      // FIXME: Non-early validation problems are reported below in `hostMessageFromDiagnosis`.
+      // For early validation, that will only print a summarized error, and not the details,
+      // which we print here.
+      // TODO: Combine those two, because this is silly.
+      if (ret.result.type === 'problem' && ret.result.detectedBy.type === 'early-validation') {
         await createAndPrintValidationReport(ret.result, stack, ioHelper, false);
       }
 

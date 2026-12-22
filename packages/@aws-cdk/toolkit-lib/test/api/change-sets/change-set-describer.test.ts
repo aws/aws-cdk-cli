@@ -443,7 +443,7 @@ describe('ChangeSetDescriber', () => {
      * The validation report of the findings, as the user would see it.
      */
     function reportedViolations(): string | undefined {
-      return reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_I9602')?.message;
+      return reportHost.messages.find((m) => m.code?.match('CDK_TOOLKIT_.9600'))?.message;
     }
 
     beforeEach(() => {
@@ -512,7 +512,7 @@ describe('ChangeSetDescriber', () => {
         diagnoser: diagnoserReturning(problem()),
         stackArtifact,
       }).catch(() => {
-        notifiedBeforeThrow = reportHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_I9602');
+        notifiedBeforeThrow = reportHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_E9600');
       });
 
       // THEN

@@ -150,7 +150,7 @@ describe('a change set that fails early validation', () => {
 
     // THEN - the finding is attributed to the resource it came from, and named by its rule rather
     // than offered up for acknowledgement (a fatal finding cannot be acknowledged away)
-    const report = reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_I9602');
+    const report = reportHost.messages.find((m) => m.code === 'CDK_TOOLKIT_E9600');
     expect(report?.message).toContain('FATAL Resource already exists (CloudFormation)');
     expect(report?.message).toContain('freshstack/Bad (Bad)');
     expect(report?.message).not.toContain('--no-online-warnings');
