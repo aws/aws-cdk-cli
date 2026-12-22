@@ -277,7 +277,8 @@ export class FlagOperations {
     const baseContextValues = { ...await baseContext.read(), ...this.cliContextValues };
 
     const cdkJson = await JSON.parse(await fs.readFile(path.join(process.cwd(), 'cdk.json'), 'utf-8'));
-    const app = cdkJson.app;
+    const isAssembly = params.app && await fs.pathExists(params.app) && (await fs.stat(params.app)).isDirectory();
+    const app = isAssembly ? cdkJson.app : params.app || cdkJson.app;
 
     this.originalTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-original-'));
     const source = await this.toolkit.fromCdkApp(app, {

@@ -828,6 +828,18 @@ describe('flags command tests', () => {
     flagsSpy.mockRestore();
   });
 
+  test('passes the app resolved from all configuration sources to FlagCommandHandler', async () => {
+    // GIVEN
+    const settings: Record<string, any> = { unstable: ['flags'], app: 'node resolved-app.js' };
+    mockConfig.settings.get.mockImplementation(([key]: string[]) => settings[key]);
+
+    // WHEN
+    await exec(['flags', '--unstable=flags', '--set', '--recommended', '--all']);
+
+    // THEN
+    expect(mockFlagCommandHandlerConstructor.mock.calls[0][2]).toMatchObject({ app: 'node resolved-app.js' });
+  });
+
   test('passes CLI context to FlagCommandHandler', async () => {
     // WHEN
     await exec([
