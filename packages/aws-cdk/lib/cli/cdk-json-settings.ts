@@ -9,7 +9,12 @@ import type { CdkJsonSettings } from '@aws-cdk/user-input-gen';
  * A key belongs here if setting it in `cdk.json` changes what the CLI does.
  * Options the CLI only reads from `argv` have no effect in `cdk.json` and are
  * left out, and so are settings that the default of their command line option
- * always overrides. `test/cli/cdk-json-settings.test.ts` checks both.
+ * always overrides.
+ *
+ * `test/cli/cdk-json-settings.test.ts` fails when the default of a command line
+ * option overrides a setting in this table, and when `commandLineArgumentsToSettings`
+ * produces a setting that is neither in this table nor on the list of settings
+ * `cdk.json` cannot set. No test checks that the CLI still reads a key in this table.
  *
  * A setting that only some commands read names them in `readBy`, or in its
  * description if that is written here.
@@ -41,7 +46,11 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
   },
   assetMetadata: { option: 'asset-metadata' },
   assetParallelism: { command: 'deploy', option: 'asset-parallelism', readBy: ['deploy'] },
-  build: { option: 'build' },
+  build: {
+    // The CLI fails with `BuildKeyInUserConfig` if the user configuration has this key
+    option: 'build',
+    description: 'Command-line for a pre-synth build. Only for cdk.json, the CLI fails if ~/.cdk.json sets it',
+  },
   caBundlePath: { option: 'ca-bundle-path' },
   context: {
     schema: {

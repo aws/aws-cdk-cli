@@ -99,7 +99,7 @@ export function renderJsonSchema(config: CliConfig, settings: CdkJsonSettings): 
 
   const schema = {
     $schema: 'http://json-schema.org/draft-07/schema#',
-    $comment: `Generated from ${SOURCE_OF_TRUTH}. Do not edit by hand.`,
+    $comment: `Generated from ${SOURCE_OF_TRUTH} and packages/aws-cdk/lib/cli/cdk-json-settings.ts. Do not edit by hand.`,
     title: 'CDK Configuration',
     description: 'Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json',
     type: 'object',
