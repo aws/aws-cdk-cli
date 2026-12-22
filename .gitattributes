@@ -21,6 +21,9 @@
 /.github/workflows/pull-request-lint.yml linguist-generated
 /.github/workflows/release.yml linguist-generated
 /.github/workflows/self-mutation.yml linguist-generated
+/.github/workflows/synth-benchmark-comment.yml linguist-generated
+/.github/workflows/synth-benchmark-manual.yml linguist-generated
+/.github/workflows/synth-benchmark.yml linguist-generated
 /.github/workflows/upgrade-aws-cdk-lib_aws-cdk.yml linguist-generated
 /.github/workflows/upgrade.yml linguist-generated
 /.gitignore linguist-generated

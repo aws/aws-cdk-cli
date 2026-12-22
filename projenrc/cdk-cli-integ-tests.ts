@@ -55,9 +55,9 @@ const DOCKER_TESTS_SKIPPED_ON_WINDOWS = [
 
 // Pinned instead of 'lts/*': Node >= 24.20.0 breaks CDK apps (jsonschema throws "Invalid URL").
 // Restore 'lts/*' once aws-cdk-lib bundles a fixed cloud-assembly-schema.
-const DEFAULT_TEST_NODE_VERSION = '24.19';
+export const DEFAULT_TEST_NODE_VERSION = '24.19';
 
-function setupNodeStep(nodeVersion: string): github.workflows.JobStep {
+export function setupNodeStep(nodeVersion: string): github.workflows.JobStep {
   return {
     name: 'Setup Node.js',
     uses: github.ActionRefs.ACTIONS_SETUP_NODE,

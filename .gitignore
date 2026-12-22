@@ -64,6 +64,9 @@ jspm_packages/
 !/.github/dependabot.yml
 !/.github/workflows/integ.yml
 /.projen/prepare-verdaccio.sh
+!/.github/workflows/synth-benchmark.yml
+!/.github/workflows/synth-benchmark-comment.yml
+!/.github/workflows/synth-benchmark-manual.yml
 !/.github/workflows/codecov.yml
 !/.github/workflows/cli-canary-artifact.yml
 !/.github/workflows/issue-label-assign.yml
