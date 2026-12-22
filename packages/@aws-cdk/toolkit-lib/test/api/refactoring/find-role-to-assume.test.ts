@@ -129,10 +129,7 @@ test('findRoleToAssume proceeds without a role when no stacks declare one', asyn
   expect(baseCredentialsPartitionSpy).not.toHaveBeenCalled();
 
   // The SDK is requested without a role to assume, and the refactor still goes ahead.
-  expect(forEnvironmentSpy).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.anything(),
-    expect.objectContaining({ assumeRoleArn: undefined }),
-  );
+  expect(forEnvironmentSpy).toHaveBeenCalledTimes(1);
+  expect(forEnvironmentSpy.mock.calls[0][2]?.assumeRoleArn).toBeUndefined();
   expect(mockCloudFormationClient.commandCalls(CreateStackRefactorCommand)).toHaveLength(1);
 });
