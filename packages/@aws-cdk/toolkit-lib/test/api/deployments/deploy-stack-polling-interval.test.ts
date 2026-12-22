@@ -1,4 +1,5 @@
 import type { CloudFormationStackArtifact } from '@aws-cdk/cloud-assembly-api';
+import { DescribeStackEventsCommand } from '@aws-sdk/client-cloudformation';
 import * as cfnApi from '../../../lib/api/deployments/cfn-api';
 import { deployStack, destroyStack } from '../../../lib/api/deployments/deploy-stack';
 import type { DeployStackOptions as DeployStackApiOptions } from '../../../lib/api/deployments/deploy-stack';
@@ -118,7 +119,7 @@ describe('deployStack', () => {
     }));
   });
 
-  test('monitor defaults to 2 second polling when stackEventPollingInterval is not set', async () => {
+  test('monitor polls stack events every 2 seconds when stackEventPollingInterval is not set', async () => {
     // WHEN
     await advanceTime(deployStack({
       ...standardDeployStackArguments(),
@@ -127,8 +128,15 @@ describe('deployStack', () => {
 
     // THEN
     expect(monitorConstructorProps().pollingInterval).toBeUndefined();
-    const monitor = (StackActivityMonitor as unknown as jest.Mock).mock.results[0].value;
-    expect((monitor as any).pollingInterval).toEqual(2_000);
+
+    // A monitor built with the same props polls DescribeStackEvents 2 seconds after it starts
+    const monitor = await new StackActivityMonitor(monitorConstructorProps()).start();
+    const pollsAtStart = mockCloudFormationClient.commandCalls(DescribeStackEventsCommand).length;
+    await jest.advanceTimersByTimeAsync(1_999);
+    expect(mockCloudFormationClient.commandCalls(DescribeStackEventsCommand)).toHaveLength(pollsAtStart);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(mockCloudFormationClient.commandCalls(DescribeStackEventsCommand)).toHaveLength(pollsAtStart + 1);
+    await monitor.stop();
   });
 
   test('passes stackEventPollingInterval to waitForStackDeploy as the stabilization interval', async () => {
@@ -167,7 +175,7 @@ describe('destroyStack', () => {
     }));
   });
 
-  test('monitor defaults to 2 second polling when stackEventPollingInterval is not set', async () => {
+  test('passes no pollingInterval to the StackActivityMonitor when stackEventPollingInterval is not set', async () => {
     // GIVEN
     fakeCfn.createStackSync({ StackName: 'withouterrors' });
 
@@ -178,9 +186,8 @@ describe('destroyStack', () => {
     }, ioHelper));
 
     // THEN
+    // The monitor's own 2 second default applies, see the deployStack test above
     expect(monitorConstructorProps().pollingInterval).toBeUndefined();
-    const monitor = (StackActivityMonitor as unknown as jest.Mock).mock.results[0].value;
-    expect((monitor as any).pollingInterval).toEqual(2_000);
   });
 
   test('passes stackEventPollingInterval to waitForStackDelete as the stabilization interval', async () => {

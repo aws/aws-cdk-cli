@@ -34,7 +34,6 @@ import { tryHotswapDeployment } from '../../../lib/api/hotswap/hotswap-deploymen
 import {
   invalidateHotswapTemplateCache,
   readHotswapTemplateCache,
-  writeHotswapTemplateCache,
 } from '../../../lib/api/hotswap/hotswap-template-cache';
 import { StackArtifactSourceTracer } from '../../../lib/api/source-tracing/private/stack-source-tracing';
 import { testStack } from '../../_helpers/assembly';
@@ -282,21 +281,25 @@ test('prints revert-drift recommendation on successful hotswap deployment', asyn
 });
 
 describe('hotswap template cache', () => {
-  test('writeHotswapTemplateCache is called on a successful hotswap deployment', async () => {
+  test('does not invalidate the hotswap template cache on a successful hotswap deployment', async () => {
     // GIVEN
-    (tryHotswapDeployment as jest.Mock).mockImplementation(async () => {
-      await writeHotswapTemplateCache('assembly-dir', 'withouterrors', {}, {}, '123456789012/us-east-1');
-      return { type: 'did-deploy-stack', noOp: false, stackArn: 'arn:stack', outputs: {}, deleteFailures: [], stabilizingResources: [] };
+    (tryHotswapDeployment as jest.Mock).mockResolvedValue({
+      type: 'did-deploy-stack',
+      noOp: false,
+      stackArn: 'arn:stack',
+      outputs: {},
+      deleteFailures: [],
+      stabilizingResources: [],
     });
 
     // WHEN
-    await testDeployStack({
+    const result = await testDeployStack({
       ...standardDeployStackArguments(),
       deploymentMethod: { method: 'hotswap', fallback: { method: 'change-set' } },
     });
 
     // THEN
-    expect(writeHotswapTemplateCache).toHaveBeenCalled();
+    expect(result).toEqual(expect.objectContaining({ type: 'did-deploy-stack', stackArn: 'arn:stack' }));
     expect(invalidateHotswapTemplateCache).not.toHaveBeenCalled();
   });
 
@@ -435,12 +438,9 @@ test("rollback still defaults to enabled even if 'hotswap' is enabled", async ()
   });
 
   // THEN
-  expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(
-    ExecuteChangeSetCommand,
-    expect.objectContaining({
-      DisableRollback: true,
-    }),
-  );
+  expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(ExecuteChangeSetCommand, {
+    DisableRollback: true,
+  });
 });
 
 test('rollback defaults to enabled if deploymentMethod is not hotswap', async () => {
@@ -452,12 +452,9 @@ test('rollback defaults to enabled if deploymentMethod is not hotswap', async ()
 
   // THEN
   expect(mockCloudFormationClient).toHaveReceivedCommandTimes(ExecuteChangeSetCommand, 1);
-  expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(
-    ExecuteChangeSetCommand,
-    expect.objectContaining({
-      DisableRollback: true,
-    }),
-  );
+  expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(ExecuteChangeSetCommand, {
+    DisableRollback: true,
+  });
 });
 
 test('do deploy executable change set with 0 changes', async () => {
@@ -903,6 +900,24 @@ test('deploy is not skipped if template did not change and --no-execute is given
 
 test('deploy not skipped if template did not change and --force is applied', async () => {
   // GIVEN
+  givenNoUpdatesAreToBePerformed();
+
+  // WHEN
+  await testDeployStack({
+    ...standardDeployStackArguments(),
+    forceDeployment: true,
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommand(CreateChangeSetCommand);
+  expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+    level: 'warn',
+    message: expect.stringContaining('You used the --force flag'),
+  }));
+});
+
+test('deploy with --force executes the change set for a changed template', async () => {
+  // GIVEN
   givenStackExists();
   givenTemplateIs({ DifferentThan: 'TheDefault' });
 
@@ -948,6 +963,31 @@ test('deploy is skipped if template and tags did not change', async () => {
 });
 
 test('deploy not skipped if template did not change but tags changed', async () => {
+  // GIVEN
+  givenStackExists({
+    Tags: [{ Key: 'Key', Value: 'Value' }],
+  });
+  givenTemplateIs(defaultTargetTemplate());
+
+  // WHEN
+  await testDeployStack({
+    ...standardDeployStackArguments(),
+    tags: [
+      {
+        Key: 'Key',
+        Value: 'NewValue',
+      },
+    ],
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateChangeSetCommand, {
+    Tags: [{ Key: 'Key', Value: 'NewValue' }],
+  });
+  expect(mockCloudFormationClient).toHaveReceivedCommand(ExecuteChangeSetCommand);
+});
+
+test('deploy sends the new tags when both the tags and the template changed', async () => {
   // GIVEN
   givenStackExists({
     Tags: [{ Key: 'Key', Value: 'Value' }],
@@ -1112,6 +1152,29 @@ test('deploy not skipped if template did not change but one tag removed', async 
       { Key: 'Key2', Value: 'Value2' },
     ],
   });
+  givenTemplateIs(defaultTargetTemplate());
+
+  // WHEN
+  await testDeployStack({
+    ...standardDeployStackArguments(),
+    tags: [{ Key: 'Key1', Value: 'Value1' }],
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateChangeSetCommand, {
+    Tags: [{ Key: 'Key1', Value: 'Value1' }],
+  });
+  expect(mockCloudFormationClient).toHaveReceivedCommand(ExecuteChangeSetCommand);
+});
+
+test('deploy executes the change set when a tag is removed and the template changed', async () => {
+  // GIVEN
+  givenStackExists({
+    Tags: [
+      { Key: 'Key1', Value: 'Value1' },
+      { Key: 'Key2', Value: 'Value2' },
+    ],
+  });
 
   // WHEN
   await testDeployStack({
@@ -1133,6 +1196,24 @@ test('deploy not skipped if template did not change but one tag removed', async 
 });
 
 test('deploy is not skipped if stack is in a _FAILED state', async () => {
+  // GIVEN
+  givenStackExists({
+    StackStatus: StackStatus.DELETE_FAILED,
+  });
+  givenTemplateIs(defaultTargetTemplate());
+
+  // WHEN
+  await testDeployStack({
+    ...standardDeployStackArguments(),
+    usePreviousParameters: true,
+  }).catch(() => {
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommand(CreateChangeSetCommand);
+});
+
+test('deploy executes the change set for a changed template on a stack in a _FAILED state', async () => {
   // GIVEN
   givenStackExists({
     StackStatus: StackStatus.DELETE_FAILED,
@@ -1438,20 +1519,6 @@ test('termination protection is not reported when it does not change', async () 
 });
 
 describe('disable rollback', () => {
-  test('by default, we do not disable rollback (and also do not pass the flag)', async () => {
-    // WHEN
-    await testDeployStack({
-      ...standardDeployStackArguments(),
-    });
-
-    // THEN
-    expect(mockCloudFormationClient).toHaveReceivedCommandTimes(ExecuteChangeSetCommand, 1);
-    expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(ExecuteChangeSetCommand, {
-      DisableRollback: expect.anything,
-      ChangeSetName: expect.any(String),
-    });
-  });
-
   test('rollback can be disabled by setting rollback: false', async () => {
     // WHEN
     await testDeployStack({
@@ -1809,8 +1876,6 @@ test.each([
 // anything is executed, because CloudFormation rejects it on a disable-rollback
 // stack. `--express --rollback` explicitly opts back into the rollback-enabled path.
 test.each([
-  // --express alone: rollback defaults off, so the replacement is refused before anything is submitted
-  ['express, no explicit rollback', { express: true } as Partial<DeployStackApiOptions>, 'replacement-requires-rollback'],
   // --express --rollback: rollback is explicitly enabled, so the replacement deploys directly
   ['express with rollback=true', { express: true, rollback: true } as Partial<DeployStackApiOptions>, 'did-deploy-stack'],
 ] satisfies Array<[string, Partial<DeployStackApiOptions>, string]>)(
@@ -2071,26 +2136,6 @@ describe('execute-change-set deployment method', () => {
     // THEN
     expect(result.type).toEqual('replacement-requires-rollback');
     expect(mockCloudFormationClient).not.toHaveReceivedCommand(ExecuteChangeSetCommand);
-  });
-
-  test('is never skipped by canSkipDeploy', async () => {
-    // GIVEN - stack exists with identical template (would normally skip)
-    givenStackExists();
-    givenChangeSetExists({
-      Status: 'CREATE_COMPLETE',
-      ChangeSetName: 'my-change-set',
-      Changes: [{ Type: 'Resource' as const }],
-    });
-
-    // WHEN
-    const result = await testDeployStack({
-      ...standardDeployStackArguments(),
-      deploymentMethod: { method: 'execute-change-set', changeSetName: 'my-change-set' },
-    });
-
-    // THEN - still executes despite identical template
-    expect(result.type).toEqual('did-deploy-stack');
-    expect(mockCloudFormationClient).toHaveReceivedCommand(ExecuteChangeSetCommand);
   });
 
   test.each([

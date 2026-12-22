@@ -1,4 +1,4 @@
-import { AssetManifest } from '@aws-cdk/cdk-assets-lib';
+import { AssetManifest, AssetPublishing } from '@aws-cdk/cdk-assets-lib';
 import {
   ContinueUpdateRollbackCommand,
   DeleteChangeSetCommand,
@@ -14,6 +14,7 @@ import {
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import { CloudFormationStack } from '../../../lib/api/cloudformation';
 import { Deployments } from '../../../lib/api/deployments';
+import { PublishingAws } from '../../../lib/api/deployments/asset-publishing';
 import * as cfnApi from '../../../lib/api/deployments/cfn-api';
 import { determineAllowCrossAccountAssetPublishing } from '../../../lib/api/deployments/checks';
 import { deployStack, destroyStack } from '../../../lib/api/deployments/deploy-stack';
@@ -1574,70 +1575,113 @@ describe('stackExists', () => {
   });
 });
 
-describe('cachedPublisher', () => {
+describe('asset publisher per environment', () => {
   // Regression test: the publisher cache used to be keyed only by the AssetManifest
   // object, so if the same AssetManifest instance were ever passed in for two different
   // environments (e.g. a long-lived Deployments instance reused to deploy the same
   // synthesized cloud assembly to two different AWS accounts), the second call would
   // silently reuse the first publisher - built with the first account's credentials -
   // to build/publish/check assets against what should be an entirely different account.
-  test('does not reuse a publisher across different environments for the same AssetManifest', () => {
-    const manifest = new AssetManifest('/tmp/assets', { version: '1.0.0', files: {}, dockerImages: {} } as any);
-    const envA = { name: 'aws://111111111111/us-east-1', account: '111111111111', region: 'us-east-1' };
-    const envB = { name: 'aws://222222222222/eu-west-1', account: '222222222222', region: 'eu-west-1' };
+  test('checks assets of the same AssetManifest with the credentials of each stack environment', async () => {
+    // GIVEN
+    const isEntryPublished = jest.spyOn(AssetPublishing.prototype, 'isEntryPublished').mockResolvedValue(true);
+    const manifest = new AssetManifest('/tmp/assets', {
+      version: '1.0.0',
+      files: { asset1: { source: { path: 'asset1' }, destinations: { d: { bucketName: 'bucket', objectKey: 'key' } } } },
+    });
+    const asset = manifest.entries[0];
+    const stackA = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
+    const stackB = testStack({ stackName: 'StackB', env: 'aws://222222222222/eu-west-1' });
 
-    const publisherA = (deployments as any).cachedPublisher(manifest, envA, 'StackA');
-    const publisherB = (deployments as any).cachedPublisher(manifest, envB, 'StackB');
+    // WHEN
+    await deployments.isSingleAssetPublished(manifest, asset, { stack: stackA, stackName: 'StackA' });
+    await deployments.isSingleAssetPublished(manifest, asset, { stack: stackB, stackName: 'StackB' });
 
-    expect(publisherA).not.toBe(publisherB);
+    // THEN
+    expect(PublishingAws).toHaveBeenCalledTimes(2);
+    expect(PublishingAws).toHaveBeenNthCalledWith(1, expect.anything(), expect.objectContaining({ account: '111111111111', region: 'us-east-1' }));
+    expect(PublishingAws).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ account: '222222222222', region: 'eu-west-1' }));
+    expect(isEntryPublished.mock.contexts[1]).not.toBe(isEntryPublished.mock.contexts[0]);
+    isEntryPublished.mockRestore();
   });
 
-  test('reuses the cached publisher for repeat calls with the same environment', () => {
-    const manifest = new AssetManifest('/tmp/assets', { version: '1.0.0', files: {}, dockerImages: {} } as any);
-    const env = { name: 'aws://111111111111/us-east-1', account: '111111111111', region: 'us-east-1' };
+  test('builds and publishes assets of one environment with the same publisher', async () => {
+    // GIVEN
+    const buildEntry = jest.spyOn(AssetPublishing.prototype, 'buildEntry').mockResolvedValue(true);
+    const publishEntry = jest.spyOn(AssetPublishing.prototype, 'publishEntry').mockResolvedValue(true);
+    sdkProvider.forEnvironment = jest.fn().mockImplementation(() => ({ sdk: new MockSdk() }));
+    const manifest = new AssetManifest('/tmp/assets', {
+      version: '1.0.0',
+      files: { asset1: { source: { path: 'asset1' }, destinations: { d: { bucketName: 'bucket', objectKey: 'key' } } } },
+    });
+    const asset = manifest.entries[0];
+    const stack = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
 
-    const first = (deployments as any).cachedPublisher(manifest, env, 'StackA');
-    const second = (deployments as any).cachedPublisher(manifest, env, 'StackA');
+    // WHEN
+    await deployments.buildSingleAsset('no-version-validation', manifest, asset, { stack });
+    await deployments.publishSingleAsset(manifest, asset, { stack });
 
-    expect(second).toBe(first);
+    // THEN
+    expect(PublishingAws).toHaveBeenCalledTimes(1);
+    expect(publishEntry.mock.contexts[0]).toBe(buildEntry.mock.contexts[0]);
+    buildEntry.mockRestore();
+    publishEntry.mockRestore();
   });
 });
 
-describe('allowCrossAccountAssetPublishingForEnv', () => {
+describe('cross-account asset publishing per environment', () => {
   // Regression test: the cross-account-asset-publishing answer used to be cached in a
   // single un-keyed instance field, so the first stack's environment's answer was
   // silently reused for every other stack's environment on the same Deployments
   // instance (which is reused for every stack in one `cdk deploy` invocation).
-  test('does not reuse the answer across different environments', async () => {
+  test('publishes with the cross-account answer of each stack environment', async () => {
+    // GIVEN
+    const publishEntry = jest.spyOn(AssetPublishing.prototype, 'publishEntry').mockResolvedValue(true);
     sdkProvider.forEnvironment = jest.fn().mockImplementation(() => ({ sdk: new MockSdk() }));
     const mockDetermine = determineAllowCrossAccountAssetPublishing as jest.Mock;
     mockDetermine.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-
+    const manifest = new AssetManifest('/tmp/assets', {
+      version: '1.0.0',
+      files: { asset1: { source: { path: 'asset1' }, destinations: { d: { bucketName: 'bucket', objectKey: 'key' } } } },
+    });
+    const asset = manifest.entries[0];
     const stackA = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
     const stackB = testStack({ stackName: 'StackB', env: 'aws://222222222222/eu-west-1' });
 
-    const allowedForA = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackA);
-    const allowedForB = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackB);
+    // WHEN
+    await deployments.publishSingleAsset(manifest, asset, { stack: stackA });
+    await deployments.publishSingleAsset(manifest, asset, { stack: stackB });
 
-    expect(allowedForA).toBe(false);
-    expect(allowedForB).toBe(true);
+    // THEN
+    expect(publishEntry).toHaveBeenNthCalledWith(1, asset, expect.objectContaining({ allowCrossAccount: false }));
+    expect(publishEntry).toHaveBeenNthCalledWith(2, asset, expect.objectContaining({ allowCrossAccount: true }));
     expect(mockDetermine).toHaveBeenCalledTimes(2);
+    publishEntry.mockRestore();
   });
 
-  test('reuses the cached answer for repeat calls with the same environment', async () => {
+  test('checks cross-account publishing once per environment', async () => {
+    // GIVEN
+    const publishEntry = jest.spyOn(AssetPublishing.prototype, 'publishEntry').mockResolvedValue(true);
     sdkProvider.forEnvironment = jest.fn().mockImplementation(() => ({ sdk: new MockSdk() }));
     const mockDetermine = determineAllowCrossAccountAssetPublishing as jest.Mock;
     mockDetermine.mockResolvedValueOnce(true);
-
+    const manifest = new AssetManifest('/tmp/assets', {
+      version: '1.0.0',
+      files: { asset1: { source: { path: 'asset1' }, destinations: { d: { bucketName: 'bucket', objectKey: 'key' } } } },
+    });
+    const asset = manifest.entries[0];
     const stackA = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
     const stackAAgain = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
 
-    const first = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackA);
-    const second = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackAAgain);
+    // WHEN
+    await deployments.publishSingleAsset(manifest, asset, { stack: stackA });
+    await deployments.publishSingleAsset(manifest, asset, { stack: stackAAgain });
 
-    expect(first).toBe(true);
-    expect(second).toBe(true);
+    // THEN
     expect(mockDetermine).toHaveBeenCalledTimes(1);
+    expect(publishEntry).toHaveBeenNthCalledWith(1, asset, expect.objectContaining({ allowCrossAccount: true }));
+    expect(publishEntry).toHaveBeenNthCalledWith(2, asset, expect.objectContaining({ allowCrossAccount: true }));
+    publishEntry.mockRestore();
   });
 });
 
