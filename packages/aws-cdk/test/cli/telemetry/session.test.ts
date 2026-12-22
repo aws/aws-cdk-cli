@@ -399,6 +399,43 @@ test('ci is recorded properly - false', async () => {
   });
 });
 
+// The `ci` field says where we run. `CI=false` and `--ci` only say how to behave.
+test.each([
+  ['CI=false on a CI system', { CI: 'false', CODEBUILD_BUILD_ID: 'build-1', GITHUB_ACTION: undefined }, {}, true],
+  ['--no-ci on a CI system', { CI: undefined, CODEBUILD_BUILD_ID: 'build-1', GITHUB_ACTION: undefined }, { ci: false }, true],
+  ['--ci outside of CI', { CI: undefined, CODEBUILD_BUILD_ID: undefined, GITHUB_ACTION: undefined }, { ci: true }, false],
+])('ci is recorded properly - %s', async (_description, env, args, expected) => {
+  await withEnv(async () => {
+    // GIVEN
+    ioHost = CliIoHost.instance({
+      logLevel: 'trace',
+    });
+
+    const client = new IoHostTelemetrySink({ ioHost });
+    clientEmitSpy = jest.spyOn(client, 'emit');
+    const ciSession = new TelemetrySession({
+      ioHost,
+      client,
+      arguments: { _: ['deploy'], STACKS: ['MyStack'], ...args },
+      context: new Context(),
+    });
+    await ciSession.begin();
+
+    // WHEN
+    await ciSession.emit({
+      eventType: 'SYNTH',
+      duration: 1234,
+    });
+
+    // THEN
+    expect(clientEmitSpy).toHaveBeenCalledWith(expect.objectContaining({
+      environment: expect.objectContaining({
+        ci: expected,
+      }),
+    }));
+  }, env);
+});
+
 test('CDK_CLI_USERAGENT is included in config when valid (sandbox)', async () => {
   await withEnv(async () => {
     // GIVEN

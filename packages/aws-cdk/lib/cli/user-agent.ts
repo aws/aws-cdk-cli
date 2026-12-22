@@ -1,5 +1,5 @@
 import type { UserAgentMetadata } from '../api/aws-auth';
-import { isCI, guessAgent } from '../api-private';
+import { runsInCiEnvironment, guessAgent } from '../api-private';
 
 /**
  * User-Agent tokens describing the environment the CLI runs in
@@ -14,7 +14,7 @@ export function cliUserAgentMetadata(): UserAgentMetadata[] {
     metadata.push({ key: 'agent', value: 'true' });
   }
 
-  if (isCI()) {
+  if (runsInCiEnvironment()) {
     metadata.push({ key: 'ci', value: 'true' });
   }
 

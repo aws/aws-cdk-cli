@@ -1,3 +1,16 @@
+/**
+ * CI detection
+ *
+ * "Are we in CI" is two different questions, and they have different answers
+ * when a user sets `CI=false` on a CI system:
+ *
+ * - `isCI()`: should we behave as in CI? This is a setting, and the user has
+ *   the last word. It decides how we behave, like where output is written.
+ * - `runsInCiEnvironment()`: are we running in CI? This is a fact about the
+ *   environment, and no setting changes it. It is what we report, like in
+ *   telemetry.
+ */
+
 interface CiSystem {
   /**
    * What's the name?
@@ -126,18 +139,47 @@ export function ciSystemIsStdErrSafe(): boolean | undefined {
 }
 
 /**
- * Returns true if the current process is running in a CI environment
+ * Whether we should behave as in CI
+ *
+ * This is a setting. An explicit `CI` environment variable is the user's
+ * choice and wins, also over a CI system that we detect: `CI=false` on
+ * CodeBuild returns `false`. Without it, we behave as in CI if we detect a CI
+ * system.
+ *
+ * Use this to decide how to behave: the default of the `--ci` flag, the stream
+ * that output goes to, whether to print notices.
+ *
+ * Do not use this to report where we are running: use `runsInCiEnvironment()`.
  */
 export function isCI(): boolean {
-  // First: the CI environment variable is a common indicator of running in a CI environment
-  if (process.env.CI !== undefined) {
-    return process.env.CI !== 'false' && process.env.CI !== '0';
-  }
+  return ciVariable() ?? (detectCiSystem() !== undefined);
+}
 
-  // It can be that CI is not set, but we can still detect the CI system using other environment variables.
-  if (detectCiSystem() !== undefined) {
-    return true;
-  }
+/**
+ * Whether the current process is running in a CI environment
+ *
+ * This is a fact about the environment, and a setting does not change it:
+ * `CI=false` on CodeBuild is still CodeBuild, and returns `true`. A truthy `CI`
+ * variable also counts, because that is how CI systems that we don't know
+ * announce themselves.
+ *
+ * Use this to report where we are running: telemetry, the user agent.
+ *
+ * Do not use this to decide how to behave: use `isCI()`.
+ */
+export function runsInCiEnvironment(): boolean {
+  return detectCiSystem() !== undefined || ciVariable() === true;
+}
 
-  return false;
+/**
+ * The value of the `CI` environment variable, or `undefined` if it is not set
+ *
+ * Every value except `false` and `0` counts as true.
+ */
+function ciVariable(): boolean | undefined {
+  const ci = process.env.CI;
+  if (ci === undefined) {
+    return undefined;
+  }
+  return ci !== 'false' && ci !== '0';
 }
