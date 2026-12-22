@@ -829,6 +829,8 @@ describe('processFlagsCommand', () => {
 
     expect(updatedJson.context['@aws-cdk/core:flagWithV2True']).toBe(true);
     expect(updatedJson.context['@aws-cdk/core:flagWithV2False']).toBe(false);
+    // The template diff is shown before the user is asked to accept
+    expect(mockToolkit.diff).toHaveBeenCalled();
     expect(requestResponseSpy).toHaveBeenCalled();
 
     await cleanupCdkJsonFile(cdkJsonPath);

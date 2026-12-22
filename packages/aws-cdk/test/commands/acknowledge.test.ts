@@ -37,4 +37,8 @@ describe('acknowledge command', () => {
     // AND the context is not corrupted with a `null` entry
     expect(configuration.context.get('acknowledged-issue-numbers')).toBeUndefined();
   });
+
+  test('acknowledging a non-numeric id throws', async () => {
+    await expect(toolkit.acknowledge('not-a-number')).rejects.toThrow(/Invalid notice ID/i);
+  });
 });
