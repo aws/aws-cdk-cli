@@ -14,7 +14,7 @@ export class FlagOperationRouter {
   /** Routes flag operations to appropriate handlers based on parameters */
   async route(params: FlagOperationsParams): Promise<void> {
     if (params.interactive) {
-      await this.handleInteractiveMode();
+      await this.handleInteractiveMode(params.app);
       return;
     }
 
@@ -44,12 +44,12 @@ export class FlagOperationRouter {
   }
 
   /** Manages interactive mode */
-  private async handleInteractiveMode(): Promise<void> {
+  private async handleInteractiveMode(app?: string): Promise<void> {
     while (true) {
       const interactiveParams = await this.interactiveHandler.handleInteractiveMode();
       if (!interactiveParams) return;
 
-      await this.flagOperations.execute(interactiveParams);
+      await this.flagOperations.execute({ ...interactiveParams, app });
 
       if (!interactiveParams.FLAGNAME) {
         return;

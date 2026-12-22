@@ -472,6 +472,56 @@ describe('processFlagsCommand', () => {
     requestResponseSpy.mockRestore();
   });
 
+  test.each([
+    ['--set', { FLAGNAME: ['@aws-cdk/core:testFlag'], set: true, value: 'true' }, []],
+    ['bulk --set', { all: true, recommended: true, set: true }, []],
+    ['--interactive', { interactive: true }, ['Modify a specific flag', '@aws-cdk/core:testFlag', 'true']],
+    ['bulk --interactive', { interactive: true }, ['Set all flags to recommended values']],
+  ])('%s previews the configured app instead of the one in cdk.json', async (_mode, options: FlagsOptions, answers) => {
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const run = jest.fn();
+    answers.forEach(answer => run.mockResolvedValueOnce(answer));
+    Select.mockImplementation(() => ({ run }));
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, { ...options, app: 'node other-app.js' }, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    expect(mockToolkit.fromCdkApp.mock.calls.map(([app]) => app)).toEqual(['node other-app.js', 'node other-app.js']);
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('previews the app in cdk.json when the configured app is a cloud assembly directory', async () => {
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+    const assemblyDir = fs.mkdtempSync(path.join(process.cwd(), 'assembly-'));
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const options = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+      app: assemblyDir,
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    expect(mockToolkit.fromCdkApp.mock.calls.map(([app]) => app)).toEqual(['node app.js', 'node app.js']);
+
+    fs.rmdirSync(assemblyDir);
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
   test('cleans up the real temp directories created during prototyping when the user cancels', async () => {
     // Regression test: cleanupTempDirectories() used to delete
     // `${cwd}/original` and `${cwd}/temp`, but the directories actually
