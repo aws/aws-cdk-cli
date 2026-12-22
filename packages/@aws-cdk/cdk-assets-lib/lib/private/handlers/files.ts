@@ -403,6 +403,6 @@ function validateFileManifestEntry(asset: FileManifestEntry) {
   // manifests out there that will suddenly crash if we start validating.
 
   if (asset.source.symlinks !== undefined && asset.source.packaging !== FileAssetPackaging.ZIP_DIRECTORY) {
-    throw new Error(`File manifest entry ${asset.id}: symlinks can only be specified if packaging is set to ZIP_DIRECTORY`);
+    throw new Error(`File manifest entry ${asset.id}: symlinks can only be specified if packaging is set to ZIP_DIRECTORY, got '${asset.source.packaging ?? FileAssetPackaging.FILE}'`);
   }
 }
