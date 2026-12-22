@@ -113,6 +113,15 @@ describe('findConfigurationProblems with the cdk.json schema', () => {
     expect(findConfigurationProblems({ requireApprovalXyz: 'never' }, schema)).toEqual([]);
   });
 
+  test('only setting names of 8 or more letters are guessed from a misspelling', () => {
+    expect(findConfigurationProblems({ rollbak: false }, schema)).toEqual(["unknown key 'rollbak', did you mean 'rollback'?"]);
+    expect(findConfigurationProblems({ profiles: 'dev' }, schema)).toEqual([]);
+  });
+
+  test('a commented-out setting is not a misspelled setting', () => {
+    expect(findConfigurationProblems({ '//rollback': 'on again after the migration', 'rollback': false }, schema)).toEqual([]);
+  });
+
   test('a key of the user is left alone at the top level, and reported inside a setting', () => {
     expect(findConfigurationProblems({ hot: true }, schema)).toEqual([]);
     expect(findConfigurationProblems({ watch: { hot: true, include: ['**'] } }, schema)).toEqual([
