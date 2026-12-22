@@ -110,43 +110,6 @@ describe('typed mappings', () => {
     })).toThrow(/A refactor operation cannot add, remove or update resources/);
   });
 
-  test('resource update is not allowed', () => {
-    const stack1 = {
-      environment,
-      stackName: 'Foo',
-      template: {
-        Resources: {
-          Bucket1: {
-            Type: 'AWS::S3::Bucket',
-            Properties: { Prop: 'old value' },
-          },
-        },
-      },
-    };
-
-    const stack2 = {
-      environment,
-      // Same stack name
-      stackName: 'Foo',
-      template: {
-        Resources: {
-          // Same resource name
-          Bucket1: {
-            Type: 'AWS::S3::Bucket',
-            // Updated property
-            Properties: { Prop: 'new value' },
-          },
-        },
-      },
-    };
-
-    expect(() => new RefactoringContext({
-      environment,
-      deployedStacks: [stack1],
-      localStacks: [stack2],
-    })).toThrow(/A refactor operation cannot add, remove or update resources/);
-  });
-
   test('moving resources across stacks', () => {
     const stack1 = {
       environment,
@@ -544,7 +507,7 @@ describe('typed mappings', () => {
       environment,
       deployedStacks: [stack1],
       localStacks: [stack2],
-    })).toThrow(/The following resources are different in your CDK application and the AWS environment:\n {2}\[~] Foo\.Bucket1/);
+    })).toThrow(/^A refactor operation cannot add, remove or update resources[\s\S]*The following resources are different in your CDK application and the AWS environment:\n {2}\[~] Foo\.Bucket1/);
   });
 
   test('resource update error message does not list updated resources as only-deployed or only-local', () => {
