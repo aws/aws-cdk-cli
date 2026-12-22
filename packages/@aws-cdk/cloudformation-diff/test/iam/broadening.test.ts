@@ -1,3 +1,5 @@
+import { Writable } from 'stream';
+import stringWidth from 'string-width';
 import { fullDiff, formatSecurityChanges } from '../../lib';
 import { poldoc, resource, template } from '../util';
 
@@ -20,7 +22,7 @@ describe('broadening is', () => {
     expect(diff.permissionsBroadened).toBe(true);
   });
 
-  test('permissions diff can be printed', () => {
+  test('permissions diff fits a narrow terminal', () => {
     // GIVEN
     const diff = fullDiff({}, template({
       QueuePolicy: resource('AWS::SQS::QueuePolicy', {
@@ -35,14 +37,23 @@ describe('broadening is', () => {
     }));
 
     // WHEN
-    // Behave like process.stderr, but have a 'columns' property to trigger the column width calculation
-    const stdErrMostly = Object.create(process.stderr, {
-      columns: { value: 80 },
-    });
-    formatSecurityChanges(stdErrMostly, diff);
+    // A real stream (so chunk types are checked like on process.stderr), 80 columns wide
+    const output: string[] = [];
+    const narrowTerminal = Object.assign(new Writable({
+      write(chunk, _encoding, callback) {
+        output.push(chunk.toString());
+        callback();
+      },
+    }), { columns: 80 });
+    formatSecurityChanges(narrowTerminal, diff);
 
-    // THEN: does not throw
-    expect(true).toBeTruthy();
+    // THEN
+    const tableLines = output.join('').split('\n').filter(line => /[┌│├└]/.test(line));
+    expect(tableLines.length).toBeGreaterThan(0);
+    expect(tableLines.join('\n')).toContain('Allow');
+    for (const line of tableLines) {
+      expect(stringWidth(line)).toBeLessThanOrEqual(80);
+    }
   });
 
   test('adding of positive statements to an existing policy', () => {
