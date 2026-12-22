@@ -261,9 +261,10 @@ describe('fromAssemblyBuilder', () => {
     // WHEN
     await using _ = await cx.produce();
 
-    // THEN - no exception
-
+    // THEN - no exception, and the missing context was looked up
+    const lookups = provideContextValues.mock.calls.length;
     provideContextValues.mockRestore();
+    expect(lookups).toBeGreaterThan(0);
   });
 
   test('builder directory is locked, and builder failure cleans up the lock', async () => {

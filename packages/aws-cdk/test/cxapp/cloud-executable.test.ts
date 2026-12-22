@@ -27,11 +27,8 @@ describe('AWS::CDK::Metadata', () => {
 });
 
 test('stop executing if context providers are not making progress', async () => {
-  registerContextProvider(cxschema.ContextProvider.AVAILABILITY_ZONE_PROVIDER, {
-    async getValue(_: { [key: string]: any }): Promise<any> {
-      return 'foo';
-    },
-  });
+  const getValue = jest.fn().mockResolvedValue('foo');
+  registerContextProvider(cxschema.ContextProvider.AVAILABILITY_ZONE_PROVIDER, { getValue });
 
   const cloudExecutable = await MockCloudExecutable.create({
     stacks: [
@@ -52,9 +49,11 @@ test('stop executing if context providers are not making progress', async () => 
   const cxasm = await cloudExecutable.synthesize();
 
   // WHEN
-  await cxasm.selectStacks({ patterns: ['thestack'], strategy: StackSelectionStrategy.PATTERN_MATCH });
+  const stacks = await cxasm.selectStacks({ patterns: ['thestack'], strategy: StackSelectionStrategy.PATTERN_MATCH });
 
-  // THEN: the test finishes normally});
+  // THEN: the lookup is not repeated, and the stack is synthesized
+  expect(getValue).toHaveBeenCalledTimes(1);
+  expect(stacks.stackCount).toBe(1);
 });
 
 test('fails if lookups are disabled and missing context is synthesized', async () => {

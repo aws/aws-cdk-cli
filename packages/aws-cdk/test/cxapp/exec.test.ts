@@ -99,8 +99,13 @@ test('cli does not throw when manifest version = schema version', async () => {
 
   config.settings.set(['app'], 'cdk.out');
 
-  const { lock } = await execProgram(sdkProvider, ioHelper, config);
+  const { assembly, lock } = await execProgram(sdkProvider, ioHelper, config);
   await lock.release();
+
+  // The assembly written by aws-cdk-lib is loaded, including its metadata file
+  const stack = assembly.getStackByName('Stack');
+  expect(stack.template.Resources.Role.Type).toBe('AWS::IAM::Role');
+  expect(Object.keys(stack.metadata)).not.toEqual([]);
 }, TEN_SECOND_TIMEOUT);
 
 // Why do we have to do something here at all? Because `aws-cdk-lib` has its own version of `cloud-assembly-schema`,

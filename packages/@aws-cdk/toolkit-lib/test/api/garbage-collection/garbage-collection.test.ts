@@ -568,6 +568,8 @@ describe('ECR Garbage Collection', () => {
 
     // succeeds without hanging
     await garbageCollector.garbageCollect();
+
+    expect(ecrClient).not.toHaveReceivedCommand(BatchDeleteImageCommand);
   });
 
   test('tags are unique', async () => {
