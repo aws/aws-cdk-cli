@@ -2,7 +2,6 @@ import * as os from 'os';
 import * as fs_path from 'path';
 import { ToolkitError } from '@aws-cdk/toolkit-lib';
 import * as fs from 'fs-extra';
-import { validateConfigurationFiles } from './validate-config';
 import { Context, PROJECT_CONTEXT } from '../api/context';
 import { Settings } from '../api/settings';
 import type { Tag } from '../api/tags';
@@ -165,11 +164,6 @@ export class Configuration {
     const userConfig = await loadAndLog(this.ioHelper, USER_DEFAULTS);
     this._projectConfig = await loadAndLog(this.ioHelper, PROJECT_CONFIG);
     this._projectContext = await loadAndLog(this.ioHelper, PROJECT_CONTEXT);
-
-    await validateConfigurationFiles(this.ioHelper, {
-      [USER_DEFAULTS]: userConfig,
-      [PROJECT_CONFIG]: this._projectConfig,
-    });
 
     if (userConfig.get(['build'])) {
       throw new ToolkitError(

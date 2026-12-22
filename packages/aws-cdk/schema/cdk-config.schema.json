@@ -1,6 +1,5 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json",
   "$comment": "Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
   "title": "CDK Configuration",
   "description": "Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json",
@@ -14,9 +13,12 @@
     "allowChange": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": [
+          "string",
+          "number"
+        ]
       },
-      "description": "Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for"
+      "description": "Changes that do not make \"cdk deploy\" require approval and do not make \"cdk diff\" fail: [CHECKS=]RESOURCE[#PROPERTY]. RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for"
     },
     "app": {
       "type": [
@@ -34,7 +36,7 @@
     },
     "assetParallelism": {
       "type": "boolean",
-      "description": "Whether to build/publish assets in parallel"
+      "description": "Whether to build/publish assets in parallel. Read by \"cdk deploy\""
     },
     "build": {
       "type": "string",
@@ -51,12 +53,12 @@
     },
     "debug": {
       "type": "boolean",
-      "description": "Produce more detailed output to help diagnose unexpected behavior for the CDK app and CDK CLI. Note that this will significantly slow down synthesis time.",
+      "description": "Produce more detailed output to help diagnose unexpected behavior of the CDK app. In a configuration file this does not debug the CDK CLI. Note that this will significantly slow down synthesis time.",
       "default": false
     },
     "hotswap": {
       "type": "object",
-      "description": "Settings for hotswap deployments",
+      "description": "EXPERIMENTAL. Settings for hotswap deployments. Read by \"cdk deploy\", \"cdk watch\"",
       "additionalProperties": false,
       "properties": {
         "ecs": {
@@ -96,7 +98,7 @@
         "typescript",
         "ts"
       ],
-      "description": "The language to be used for new projects"
+      "description": "The language to be used for new projects. Read by \"cdk init\""
     },
     "notices": {
       "type": [
@@ -111,7 +113,7 @@
     },
     "outputsFile": {
       "type": "string",
-      "description": "Path to file where stack outputs will be written as JSON"
+      "description": "Path to file where stack outputs will be written as JSON. Read by \"cdk deploy\", \"cdk watch\""
     },
     "pathMetadata": {
       "type": "boolean",
@@ -135,7 +137,7 @@
         "events",
         "errors-only"
       ],
-      "description": "Display mode for stack activity events"
+      "description": "Display mode for stack activity events. Read by \"cdk deploy\", \"cdk import\", \"cdk watch\""
     },
     "proxy": {
       "type": "string",
@@ -143,7 +145,7 @@
     },
     "quiet": {
       "type": "boolean",
-      "description": "Do not output CloudFormation Template to stdout",
+      "description": "Do not output CloudFormation Template to stdout. Read by \"cdk synth\"",
       "default": false
     },
     "region": {
@@ -158,15 +160,15 @@
         "broadening",
         "destructive"
       ],
-      "description": "What changes require manual approval"
+      "description": "What changes require manual approval. Read by \"cdk deploy\""
     },
     "rollback": {
       "type": "boolean",
-      "description": "Rollback stack to stable state on failure"
+      "description": "Rollback stack to stable state on failure. Read by \"cdk deploy\", \"cdk import\", \"cdk watch\""
     },
     "tags": {
       "type": "array",
-      "description": "Tags to add to the stacks, overrides tags from the cloud assembly",
+      "description": "Tags to add to the stacks, overrides tags from the cloud assembly. Read by \"cdk bootstrap\", \"cdk deploy\"",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -205,7 +207,7 @@
     },
     "validation": {
       "type": "boolean",
-      "description": "After synthesis, validate stacks with the \"validateOnSynth\" attribute set (can also be controlled with CDK_VALIDATION)",
+      "description": "After synthesis, validate stacks with the \"validateOnSynth\" attribute set (can also be controlled with CDK_VALIDATION). Has no effect on \"cdk synth\", use --no-validation there",
       "default": true
     },
     "versionReporting": {

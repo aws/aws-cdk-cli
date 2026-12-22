@@ -24,6 +24,13 @@ export interface CdkJsonOptionSetting {
    * @default - the description of the option
    */
   readonly description?: string;
+
+  /**
+   * The commands that read the setting, named at the end of the description.
+   *
+   * @default - no commands are named, for a setting that every command reads
+   */
+  readonly readBy?: string[];
 }
 
 /**
@@ -92,7 +99,6 @@ export function renderJsonSchema(config: CliConfig, settings: CdkJsonSettings): 
 
   const schema = {
     $schema: 'http://json-schema.org/draft-07/schema#',
-    $id: 'https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json',
     $comment: `Generated from ${SOURCE_OF_TRUTH}. Do not edit by hand.`,
     title: 'CDK Configuration',
     description: 'Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json',
@@ -123,7 +129,29 @@ function settingToSchema(config: CliConfig, path: string, setting: CdkJsonSettin
   }
 
   const option = findOption(config, path, setting);
-  return optionToSchema(setting.description ? { ...option, desc: setting.description } : option);
+  const schema = optionToSchema(setting.description ? { ...option, desc: setting.description } : option);
+  if (!setting.readBy) {
+    return schema;
+  }
+  return { ...schema, description: withReaders(config, path, schema.description, setting.readBy) };
+}
+
+/**
+ * Name the commands that read a setting in its description. A setting that
+ * names a missing command fails the build, like one that names a missing option.
+ */
+function withReaders(config: CliConfig, path: string, description: string | undefined, commands: string[]): string {
+  for (const command of commands) {
+    if (!config.commands[command]) {
+      throw new Error(`cdk.json setting '${path}' is read by command '${command}', which is not in ${SOURCE_OF_TRUTH}`);
+    }
+  }
+
+  const readers = `Read by ${commands.map((command) => `"cdk ${command}"`).join(', ')}`;
+  if (!description) {
+    return readers;
+  }
+  return `${description}${description.endsWith('.') ? '' : '.'} ${readers}`;
 }
 
 /**

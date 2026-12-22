@@ -1,12 +1,12 @@
 import * as os from 'os';
 import * as path from 'path';
+import type { JsonSchemaProperty } from '@aws-cdk/user-input-gen';
 import * as fs from 'fs-extra';
 import { CDK_JSON_SETTINGS } from '../../lib/cli/cdk-json-settings';
+import { makeConfig } from '../../lib/cli/cli-config';
 import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
 import type { Arguments } from '../../lib/cli/user-configuration';
 import { Command, commandLineArgumentsToSettings, Configuration } from '../../lib/cli/user-configuration';
-import type { ConfigSchema } from '../../lib/cli/validate-config';
-import { CONFIG_SCHEMA_PATH } from '../../lib/cli/validate-config';
 import { TestIoHost } from '../_helpers/io-host';
 
 // The home directory is where the CLI looks for the user configuration
@@ -61,13 +61,19 @@ const NOT_A_CDK_JSON_SETTING: Record<string, string> = {
   unstable: 'overridden by the default of --unstable',
 };
 
-let schema: ConfigSchema;
+/**
+ * The settings that share their name with a command. They were settings before
+ * command names were kept free for settings of that command, and keep their meaning.
+ */
+const NAMED_LIKE_A_COMMAND = ['context', 'notices', 'rollback', 'watch'];
+
+let schema: JsonSchemaProperty;
 let settingNames: string[];
 let workDir: string;
 let originalDir: string;
 
 beforeAll(async () => {
-  schema = await fs.readJson(path.join(__dirname, '..', '..', CONFIG_SCHEMA_PATH));
+  schema = await fs.readJson(path.join(__dirname, '..', '..', 'schema', 'cdk-config.schema.json'));
   settingNames = Object.keys(schema.properties!).filter((name) => name !== '$schema');
 });
 
@@ -89,18 +95,16 @@ afterEach(async () => {
  */
 async function loadConfiguration(command: string, cdkJson: object) {
   await fs.writeJson(path.join(workDir, 'cdk.json'), cdkJson);
-  const ioHost = new TestIoHost();
-  const configuration = await Configuration.fromArgsAndFiles(ioHost.asHelper(), {
+  const configuration = await Configuration.fromArgsAndFiles(new TestIoHost().asHelper(), {
     commandLineArguments: await parseCommandLineArguments([command]) as unknown as Arguments,
   });
-  const warnings = ioHost.notifySpy.mock.calls.map(([msg]) => msg).filter((msg) => msg.level === 'warn').map((msg) => msg.message);
-  return { settings: configuration.settings, warnings };
+  return configuration.settings;
 }
 
 /**
  * A value that is valid for the schema and differs from the default of the option
  */
-function sampleValue(property: ConfigSchema & { default?: unknown }): unknown {
+function sampleValue(property: JsonSchemaProperty): unknown {
   if (property.enum) {
     return property.enum[property.enum.length - 1];
   }
@@ -130,9 +134,8 @@ test('a value from cdk.json reaches the settings for every setting in the schema
 
   for (const name of settingNames) {
     const value = sampleValue(schema.properties![name]);
-    const { settings, warnings } = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
+    const settings = await loadConfiguration(COMMAND_FOR[name] ?? 'deploy', { [name]: value });
 
-    expect(warnings).toEqual([]);
     if (JSON.stringify(settings.get([name])) !== JSON.stringify(value)) {
       lost.push(name);
     }
@@ -144,13 +147,13 @@ test('a value from cdk.json reaches the settings for every setting in the schema
 // If one of these fails, the setting started to work for that command. Remove it from the list,
 // and add it to CDK_JSON_SETTINGS if it is not there yet.
 test.each(OVERRIDDEN_BY_COMMAND_LINE_DEFAULT)('%s in cdk.json is overridden by the default of its option for cdk %s', async (name, command, value) => {
-  const { settings } = await loadConfiguration(command, { [name]: value });
+  const settings = await loadConfiguration(command, { [name]: value });
 
   expect(settings.get([name])).not.toEqual(value);
 });
 
 test('validation in cdk.json is passed on to the app by commands other than synth', async () => {
-  const { settings } = await loadConfiguration('deploy', { validation: false });
+  const settings = await loadConfiguration('deploy', { validation: false });
 
   expect(settings.get(['validation'])).toEqual(false);
 });
@@ -168,33 +171,16 @@ test('settings that cannot be set in cdk.json are not in the schema', () => {
 });
 
 test('debug in cdk.json switches on debugging of the app', async () => {
-  const { settings } = await loadConfiguration('synth', { debug: true });
+  const settings = await loadConfiguration('synth', { debug: true });
 
   expect(settings.get(['debugApp'])).toEqual(true);
 });
 
-test('a cdk.json with problems still loads, with a warning for each problem', async () => {
-  const { settings, warnings } = await loadConfiguration('deploy', {
-    app: 'node app.js',
-    requireApproval: 'sometimes',
-    toolkitStackNam: 'MyToolkit',
-    team: 'platform',
-  });
+// A top-level key named after a command is kept free for settings of that command
+test('no setting is named after a command or its alias, except the four that already are', async () => {
+  const letters = (name: string) => name.replace(/-/g, '').toLowerCase();
+  const commands = Object.entries((await makeConfig()).commands).flatMap(([name, command]) => [name, ...command.aliases ?? []]).map(letters);
 
-  expect(settings.get(['app'])).toEqual('node app.js');
-  expect(settings.get(['requireApproval'])).toEqual('sometimes');
-  expect(settings.get(['team'])).toEqual('platform');
-  expect(warnings).toEqual([
-    "cdk.json: 'requireApproval' should be one of 'never', 'any-change', 'broadening', 'destructive', got 'sometimes'",
-    "cdk.json: unknown key 'toolkitStackNam', did you mean 'toolkitStackName'?",
-  ]);
-});
-
-test('the user configuration is validated like cdk.json', async () => {
-  await fs.writeJson(path.join(workDir, '.cdk.json'), { profile: 'dev', notices: 0 });
-
-  const { settings, warnings } = await loadConfiguration('deploy', { app: 'node app.js' });
-
-  expect(settings.get(['profile'])).toEqual('dev');
-  expect(warnings).toEqual(["~/.cdk.json: 'notices' should be of type boolean or string, got number"]);
+  expect(commands).toContain('publishassets');
+  expect(settingNames.filter((name) => commands.includes(letters(name)))).toEqual(NAMED_LIKE_A_COMMAND);
 });

@@ -11,6 +11,13 @@ import type { CdkJsonSettings } from '@aws-cdk/user-input-gen';
  * left out, and so are settings that the default of their command line option
  * always overrides. `test/cli/cdk-json-settings.test.ts` checks both.
  *
+ * A setting that only some commands read names them in `readBy`, or in its
+ * description if that is written here.
+ *
+ * New settings are not named after a command. Those names are kept free for
+ * settings of that command. `context`, `notices`, `rollback` and `watch` were
+ * settings before that rule and keep their meaning.
+ *
  * `schema/cdk-config.schema.json` is generated from this table and `cli-config.ts`.
  */
 export const CDK_JSON_SETTINGS: CdkJsonSettings = {
@@ -21,9 +28,19 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
       description: 'The command that executes the CDK app, or a cloud assembly directory (e.g. "node bin/my-app.js")',
     },
   },
-  allowChange: { command: 'deploy', option: 'allow-change' },
+  allowChange: {
+    // A number is accepted and read as a string, see `validateAllowChange`
+    schema: {
+      type: 'array',
+      items: { type: ['string', 'number'] },
+      description: 'Changes that do not make "cdk deploy" require approval and do not make "cdk diff" fail: [CHECKS=]RESOURCE[#PROPERTY]. '
+        + 'RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), '
+        + 'PROPERTY a property path (e.g. Code.S3Key), both globs. '
+        + 'CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for',
+    },
+  },
   assetMetadata: { option: 'asset-metadata' },
-  assetParallelism: { command: 'deploy', option: 'asset-parallelism' },
+  assetParallelism: { command: 'deploy', option: 'asset-parallelism', readBy: ['deploy'] },
   build: { option: 'build' },
   caBundlePath: { option: 'ca-bundle-path' },
   context: {
@@ -33,9 +50,14 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
       additionalProperties: true,
     },
   },
-  debug: { option: 'debug' },
+  debug: {
+    // In a configuration file this only switches on `debugApp`. The CLI reads `--debug-cli` from the command line.
+    option: 'debug',
+    description: 'Produce more detailed output to help diagnose unexpected behavior of the CDK app. '
+      + 'In a configuration file this does not debug the CDK CLI. Note that this will significantly slow down synthesis time.',
+  },
   hotswap: {
-    description: 'Settings for hotswap deployments',
+    description: 'EXPERIMENTAL. Settings for hotswap deployments. Read by "cdk deploy", "cdk watch"',
     properties: {
       ecs: {
         description: 'Settings for hotswapping ECS services',
@@ -51,6 +73,7 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     command: 'init',
     option: 'language',
     description: 'The language to be used for new projects',
+    readBy: ['init'],
   },
   notices: {
     // The CLI reads the string "false" as false, see `cli.ts`
@@ -60,27 +83,28 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     },
   },
   output: { option: 'output' },
-  outputsFile: { command: 'deploy', option: 'outputs-file' },
+  outputsFile: { command: 'deploy', option: 'outputs-file', readBy: ['deploy', 'watch'] },
   pathMetadata: { option: 'path-metadata' },
   plugin: {
     option: 'plugin',
     description: 'Names or paths of node packages that extend the CDK features',
   },
   profile: { option: 'profile' },
-  progress: { command: 'deploy', option: 'progress' },
+  progress: { command: 'deploy', option: 'progress', readBy: ['deploy', 'import', 'watch'] },
   proxy: { option: 'proxy' },
-  quiet: { command: 'synth', option: 'quiet' },
+  quiet: { command: 'synth', option: 'quiet', readBy: ['synth'] },
   region: { option: 'region' },
-  requireApproval: { command: 'deploy', option: 'require-approval' },
+  requireApproval: { command: 'deploy', option: 'require-approval', readBy: ['deploy'] },
   rollback: {
     command: 'deploy',
     option: 'rollback',
     description: 'Rollback stack to stable state on failure',
+    readBy: ['deploy', 'import', 'watch'],
   },
   tags: {
     schema: {
       type: 'array',
-      description: 'Tags to add to the stacks, overrides tags from the cloud assembly',
+      description: 'Tags to add to the stacks, overrides tags from the cloud assembly. Read by "cdk bootstrap", "cdk deploy"',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -104,7 +128,13 @@ export const CDK_JSON_SETTINGS: CdkJsonSettings = {
     option: 'toolkit-stack-name',
     description: 'The name of the CDK toolkit stack',
   },
-  validation: { command: 'synth', option: 'validation' },
+  validation: {
+    // `cdk synth` is the one command with a `--validation` option, and the default of that option overrides this setting
+    command: 'synth',
+    option: 'validation',
+    description: 'After synthesis, validate stacks with the "validateOnSynth" attribute set (can also be controlled with CDK_VALIDATION). '
+      + 'Has no effect on "cdk synth", use --no-validation there',
+  },
   versionReporting: {
     option: 'version-reporting',
     description: 'Include the "AWS::CDK::Metadata" resource in synthesized templates (enabled by default)',

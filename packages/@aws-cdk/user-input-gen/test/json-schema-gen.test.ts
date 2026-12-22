@@ -22,6 +22,7 @@ const config: CliConfig = {
         'execute': { type: 'boolean', desc: 'Execute change set', deprecated: true },
         'old-name': { type: 'string', desc: 'Old name', deprecated: 'use --new-name' },
         'undocumented': { type: 'string', deprecated: true },
+        'undescribed': { type: 'string' },
         'hotswap-ecs-minimum-healthy-percent': { type: 'number', desc: 'Lower limit of running tasks' },
       },
     },
@@ -115,6 +116,27 @@ test('a setting can replace the description of its option', () => {
   const schema = render({ app: { option: 'app', description: 'The command that runs the app' } });
 
   expect(schema.properties.app.description).toEqual('The command that runs the app');
+});
+
+test('a setting can name the commands that read it', () => {
+  const schema = render({
+    rollback: { command: 'deploy', option: 'rollback', readBy: ['deploy', 'rollback'] },
+    debug: { option: 'debug', description: 'Debug the app.', readBy: ['deploy'] },
+    undescribed: { command: 'deploy', option: 'undescribed', readBy: ['deploy'] },
+  });
+
+  expect(schema.properties.rollback.description).toEqual('Rollback on failure. Read by "cdk deploy", "cdk rollback"');
+  expect(schema.properties.debug.description).toEqual('Debug the app. Read by "cdk deploy"');
+  expect(schema.properties.undescribed.description).toEqual('Read by "cdk deploy"');
+});
+
+test('a setting read by a command that does not exist fails', () => {
+  expect(() => render({ rollback: { command: 'deploy', option: 'rollback', readBy: ['destroy'] } }))
+    .toThrow(/'rollback' is read by command 'destroy'/);
+});
+
+test('the schema has no $id, so a copy of it is valid at any address', () => {
+  expect(render({})).not.toHaveProperty('$id');
 });
 
 test('a count option is a number', () => {
@@ -228,7 +250,7 @@ test('schema output matches snapshot', () => {
     execute: { command: 'deploy', option: 'execute' },
     notices: { option: 'notices' },
     plugin: { option: 'plugin' },
-    requireApproval: { command: 'deploy', option: 'require-approval' },
+    requireApproval: { command: 'deploy', option: 'require-approval', readBy: ['deploy'] },
     toolkitBucket: {
       description: 'The toolkit bucket',
       properties: { name: { command: 'deploy', option: 'old-name' } },

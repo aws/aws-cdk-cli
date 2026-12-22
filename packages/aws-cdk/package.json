@@ -171,7 +171,6 @@
   "exports": {
     "./package.json": "./package.json",
     "./build-info.json": "./build-info.json",
-    "./schema/cdk-config.schema.json": "./schema/cdk-config.schema.json",
     "./bin/cdk": "./bin/cdk",
     "./lib/api/bootstrap/bootstrap-template.yaml": "./lib/api/bootstrap/bootstrap-template.yaml"
   },

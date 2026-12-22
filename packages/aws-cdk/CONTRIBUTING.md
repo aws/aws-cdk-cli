@@ -21,6 +21,14 @@ configurable in `cdk.json` (by reading it through `configuration.settings`), add
 `test/cli/cdk-json-settings.test.ts` fails if a setting that `commandLineArgumentsToSettings` produces is neither in
 the table nor listed there as a setting `cdk.json` cannot set.
 
+Two rules keep the schema safe to extend:
+
+- A key goes into the table when the CLI reads it, not before. A key in the schema that does nothing is worse than
+  a missing one.
+- A new setting is not named after a command or one of its aliases. Those names are kept free for settings of that
+  command. `context`, `notices`, `rollback` and `watch` were settings before this rule and keep their meaning. The
+  same test fails for a fifth.
+
 ### Dynamic Values
 
 Some values, such as the user's platform, cannot be computed at build time.

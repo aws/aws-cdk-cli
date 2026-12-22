@@ -696,42 +696,6 @@ describe('constructs version', () => {
     expect(packageJson.dependencies.constructs).toEqual('^200.2.2');
   });
 
-  test.each(['typescript', 'javascript'])('cdk.json of a %s project references the schema of the locally installed CLI', async (language) => {
-    await withTempDir(async (workDir) => {
-      await cliInit({ ioHelper, type: 'app', language, canUseNetwork: false, generateOnly: true, workDir });
-
-      const cdkJson = await fs.readJson(path.join(workDir, 'cdk.json'));
-      expect(cdkJson.$schema).toEqual('./node_modules/aws-cdk/schema/cdk-config.schema.json');
-      // The path only resolves because the project installs the CLI
-      expect((await fs.readJson(path.join(workDir, 'package.json'))).devDependencies).toHaveProperty('aws-cdk');
-    });
-  });
-
-  test.each(['python', 'java', 'csharp', 'fsharp', 'go'])('cdk.json of a %s project references the published schema', async (language) => {
-    await withTempDir(async (workDir) => {
-      await cliInit({ ioHelper, type: 'app', language, canUseNetwork: false, generateOnly: true, workDir });
-
-      const schema = await fs.readJson(path.join(__dirname, '..', '..', 'schema', 'cdk-config.schema.json'));
-      const cdkJson = await fs.readJson(path.join(workDir, 'cdk.json'));
-      expect(cdkJson.$schema).toEqual(schema.$id);
-    });
-  });
-
-  cliTest('$schema is the first key of cdk.json and the rest of the file is kept', async (workDir) => {
-    await cliInit({ ioHelper, type: 'app', language: 'typescript', canUseNetwork: false, generateOnly: true, workDir });
-
-    const cdkJson = await fs.readJson(path.join(workDir, 'cdk.json'));
-    expect(Object.keys(cdkJson)[0]).toEqual('$schema');
-    expect(cdkJson.app).toEqual(expect.any(String));
-    expect(cdkJson.context).toEqual(expect.any(Object));
-  });
-
-  cliTest('a template without cdk.json does not get one', async (workDir) => {
-    await cliInit({ ioHelper, type: 'lib', language: 'typescript', canUseNetwork: false, generateOnly: true, workDir });
-
-    expect(await fs.pathExists(path.join(workDir, 'cdk.json'))).toEqual(false);
-  });
-
   test('verify "future flags" are added to cdk.json', async () => {
     for (const templ of await availableInitTemplates()) {
       for (const lang of templ.languages) {

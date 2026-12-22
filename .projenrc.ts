@@ -1538,7 +1538,6 @@ cli.gitignore.addPatterns(
 cli.package.addField('exports', {
   './package.json': './package.json',
   './build-info.json': './build-info.json',
-  './schema/cdk-config.schema.json': './schema/cdk-config.schema.json',
 
   // Required for some node setups, though unclear why exactly.
   // @see https://github.com/aws/aws-cdk-cli/issues/1263

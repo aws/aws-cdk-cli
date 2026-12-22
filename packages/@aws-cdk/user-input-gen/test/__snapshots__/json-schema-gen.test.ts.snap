@@ -3,7 +3,6 @@
 exports[`schema output matches snapshot 1`] = `
 "{
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://cdn.jsdelivr.net/npm/aws-cdk/schema/cdk-config.schema.json",
   "$comment": "Generated from packages/aws-cdk/lib/cli/cli-config.ts. Do not edit by hand.",
   "title": "CDK Configuration",
   "description": "Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json",
@@ -45,7 +44,7 @@ exports[`schema output matches snapshot 1`] = `
         "any-change",
         "broadening"
       ],
-      "description": "Approval level"
+      "description": "Approval level. Read by \\"cdk deploy\\""
     },
     "toolkitBucket": {
       "type": "object",
