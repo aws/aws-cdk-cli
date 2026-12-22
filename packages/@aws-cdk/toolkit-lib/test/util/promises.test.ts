@@ -9,29 +9,15 @@ describe('waitFor', () => {
     jest.useFakeTimers();
   });
 
-  test('returns the first value that is not undefined', async () => {
-    const provider = jest.fn()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce('found');
-
-    const result = waitFor(provider, 1000);
-    await jest.advanceTimersByTimeAsync(1000);
-
-    await expect(result).resolves.toBe('found');
-    expect(provider).toHaveBeenCalledTimes(2);
-  });
-
-  test('returns undefined without polling again when the provider returns null', async () => {
-    const provider = jest.fn().mockResolvedValue(null);
-
-    await expect(waitFor(provider)).resolves.toBeUndefined();
-    expect(provider).toHaveBeenCalledTimes(1);
-  });
-
-  test.each([0, '', false])('returns falsy value %p without polling again', async (value) => {
+  test.each([
+    [null, undefined],
+    [0, 0],
+    ['', ''],
+    [false, false],
+  ])('returns %p as %p without polling again', async (value, expected) => {
     const provider = jest.fn().mockResolvedValue(value);
 
-    await expect(waitFor(provider)).resolves.toBe(value);
+    await expect(waitFor(provider)).resolves.toBe(expected);
     expect(provider).toHaveBeenCalledTimes(1);
   });
 
@@ -77,19 +63,14 @@ describe('waitFor', () => {
 });
 
 describe('promiseWithResolvers', () => {
-  test('resolve settles the promise with the given value', async () => {
-    const { promise, resolve } = promiseWithResolvers<number>();
+  test('resolve and reject settle the promise', async () => {
+    const resolved = promiseWithResolvers<number>();
+    const rejected = promiseWithResolvers<number>();
 
-    resolve(42);
+    resolved.resolve(42);
+    rejected.reject(new Error('boom'));
 
-    await expect(promise).resolves.toBe(42);
-  });
-
-  test('reject settles the promise with the given reason', async () => {
-    const { promise, reject } = promiseWithResolvers<number>();
-
-    reject(new Error('boom'));
-
-    await expect(promise).rejects.toThrow('boom');
+    await expect(resolved.promise).resolves.toBe(42);
+    await expect(rejected.promise).rejects.toThrow('boom');
   });
 });

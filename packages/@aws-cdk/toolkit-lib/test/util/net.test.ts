@@ -18,51 +18,27 @@ describe('humanHttpStatusError', () => {
     [502, 'Bad gateway - the server received an invalid response from an upstream server'],
     [503, 'Service unavailable - the server is temporarily unable to handle the request'],
     [504, 'Gateway timeout - the server did not receive a timely response from an upstream server'],
-  ])('for %i returns the explicit message', (statusCode: number, expected: string) => {
-    expect(humanHttpStatusError(statusCode)).toBe(expected);
-  });
-
-  test.each([
     [418, 'Client error - something went wrong with the request'],
     [599, 'Server error - something went wrong on the server'],
-  ])('for unlisted %i returns the default message', (statusCode: number, expected: string) => {
+  ])('for %i returns %s', (statusCode: number, expected: string) => {
     expect(humanHttpStatusError(statusCode)).toBe(expected);
   });
 });
 
 describe('humanNetworkError', () => {
   test.each([
-    ['ECONNRESET', 'Connection was suddenly closed by the server. Please try again later.'],
-    ['ETIMEDOUT', 'Connection timed out. The server took too long to respond.'],
-    ['CERT_HAS_EXPIRED', 'The SSL certificate of the server has expired. This could be a security risk.'],
-    ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', TLS_MESSAGE],
-    ['CERT_SIGNATURE_FAILURE', TLS_MESSAGE],
-    ['ERR_TLS_CERT_ALTNAME_INVALID', TLS_MESSAGE],
-  ])('for %s returns the explicit message', (code: string, expected: string) => {
-    expect(humanNetworkError(networkError({ code }))).toBe(expected);
-  });
-
-  test('ENOTFOUND includes the hostname', () => {
-    const error = networkError({ code: 'ENOTFOUND', hostname: 'example.invalid' });
-
-    expect(humanNetworkError(error)).toBe(
-      'Cannot reach the server. Please check your internet connection or the URL (example.invalid).',
-    );
-  });
-
-  test('ECONNREFUSED includes the address and port', () => {
-    const error = networkError({ code: 'ECONNREFUSED', address: '127.0.0.1', port: 8080 });
-
-    expect(humanNetworkError(error)).toBe(
-      'Connection refused. The server at 127.0.0.1:8080 is not accepting connections.',
-    );
-  });
-
-  test.each([
+    [{ code: 'ECONNRESET' }, 'Connection was suddenly closed by the server. Please try again later.'],
+    [{ code: 'ETIMEDOUT' }, 'Connection timed out. The server took too long to respond.'],
+    [{ code: 'CERT_HAS_EXPIRED' }, 'The SSL certificate of the server has expired. This could be a security risk.'],
+    [{ code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }, TLS_MESSAGE],
+    [{ code: 'CERT_SIGNATURE_FAILURE' }, TLS_MESSAGE],
+    [{ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }, TLS_MESSAGE],
+    [{ code: 'ENOTFOUND', hostname: 'example.invalid' }, 'Cannot reach the server. Please check your internet connection or the URL (example.invalid).'],
+    [{ code: 'ECONNREFUSED', address: '127.0.0.1', port: 8080 }, 'Connection refused. The server at 127.0.0.1:8080 is not accepting connections.'],
     [{ code: 'EAI_AGAIN', message: 'getaddrinfo EAI_AGAIN' }, 'Network error: getaddrinfo EAI_AGAIN'],
     [{ code: 'EPIPE', message: '' }, 'Network error: EPIPE'],
     [{ message: '' }, 'Network error: Unknown error'],
-  ])('for unlisted error %j falls back to message, then code, then Unknown error', (props: Record<string, unknown>, expected: string) => {
+  ])('for %j returns %s', (props: Record<string, unknown>, expected: string) => {
     expect(humanNetworkError(networkError(props))).toBe(expected);
   });
 });

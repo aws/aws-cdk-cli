@@ -31,44 +31,24 @@ function stabilizing(...logicalResourceIds: string[]): StabilizingResource[] {
 }
 
 describe('isStabilizingResourceEvent', () => {
-  test('returns true for a COMPLETE resource event with a reason and logical id', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.CREATE_COMPLETE }))).toBe(true);
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.UPDATE_COMPLETE }))).toBe(true);
+  test.each([
+    ResourceStatus.CREATE_COMPLETE,
+    ResourceStatus.UPDATE_COMPLETE,
+    ResourceStatus.DELETE_COMPLETE,
+  ])('returns true for a %s resource event', (status) => {
+    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: status }))).toBe(true);
   });
 
-  test('returns true for DELETE_COMPLETE, which the destroy warning lists', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.DELETE_COMPLETE }))).toBe(true);
-  });
-
-  test('returns false for AWS::CloudFormation::Stack events', () => {
-    const event = stackEvent({
-      ResourceType: 'AWS::CloudFormation::Stack',
-      ResourceStatus: StackStatus.CREATE_COMPLETE,
-      LogicalResourceId: 'MyStack',
-    });
-    expect(isStabilizingResourceEvent(event)).toBe(false);
-  });
-
-  test('returns false for AWS::CDK::Metadata events', () => {
-    const event = stackEvent({ ResourceType: 'AWS::CDK::Metadata', LogicalResourceId: 'CDKMetadata' });
-    expect(isStabilizingResourceEvent(event)).toBe(false);
-  });
-
-  test('returns false when the resource status is not COMPLETE', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.CREATE_IN_PROGRESS }))).toBe(false);
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: ResourceStatus.CREATE_FAILED }))).toBe(false);
-  });
-
-  test('returns false when ResourceStatus is missing', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatus: undefined }))).toBe(false);
-  });
-
-  test('returns false when ResourceStatusReason is missing', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ ResourceStatusReason: undefined }))).toBe(false);
-  });
-
-  test('returns false when LogicalResourceId is missing', () => {
-    expect(isStabilizingResourceEvent(stackEvent({ LogicalResourceId: undefined }))).toBe(false);
+  test.each<[string, Partial<StackEvent>]>([
+    ['the root stack', { ResourceType: 'AWS::CloudFormation::Stack', ResourceStatus: StackStatus.CREATE_COMPLETE, LogicalResourceId: 'MyStack' }],
+    ['CDKMetadata', { ResourceType: 'AWS::CDK::Metadata', LogicalResourceId: 'CDKMetadata' }],
+    ['an in-progress status', { ResourceStatus: ResourceStatus.CREATE_IN_PROGRESS }],
+    ['a failed status', { ResourceStatus: ResourceStatus.CREATE_FAILED }],
+    ['a missing status', { ResourceStatus: undefined }],
+    ['a missing reason', { ResourceStatusReason: undefined }],
+    ['a missing logical id', { LogicalResourceId: undefined }],
+  ])('returns false for %s', (_name, overrides) => {
+    expect(isStabilizingResourceEvent(stackEvent(overrides))).toBe(false);
   });
 });
 
@@ -77,39 +57,21 @@ describe('formatExpressStabilizationWarning', () => {
     expect(formatExpressStabilizationWarning([], 'deploy')).toBeUndefined();
   });
 
-  test('lists a single resource name', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('MyBucket'), 'deploy')).toBe(
-      '⚠️  Stack deployed using Express Mode. Resources still stabilizing: MyBucket\n',
+  test.each([
+    [['MyBucket'], 'MyBucket'],
+    [['A', 'B', 'C', 'D', 'E'], 'A, B, C, D, E'],
+    [['A', 'B', 'C', 'D', 'E', 'F'], 'A, B, C, D, E, ...and 1 more...'],
+    [['A', 'B', 'C', 'D', 'E', 'F', 'G'], 'A, B, C, D, E, ...and 2 more...'],
+  ])('lists %j as %s', (ids, list) => {
+    expect(formatExpressStabilizationWarning(stabilizing(...ids), 'deploy')).toBe(
+      `⚠️  Stack deployed using Express Mode. Resources still stabilizing: ${list}\n`,
     );
   });
 
-  test('lists exactly five names without a remainder', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('A', 'B', 'C', 'D', 'E'), 'deploy')).toBe(
-      '⚠️  Stack deployed using Express Mode. Resources still stabilizing: A, B, C, D, E\n',
-    );
-  });
-
-  test('shows the first five names and a count of the rest when there are six', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('A', 'B', 'C', 'D', 'E', 'F'), 'deploy')).toBe(
-      '⚠️  Stack deployed using Express Mode. Resources still stabilizing: A, B, C, D, E, ...and 1 more...\n',
-    );
-  });
-
-  test('counts every resource beyond the first five', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('A', 'B', 'C', 'D', 'E', 'F', 'G'), 'deploy')).toBe(
-      '⚠️  Stack deployed using Express Mode. Resources still stabilizing: A, B, C, D, E, ...and 2 more...\n',
-    );
-  });
-
-  test('uses destroy wording', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('MyBucket'), 'destroy')).toBe(
-      '⚠️  Stack deleted using Express Mode. Resources still tearing down: MyBucket\n',
-    );
-  });
-
-  test('uses bootstrap wording', () => {
-    expect(formatExpressStabilizationWarning(stabilizing('MyBucket'), 'bootstrap')).toBe(
-      '⚠️  Created bootstrap stack using Express Mode. Resources still stabilizing: MyBucket\n',
-    );
+  test.each([
+    ['destroy', '⚠️  Stack deleted using Express Mode. Resources still tearing down: MyBucket\n'],
+    ['bootstrap', '⚠️  Created bootstrap stack using Express Mode. Resources still stabilizing: MyBucket\n'],
+  ] as const)('uses %s wording', (mode, expected) => {
+    expect(formatExpressStabilizationWarning(stabilizing('MyBucket'), mode)).toBe(expected);
   });
 });
