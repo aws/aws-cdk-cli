@@ -19,7 +19,7 @@ export class HostedZoneContextProviderPlugin implements ContextProviderPlugin {
     const domainName = args.domainName;
     await this.io.debug(`Reading hosted zone ${account}:${region}:${domainName}`);
     const r53 = (await initContextProviderSdk(this.aws, args)).route53();
-    const response = await r53.listHostedZonesByName({ DNSName: domainName });
+    const response = await r53.listHostedZonesByName({ DNSName: domainName.toLowerCase() });
     if (!response.HostedZones) {
       throw new ContextProviderError('HostedZoneNotFound', `Hosted Zone not found in account ${account}, region ${region}: ${domainName}`);
     }
@@ -41,9 +41,11 @@ export class HostedZoneContextProviderPlugin implements ContextProviderPlugin {
     props: HostedZoneContextQuery,
   ): Promise<HostedZone[]> {
     let candidates: HostedZone[] = [];
-    const domainName = props.domainName.endsWith('.') ? props.domainName : `${props.domainName}.`;
+    const withDot = props.domainName.endsWith('.') ? props.domainName : `${props.domainName}.`;
+    // DNS names are case-insensitive; Route 53 returns them lowercased
+    const domainName = withDot.toLowerCase();
     await this.io.debug(`Found the following zones ${JSON.stringify(zones)}`);
-    candidates = zones.filter((zone) => zone.Name === domainName);
+    candidates = zones.filter((zone) => zone.Name?.toLowerCase() === domainName);
     await this.io.debug(`Found the following matched name zones ${JSON.stringify(candidates)}`);
     if (props.privateZone) {
       candidates = candidates.filter((zone) => zone.Config && zone.Config.PrivateZone);

@@ -1,8 +1,8 @@
-import * as child_process from 'child_process';
-import * as builtinFs from 'fs';
+import child_process from 'child_process';
+import builtinFs from 'fs';
 import * as path from 'path';
-import * as fs from 'fs-extra';
-import { IntegSnapshotRunner, IntegTest } from '../../lib/runner';
+import fs from 'fs-extra';
+import { CdkTestApp, IntegTest } from '../../lib/runner';
 import { DiagnosticReason } from '../../lib/workers/common';
 import { MockCdkProvider } from '../helpers';
 
@@ -50,6 +50,45 @@ afterEach(() => {
 });
 
 describe('IntegTest runSnapshotTests', () => {
+  test('does not bundle assets if no test case compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot-assets.js', 'xxxxx.test-with-snapshot-assets.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({ bundling: false }));
+  });
+
+  test('synthesizes again with bundling if the snapshot without bundling has differences', async () => {
+    // WHEN: the golden snapshot does not compare asset hashes, and the actual snapshot differs
+    const results = await cdkMock.snapshotTest('xxxxx.test-with-nested-stack.js', 'xxxxx.test-with-nested-stack-changed.js.snapshot');
+
+    // THEN: the differences are confirmed with bundling before they are reported
+    expect(results.diagnostics.length).toBeGreaterThan(0);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(2);
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(1, expect.objectContaining({ bundling: false }));
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(2, expect.objectContaining({ bundling: true }));
+  });
+
+  test('synthesizes once with bundling if the snapshot compares asset hashes', async () => {
+    // WHEN
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
+    expect(cdkMock.mocks.synth).toHaveBeenCalledWith(expect.objectContaining({ bundling: true }));
+  });
+
+  test('synthesizes again with bundling if the app starts comparing asset hashes', async () => {
+    // WHEN: the golden snapshot does not compare asset hashes, but the actual app does
+    await cdkMock.snapshotTest('xxxxx.test-with-snapshot-assets.js', 'xxxxx.test-with-snapshot.js.snapshot');
+
+    // THEN
+    expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(2);
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(1, expect.objectContaining({ bundling: false }));
+    expect(cdkMock.mocks.synth).toHaveBeenNthCalledWith(2, expect.objectContaining({ bundling: true }));
+  });
+
   test('with defaults no diff', async () => {
     // WHEN
     const results = await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot.js.snapshot');
@@ -75,14 +114,14 @@ describe('IntegTest runSnapshotTests', () => {
     const results = await cdkMock.snapshotTest('xxxxx.test-with-snapshot.js', 'xxxxx.test-with-snapshot-diff.js.snapshot');
 
     // THEN
-    expect(results.diagnostics).toEqual(expect.arrayContaining([
+    expect(results.diagnostics).toEqual([
       expect.objectContaining({
         reason: DiagnosticReason.SNAPSHOT_FAILED,
         testName: 'xxxxx.test-with-snapshot',
         message: expect.stringContaining('foobar'),
         config: { diffAssets: true },
       }),
-    ]));
+    ]);
     expect(results.destructiveChanges).not.toEqual([{
       impact: 'WILL_DESTROY',
       logicalId: 'MyFunction1ServiceRole9852B06B',
@@ -178,17 +217,19 @@ describe('IntegTest runSnapshotTests', () => {
   describe('Legacy Integ Tests', () => {
     test('determine test stack via pragma', async () => {
       // WHEN
-      const integTest = new IntegSnapshotRunner({
+      const test = await CdkTestApp.forComparison({
         cdk: cdkMock.cdk,
         test: new IntegTest({
           fileName: 'test/test-data/xxxxx.integ-test1.js',
           discoveryRoot: 'test',
         }),
-        integOutDir: 'does/not/exist',
+        TESTING_forceReadLegacyTestSuite: true,
       });
 
+      const suite = await test.loadExistingSuite();
+
       // THEN
-      expect(await integTest.actualTests()).toEqual(expect.objectContaining({
+      expect(suite?.testSuite).toEqual(expect.objectContaining({
         'xxxxx.integ-test1': {
           diffAssets: false,
           stackUpdateWorkflow: true,
@@ -200,33 +241,25 @@ describe('IntegTest runSnapshotTests', () => {
 
     test('get stacks from list, no pragma', async () => {
       // WHEN
-      const integTest = new IntegSnapshotRunner({
+      const test = await CdkTestApp.forGoldenSnapshot({
         cdk: cdkMock.cdk,
         test: new IntegTest({
           fileName: 'test/test-data/xxxxx.integ-test2.js',
           discoveryRoot: 'test',
         }),
-        integOutDir: 'does/not/exist',
+        TESTING_forceReadLegacyTestSuite: true,
       });
 
+      const suite = await test.loadExistingSuite();
+
       // THEN
-      expect(await integTest.actualTests()).toEqual(expect.objectContaining({
+      expect(suite?.testSuite).toEqual(expect.objectContaining({
         'xxxxx.integ-test2': {
           diffAssets: false,
           stackUpdateWorkflow: true,
           stacks: ['stackabc'],
         },
       }));
-      expect(cdkMock.mocks.synth).toHaveBeenCalledTimes(1);
-      expect(cdkMock.mocks.synth).toHaveBeenCalledWith({
-        app: 'node test/test-data/xxxxx.integ-test2.js',
-        env: expect.objectContaining({
-          CDK_INTEG_ACCOUNT: '12345678',
-          CDK_INTEG_REGION: 'test-region',
-        }),
-        context: expect.any(Object),
-        output: 'does/not/exist',
-      });
     });
   });
 });

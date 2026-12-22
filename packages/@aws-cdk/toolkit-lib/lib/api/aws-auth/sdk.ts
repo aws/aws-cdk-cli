@@ -15,6 +15,7 @@ import type {
 } from '@aws-sdk/client-appsync';
 import {
   AppSyncClient,
+  AppSyncServiceException,
   GetSchemaCreationStatusCommand,
   paginateListFunctions,
   StartSchemaCreationCommand,
@@ -30,6 +31,7 @@ import type {
 } from '@aws-sdk/client-bedrock-agentcore-control';
 import {
   BedrockAgentCoreControlClient,
+  BedrockAgentCoreControlServiceException,
   GetAgentRuntimeCommand,
   UpdateAgentRuntimeCommand,
 } from '@aws-sdk/client-bedrock-agentcore-control';
@@ -45,6 +47,7 @@ import {
   UpdateResourceCommand,
 
   CloudControlClient,
+  CloudControlServiceException,
   GetResourceCommand,
   ListResourcesCommand,
 } from '@aws-sdk/client-cloudcontrol';
@@ -125,12 +128,15 @@ import type {
   GetHookResultCommandOutput,
   ListChangeSetsCommandInput,
   ListChangeSetsCommandOutput,
+  ListHookResultsCommandInput,
+  ListHookResultsCommandOutput,
 } from '@aws-sdk/client-cloudformation';
 import {
   paginateDescribeEvents,
 
   paginateListStacks,
   CloudFormationClient,
+  CloudFormationServiceException,
   ContinueUpdateRollbackCommand,
   CreateChangeSetCommand,
   CreateGeneratedTemplateCommand,
@@ -170,8 +176,18 @@ import {
   DescribeTypeCommand,
   GetHookResultCommand,
   ListChangeSetsCommand,
+  ListHookResultsCommand,
 } from '@aws-sdk/client-cloudformation';
 import type { OperationEvent } from '@aws-sdk/client-cloudformation/dist-types/models/models_0';
+import {
+  CloudTrailClient,
+  CloudTrailServiceException,
+  LookupEventsCommand,
+} from '@aws-sdk/client-cloudtrail';
+import type {
+  LookupEventsCommandInput,
+  LookupEventsCommandOutput,
+} from '@aws-sdk/client-cloudtrail';
 import type {
   FilterLogEventsCommandInput,
   FilterLogEventsCommandOutput,
@@ -180,11 +196,13 @@ import type {
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CloudWatchLogsClient,
+  CloudWatchLogsServiceException,
   DescribeLogGroupsCommand,
   FilterLogEventsCommand,
 } from '@aws-sdk/client-cloudwatch-logs';
 import {
   CodeBuildClient,
+  CodeBuildServiceException,
   UpdateProjectCommand,
   type UpdateProjectCommandInput,
   type UpdateProjectCommandOutput,
@@ -218,6 +236,7 @@ import {
   type DescribeVpnGatewaysCommandInput,
   type DescribeVpnGatewaysCommandOutput,
   EC2Client,
+  EC2ServiceException,
 } from '@aws-sdk/client-ec2';
 import type {
   BatchDeleteImageCommandInput,
@@ -245,6 +264,7 @@ import {
   DescribeImagesCommand as ECRDescribeImagesCommand,
   DescribeRepositoriesCommand,
   ECRClient,
+  ECRServiceException,
   GetAuthorizationTokenCommand,
   ListImagesCommand,
   PutImageCommand,
@@ -253,6 +273,13 @@ import {
 } from '@aws-sdk/client-ecr';
 import type {
   DescribeServicesCommandInput,
+  DescribeServicesCommandOutput,
+  DescribeTaskDefinitionCommandInput,
+  DescribeTaskDefinitionCommandOutput,
+  DescribeTasksCommandInput,
+  DescribeTasksCommandOutput,
+  ListTasksCommandInput,
+  ListTasksCommandOutput,
   RegisterTaskDefinitionCommandInput,
   ListClustersCommandInput,
   ListClustersCommandOutput,
@@ -261,8 +288,13 @@ import type {
   UpdateServiceCommandOutput,
 } from '@aws-sdk/client-ecs';
 import {
+  DescribeServicesCommand,
+  DescribeTaskDefinitionCommand,
+  DescribeTasksCommand,
   ECSClient,
+  ECSServiceException,
   ListClustersCommand,
+  ListTasksCommand,
   RegisterTaskDefinitionCommand,
   UpdateServiceCommand,
   waitUntilServicesStable,
@@ -282,6 +314,7 @@ import {
   DescribeLoadBalancersCommand,
   DescribeTagsCommand,
   ElasticLoadBalancingV2Client,
+  ElasticLoadBalancingV2ServiceException,
   paginateDescribeListeners,
   paginateDescribeLoadBalancers,
 } from '@aws-sdk/client-elastic-load-balancing-v2';
@@ -296,21 +329,27 @@ import {
   type GetRoleCommandInput,
   type GetRoleCommandOutput,
   IAMClient,
+  IAMServiceException,
 } from '@aws-sdk/client-iam';
 import {
   DescribeKeyCommand,
   type DescribeKeyCommandInput,
   type DescribeKeyCommandOutput,
   KMSClient,
+  KMSServiceException,
   ListAliasesCommand,
   type ListAliasesCommandInput,
   type ListAliasesCommandOutput,
 } from '@aws-sdk/client-kms';
 import {
+  GetFunctionConfigurationCommand,
+  type GetFunctionConfigurationCommandInput,
+  type GetFunctionConfigurationCommandOutput,
   InvokeCommand,
   type InvokeCommandInput,
   type InvokeCommandOutput,
   LambdaClient,
+  LambdaServiceException,
   PublishVersionCommand,
   type PublishVersionCommandInput,
   type PublishVersionCommandOutput,
@@ -336,6 +375,7 @@ import {
   type ListHostedZonesCommandInput,
   type ListHostedZonesCommandOutput,
   Route53Client,
+  Route53ServiceException,
 } from '@aws-sdk/client-route-53';
 import type {
   DeleteObjectsCommandInput,
@@ -367,12 +407,14 @@ import {
   ListObjectsV2Command,
   PutObjectTaggingCommand,
   S3Client,
+  S3ServiceException,
 } from '@aws-sdk/client-s3';
 import {
   GetSecretValueCommand,
   type GetSecretValueCommandInput,
   type GetSecretValueCommandOutput,
   SecretsManagerClient,
+  SecretsManagerServiceException,
 } from '@aws-sdk/client-secrets-manager';
 import type {
   UpdateStateMachineCommandInput,
@@ -380,6 +422,7 @@ import type {
 } from '@aws-sdk/client-sfn';
 import {
   SFNClient,
+  SFNServiceException,
   UpdateStateMachineCommand,
 } from '@aws-sdk/client-sfn';
 import {
@@ -387,20 +430,24 @@ import {
   type GetParameterCommandInput,
   type GetParameterCommandOutput,
   SSMClient,
+  SSMServiceException,
 } from '@aws-sdk/client-ssm';
-import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { GetCallerIdentityCommand, STSClient, STSServiceException } from '@aws-sdk/client-sts';
 import { Upload } from '@aws-sdk/lib-storage';
 import { getEndpointFromInstructions } from '@smithy/middleware-endpoint';
-import { ConfiguredRetryStrategy } from '@smithy/util-retry';
 import type { WaiterResult } from '@smithy/util-waiter';
 import { AccountAccessKeyCache } from './account-cache';
 import type { RequestHandlerSettings } from './base-credentials';
 import { cachedAsync } from './cached';
+import { applyMiddleware } from './middleware';
+import { cappedExponentialBackoff, sdkRetryStrategy, type SdkRetryStrategy } from './retry';
 import type { ISdkLogger } from './sdk-logger';
 import type { Account } from './sdk-provider';
 import { traceMemberMethods } from './tracing';
+import type { SdkRetrySettings } from './types';
 import { defaultCliUserAgent } from './user-agent';
-import { AuthenticationError } from '../../toolkit/toolkit-error';
+import { forceS3PathStyle } from '../../private/tools';
+import { AuthenticationError, ToolkitError } from '../../toolkit/toolkit-error';
 import { formatErrorMessage } from '../../util';
 import type { IoHelper } from '../io/private';
 
@@ -426,6 +473,33 @@ export interface SdkOptions {
   readonly assumeRoleCredentialsSourceDescription?: string;
 }
 
+/**
+ * A User-Agent token, sent as `aws-cdk/<key>#<value>`
+ */
+export interface UserAgentMetadata {
+  /**
+   * The name of the token, without the `aws-cdk/` prefix
+   *
+   * The prefix is always added.
+   */
+  readonly key: string;
+
+  /**
+   * The value of the token
+   *
+   * A `#` is replaced with `-`. Other characters that are not allowed in a User-Agent
+   * are replaced with `-` by the AWS SDK.
+   */
+  readonly value: string;
+}
+
+/**
+ * Characters allowed in a User-Agent token name, see `UA_NAME_ESCAPE_REGEX` in the AWS SDK
+ *
+ * This excludes `/`, so keys cannot carry their own prefix.
+ */
+const USER_AGENT_KEY_REGEX = /^[!$%&'*+\-.^_`|~\w]+$/;
+
 // TODO: still some cleanup here. Make the pagination functions do all the work here instead of in individual packages.
 // Also add async/await. Does that actually matter in this context? Find out and update accordingly.
 
@@ -435,8 +509,8 @@ export interface ConfigurationOptions {
   region: string;
   credentials: SDKv3CompatibleCredentialProvider;
   requestHandler: RequestHandlerSettings;
-  retryStrategy: ConfiguredRetryStrategy;
-  customUserAgent: string;
+  retryStrategy: SdkRetryStrategy;
+  customUserAgent: Array<[name: string, value?: string]>;
   logger?: ISdkLogger;
   s3DisableBodySigning?: boolean;
   computeChecksums?: boolean;
@@ -514,11 +588,16 @@ export interface ICloudFormationClient {
   waitUntilStackRefactorExecuteComplete(input: DescribeStackRefactorCommandInput): Promise<WaiterResult>;
   getHookResult(input: GetHookResultCommandInput): Promise<GetHookResultCommandOutput>;
   listChangeSets(input: ListChangeSetsCommandInput): Promise<ListChangeSetsCommandOutput>;
+  listHookResults(input: ListHookResultsCommandInput): Promise<ListHookResultsCommandOutput>;
 }
 
 export interface ICloudWatchLogsClient {
   describeLogGroups(input: DescribeLogGroupsCommandInput): Promise<DescribeLogGroupsCommandOutput>;
   filterLogEvents(input: FilterLogEventsCommandInput): Promise<FilterLogEventsCommandOutput>;
+}
+
+export interface ICloudTrailClient {
+  lookupEvents(input: LookupEventsCommandInput): Promise<LookupEventsCommandOutput>;
 }
 
 export interface ICodeBuildClient {
@@ -555,6 +634,10 @@ export interface IECRClient {
 }
 
 export interface IECSClient {
+  describeServices(input: DescribeServicesCommandInput): Promise<DescribeServicesCommandOutput>;
+  describeTaskDefinition(input: DescribeTaskDefinitionCommandInput): Promise<DescribeTaskDefinitionCommandOutput>;
+  describeTasks(input: DescribeTasksCommandInput): Promise<DescribeTasksCommandOutput>;
+  listTasks(input: ListTasksCommandInput): Promise<ListTasksCommandOutput>;
   listClusters(input: ListClustersCommandInput): Promise<ListClustersCommandOutput>;
   registerTaskDefinition(input: RegisterTaskDefinitionCommandInput): Promise<RegisterTaskDefinitionCommandOutput>;
   updateService(input: UpdateServiceCommandInput): Promise<UpdateServiceCommandOutput>;
@@ -583,6 +666,7 @@ export interface IKMSClient {
 }
 
 export interface ILambdaClient {
+  getFunctionConfiguration(input: GetFunctionConfigurationCommandInput): Promise<GetFunctionConfigurationCommandOutput>;
   invokeCommand(input: InvokeCommandInput): Promise<InvokeCommandOutput>;
   publishVersion(input: PublishVersionCommandInput): Promise<PublishVersionCommandOutput>;
   updateAlias(input: UpdateAliasCommandInput): Promise<UpdateAliasCommandOutput>;
@@ -631,14 +715,21 @@ export interface IStepFunctionsClient {
 export class SDK {
   public readonly currentRegion: string;
 
-  public readonly config: ConfigurationOptions;
+  private readonly baseConfig: Omit<ConfigurationOptions, 'customUserAgent' | 'retryStrategy'>;
+
+  /**
+   * The legacy User-Agent string, sent as the first token
+   */
+  private customUserAgent: string;
+
+  private readonly userAgentMetadata = new Map<string, string>();
 
   private readonly accountCache;
 
   /**
    * STS is used to check credential validity, don't do too many retries.
    */
-  private readonly stsRetryStrategy = new ConfiguredRetryStrategy(3, (attempt) => 100 * (2 ** attempt));
+  private readonly stsRetryStrategy: SdkRetryStrategy;
 
   /**
    * Whether we have proof that the credentials have not expired
@@ -659,37 +750,102 @@ export class SDK {
     region: string,
     requestHandler: RequestHandlerSettings,
     ioHelper: IoHelper,
+    private readonly retrySettings: SdkRetrySettings,
     logger?: ISdkLogger,
   ) {
     const debugFn = async (msg: string) => ioHelper.defaults.debug(msg);
     this.accountCache = new AccountAccessKeyCache(AccountAccessKeyCache.DEFAULT_PATH, debugFn);
     this.debug = debugFn;
-    this.config = {
+    this.baseConfig = {
       region,
       credentials: credProvider,
       requestHandler,
-      retryStrategy: new ConfiguredRetryStrategy(7, cappedExponentialBackoff(300, 15_000)),
-      customUserAgent: defaultCliUserAgent(),
       logger: logger ? makeSdkLoggerSafeByBindingThis(logger) : undefined,
     };
+    this.stsRetryStrategy = sdkRetryStrategy(3, cappedExponentialBackoff(100, 15_000), retrySettings);
+    this.customUserAgent = defaultCliUserAgent();
     this.currentRegion = region;
   }
 
-  public appendCustomUserAgent(userAgentData?: string): void {
-    if (!userAgentData) {
+  /**
+   * The configuration to create SDK clients with
+   *
+   * Every access builds a new retry strategy, so each client gets its own retry quota and
+   * adaptive rate limiter, as it would without an explicit strategy. STS clients are the
+   * exception: they share `stsRetryStrategy`, which is fine because they all call STS.
+   *
+   * The legacy User-Agent string is passed through unchanged as the first token,
+   * so it looks exactly like before. Metadata follows as separate tokens.
+   */
+  public get config(): ConfigurationOptions {
+    return {
+      ...this.baseConfig,
+      retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(300, 15_000), this.retrySettings),
+      customUserAgent: [
+        [this.customUserAgent],
+        ...Array.from(this.userAgentMetadata, ([key, value]): [string, string] => [`aws-cdk/${key}`, value]),
+      ],
+    };
+  }
+
+  /**
+   * Append data to the main `aws-cdk/<version>` User-Agent token
+   *
+   * The SDK escapes the separating spaces to dashes, so the appended data ends up
+   * glued to the version, e.g. `aws-cdk/2.1100.0-cdk-hotswap/fallback`.
+   * Existing callers keep using this so their data stays comparable with history.
+   *
+   * @deprecated pass `UserAgentMetadata` for new User-Agent data
+   */
+  public appendCustomUserAgent(userAgentData?: string): void;
+  /**
+   * Send `aws-cdk/<key>#<value>` as a separate User-Agent token
+   *
+   * The key must not include the `aws-cdk/` prefix, it is always added.
+   * A `#` in the value is replaced with `-` so the token stays unambiguous.
+   * Appending the same key again replaces its value.
+   */
+  public appendCustomUserAgent(metadata: UserAgentMetadata): void;
+  public appendCustomUserAgent(data?: string | UserAgentMetadata): void {
+    if (!data) {
       return;
     }
 
-    const currentCustomUserAgent = this.config.customUserAgent;
-    this.config.customUserAgent = currentCustomUserAgent ? `${currentCustomUserAgent} ${userAgentData}` : userAgentData;
+    if (typeof data === 'string') {
+      this.customUserAgent = this.customUserAgent ? `${this.customUserAgent} ${data}` : data;
+      return;
+    }
+
+    if (!USER_AGENT_KEY_REGEX.test(data.key)) {
+      throw new ToolkitError(
+        'InvalidUserAgentMetadataKey',
+        `invalid User-Agent metadata key '${data.key}': use only letters, digits and !$%&'*+-.^_\`|~ (the 'aws-cdk/' prefix is added automatically)`,
+      );
+    }
+    this.userAgentMetadata.set(data.key, data.value.replace(/#/g, '-'));
   }
 
-  public removeCustomUserAgent(userAgentData: string): void {
-    this.config.customUserAgent = this.config.customUserAgent?.replace(userAgentData, '');
+  /**
+   * Remove data previously added with `appendCustomUserAgent()`
+   *
+   * @deprecated pass `UserAgentMetadata` for new User-Agent data
+   */
+  public removeCustomUserAgent(userAgentData: string): void;
+  /**
+   * Remove the `aws-cdk/<key>` token previously added with `appendCustomUserAgent()`
+   */
+  public removeCustomUserAgent(metadata: UserAgentMetadata): void;
+  public removeCustomUserAgent(data: string | UserAgentMetadata): void {
+    if (typeof data === 'string') {
+      this.customUserAgent = this.customUserAgent.replace(data, '');
+      return;
+    }
+
+    this.userAgentMetadata.delete(data.key);
   }
 
   public appsync(): IAppSyncClient {
-    const client = new AppSyncClient(this.config);
+    const client = applyMiddleware(new AppSyncClient(this.config), AppSyncServiceException);
     return {
       getSchemaCreationStatus: (
         input: GetSchemaCreationStatusCommandInput,
@@ -716,7 +872,7 @@ export class SDK {
   }
 
   public bedrockAgentCoreControl(): IBedrockAgentCoreControlClient {
-    const client = new BedrockAgentCoreControlClient(this.config);
+    const client = applyMiddleware(new BedrockAgentCoreControlClient(this.config), BedrockAgentCoreControlServiceException);
     return {
       getAgentRuntime: (input: GetAgentRuntimeCommandInput): Promise<GetAgentRuntimeCommandOutput> =>
         client.send(new GetAgentRuntimeCommand(input)),
@@ -726,7 +882,7 @@ export class SDK {
   }
 
   public cloudControl(): ICloudControlClient {
-    const client = new CloudControlClient(this.config);
+    const client = applyMiddleware(new CloudControlClient(this.config), CloudControlServiceException);
     return {
       listResources: (input: ListResourcesCommandInput): Promise<ListResourcesCommandOutput> =>
         client.send(new ListResourcesCommand(input)),
@@ -738,10 +894,10 @@ export class SDK {
   }
 
   public cloudFormation(): ICloudFormationClient {
-    const client = new CloudFormationClient({
+    const client = applyMiddleware(new CloudFormationClient({
       ...this.config,
-      retryStrategy: new ConfiguredRetryStrategy(7, cappedExponentialBackoff(1000, 15_000)),
-    });
+      retryStrategy: sdkRetryStrategy(7, cappedExponentialBackoff(1000, 15_000), this.retrySettings),
+    }), CloudFormationServiceException);
     return {
       continueUpdateRollback: async (
         input: ContinueUpdateRollbackCommandInput,
@@ -872,11 +1028,13 @@ export class SDK {
       getHookResult: (input: GetHookResultCommandInput): Promise<GetHookResultCommandOutput> =>
         client.send(new GetHookResultCommand(input)),
       listChangeSets: (input) => client.send(new ListChangeSetsCommand(input)),
+      listHookResults: (input: ListHookResultsCommandInput): Promise<ListHookResultsCommandOutput> =>
+        client.send(new ListHookResultsCommand(input)),
     };
   }
 
   public cloudWatchLogs(): ICloudWatchLogsClient {
-    const client = new CloudWatchLogsClient(this.config);
+    const client = applyMiddleware(new CloudWatchLogsClient(this.config), CloudWatchLogsServiceException);
     return {
       describeLogGroups: (input: DescribeLogGroupsCommandInput): Promise<DescribeLogGroupsCommandOutput> =>
         client.send(new DescribeLogGroupsCommand(input)),
@@ -885,8 +1043,16 @@ export class SDK {
     };
   }
 
+  public cloudTrail(): ICloudTrailClient {
+    const client = applyMiddleware(new CloudTrailClient(this.config), CloudTrailServiceException);
+    return {
+      lookupEvents: (input: LookupEventsCommandInput): Promise<LookupEventsCommandOutput> =>
+        client.send(new LookupEventsCommand(input)),
+    };
+  }
+
   public codeBuild(): ICodeBuildClient {
-    const client = new CodeBuildClient(this.config);
+    const client = applyMiddleware(new CodeBuildClient(this.config), CodeBuildServiceException);
     return {
       updateProject: (input: UpdateProjectCommandInput): Promise<UpdateProjectCommandOutput> =>
         client.send(new UpdateProjectCommand(input)),
@@ -894,7 +1060,7 @@ export class SDK {
   }
 
   public ec2(): IEC2Client {
-    const client = new EC2Client(this.config);
+    const client = applyMiddleware(new EC2Client(this.config), EC2ServiceException);
     return {
       describeAvailabilityZones: (
         input: DescribeAvailabilityZonesCommandInput,
@@ -922,7 +1088,7 @@ export class SDK {
   }
 
   public ecr(): IECRClient {
-    const client = new ECRClient(this.config);
+    const client = applyMiddleware(new ECRClient(this.config), ECRServiceException);
     return {
       batchDeleteImage: (input: BatchDeleteImageCommandInput): Promise<BatchDeleteImageCommandOutput> =>
         client.send(new BatchDeleteImageCommand(input)),
@@ -948,8 +1114,16 @@ export class SDK {
   }
 
   public ecs(): IECSClient {
-    const client = new ECSClient(this.config);
+    const client = applyMiddleware(new ECSClient(this.config), ECSServiceException);
     return {
+      describeServices: (input: DescribeServicesCommandInput): Promise<DescribeServicesCommandOutput> =>
+        client.send(new DescribeServicesCommand(input)),
+      describeTaskDefinition: (input: DescribeTaskDefinitionCommandInput): Promise<DescribeTaskDefinitionCommandOutput> =>
+        client.send(new DescribeTaskDefinitionCommand(input)),
+      describeTasks: (input: DescribeTasksCommandInput): Promise<DescribeTasksCommandOutput> =>
+        client.send(new DescribeTasksCommand(input)),
+      listTasks: (input: ListTasksCommandInput): Promise<ListTasksCommandOutput> =>
+        client.send(new ListTasksCommand(input)),
       listClusters: (input: ListClustersCommandInput): Promise<ListClustersCommandOutput> =>
         client.send(new ListClustersCommand(input)),
       registerTaskDefinition: (
@@ -973,7 +1147,7 @@ export class SDK {
   }
 
   public elbv2(): IElasticLoadBalancingV2Client {
-    const client = new ElasticLoadBalancingV2Client(this.config);
+    const client = applyMiddleware(new ElasticLoadBalancingV2Client(this.config), ElasticLoadBalancingV2ServiceException);
     return {
       describeListeners: (input: DescribeListenersCommandInput): Promise<DescribeListenersCommandOutput> =>
         client.send(new DescribeListenersCommand(input)),
@@ -1002,7 +1176,7 @@ export class SDK {
   }
 
   public iam(): IIAMClient {
-    const client = new IAMClient(this.config);
+    const client = applyMiddleware(new IAMClient(this.config), IAMServiceException);
     return {
       createPolicy: (input: CreatePolicyCommandInput): Promise<CreatePolicyCommandOutput> =>
         client.send(new CreatePolicyCommand(input)),
@@ -1013,7 +1187,7 @@ export class SDK {
   }
 
   public kms(): IKMSClient {
-    const client = new KMSClient(this.config);
+    const client = applyMiddleware(new KMSClient(this.config), KMSServiceException);
     return {
       describeKey: (input: DescribeKeyCommandInput): Promise<DescribeKeyCommandOutput> =>
         client.send(new DescribeKeyCommand(input)),
@@ -1023,8 +1197,10 @@ export class SDK {
   }
 
   public lambda(): ILambdaClient {
-    const client = new LambdaClient(this.config);
+    const client = applyMiddleware(new LambdaClient(this.config), LambdaServiceException);
     return {
+      getFunctionConfiguration: (input: GetFunctionConfigurationCommandInput): Promise<GetFunctionConfigurationCommandOutput> =>
+        client.send(new GetFunctionConfigurationCommand(input)),
       invokeCommand: (input: InvokeCommandInput): Promise<InvokeCommandOutput> => client.send(new InvokeCommand(input)),
       publishVersion: (input: PublishVersionCommandInput): Promise<PublishVersionCommandOutput> =>
         client.send(new PublishVersionCommand(input)),
@@ -1056,7 +1232,7 @@ export class SDK {
   }
 
   public route53(): IRoute53Client {
-    const client = new Route53Client(this.config);
+    const client = applyMiddleware(new Route53Client(this.config), Route53ServiceException);
     return {
       getHostedZone: (input: GetHostedZoneCommandInput): Promise<GetHostedZoneCommandOutput> =>
         client.send(new GetHostedZoneCommand(input)),
@@ -1068,7 +1244,11 @@ export class SDK {
   }
 
   public s3(): IS3Client {
-    const client = new S3Client(this.config);
+    const client = applyMiddleware(new S3Client({
+      ...this.config,
+      // Use path-style addressing for explicit opt-in or loopback endpoints.
+      forcePathStyle: forceS3PathStyle(),
+    }), S3ServiceException);
     return {
       deleteObjects: (input: DeleteObjectsCommandInput): Promise<DeleteObjectsCommandOutput> =>
         client.send(new DeleteObjectsCommand({
@@ -1108,7 +1288,7 @@ export class SDK {
   }
 
   public secretsManager(): ISecretsManagerClient {
-    const client = new SecretsManagerClient(this.config);
+    const client = applyMiddleware(new SecretsManagerClient(this.config), SecretsManagerServiceException);
     return {
       getSecretValue: (input: GetSecretValueCommandInput): Promise<GetSecretValueCommandOutput> =>
         client.send(new GetSecretValueCommand(input)),
@@ -1116,7 +1296,7 @@ export class SDK {
   }
 
   public ssm(): ISSMClient {
-    const client = new SSMClient(this.config);
+    const client = applyMiddleware(new SSMClient(this.config), SSMServiceException);
     return {
       getParameter: (input: GetParameterCommandInput): Promise<GetParameterCommandOutput> =>
         client.send(new GetParameterCommand(input)),
@@ -1124,7 +1304,7 @@ export class SDK {
   }
 
   public stepFunctions(): IStepFunctionsClient {
-    const client = new SFNClient(this.config);
+    const client = applyMiddleware(new SFNClient(this.config), SFNServiceException);
     return {
       updateStateMachine: (input: UpdateStateMachineCommandInput): Promise<UpdateStateMachineCommandOutput> =>
         client.send(new UpdateStateMachineCommand(input)),
@@ -1147,10 +1327,10 @@ export class SDK {
       return this.accountCache.fetch(creds.accessKeyId, async () => {
         // if we don't have one, resolve from STS and store in cache.
         await this.debug('Looking up default account ID from STS');
-        const client = new STSClient({
+        const client = applyMiddleware(new STSClient({
           ...this.config,
           retryStrategy: this.stsRetryStrategy,
-        });
+        }), STSServiceException);
         const command = new GetCallerIdentityCommand({});
         const result = await client.send(command);
         const accountId = result.Account;
@@ -1175,7 +1355,7 @@ export class SDK {
       return;
     }
 
-    const client = new STSClient({ ...this.config, retryStrategy: this.stsRetryStrategy });
+    const client = applyMiddleware(new STSClient({ ...this.config, retryStrategy: this.stsRetryStrategy }), STSServiceException);
     await client.send(new GetCallerIdentityCommand({}));
     this._credentialsValidated = true;
   }
@@ -1202,23 +1382,4 @@ function makeSdkLoggerSafeByBindingThis(logger: ISdkLogger): ISdkLogger {
     warn: logger.warn.bind(logger),
     error: logger.error.bind(logger),
   };
-}
-
-/**
- * Build an exponential-backoff delay function whose result is capped at a maximum.
- *
- * An uncapped exponential backoff (`base * 2^attempt`) grows without bound as the
- * number of retries increases. For the retry counts we use on the CloudFormation
- * client in particular (11 attempts), that means the SDK can spend *tens of
- * minutes* silently sleeping between retries when the service returns a
- * retryable error such as `InternalFailure`. To the user that looks like the
- * CLI has hung. Capping each individual delay at ~15s bounds the total retry
- * time to a few minutes at worst, while still giving the SDK plenty of
- * opportunity to ride out transient server problems or throttling.
- *
- * @param baseMs - base delay in milliseconds (used in `baseMs * 2^attempt`)
- * @param capMs - maximum delay in milliseconds; any computed delay larger than this is clamped
- */
-export function cappedExponentialBackoff(baseMs: number, capMs: number): (attempt: number) => number {
-  return (attempt: number) => Math.min(baseMs * (2 ** attempt), capMs);
 }

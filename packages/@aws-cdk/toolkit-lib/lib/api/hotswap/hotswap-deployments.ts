@@ -2,7 +2,7 @@ import { format } from 'util';
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import * as cfn_diff from '@aws-cdk/cloudformation-diff';
 import type { WaiterResult } from '@smithy/util-waiter';
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import { NonHotswappableReason } from '../../payloads';
 import { formatErrorMessage } from '../../util';
 import type { SDK, SdkProvider } from '../aws-auth/private';
@@ -146,6 +146,8 @@ export async function tryHotswapDeployment(
       noOp: result.hotswappableChanges.length === 0,
       stackArn: cloudFormationStack.stackId,
       outputs: cloudFormationStack.outputs,
+      deleteFailures: [],
+      stabilizingResources: [],
     };
   }
 
@@ -172,7 +174,8 @@ async function hotswapDeployment(
 
   // Check for a cached template from a previous hotswap deployment.
   // Use if available, represents the current state of the resources involved in hotswap.
-  const hotswapCache = await readHotswapTemplateCache(stack.assembly.directory, stack.stackName, stack.template);
+  const environmentKey = `${resolvedEnv.account}/${resolvedEnv.region}`;
+  const hotswapCache = await readHotswapTemplateCache(stack.assembly.directory, stack.stackName, stack.template, environmentKey);
   const currentTemplate = hotswapCache ?? await loadCurrentTemplateWithNestedStacks(stack, sdk);
 
   const evaluateCfnTemplate = new EvaluateCloudFormationTemplate({
@@ -212,6 +215,7 @@ async function hotswapDeployment(
         stack,
         mode: hotswapMode,
         hotswapped: false,
+        hotswapFallback: true,
         hotswappableChanges,
         nonHotswappableChanges,
       };
@@ -223,7 +227,7 @@ async function hotswapDeployment(
   try {
     await applyAllHotswapOperations(sdk, ioSpan, hotswappable);
     // Cache the synthesized template so the next hotswap diffs against it
-    await writeHotswapTemplateCache(stack.assembly.directory, stack.stackName, stack.template, currentTemplate.nestedStacks);
+    await writeHotswapTemplateCache(stack.assembly.directory, stack.stackName, stack.template, currentTemplate.nestedStacks, environmentKey);
   } catch (e: any) {
     error = e;
   }
@@ -232,6 +236,7 @@ async function hotswapDeployment(
     stack,
     mode: hotswapMode,
     hotswapped: !error,
+    hotswapFallback: false,
     hotswappableChanges,
     nonHotswappableChanges,
     error,
@@ -401,6 +406,29 @@ async function findNestedHotswappableChanges(
   hotswapPropertyOverrides: HotswapPropertyOverrides,
 ): Promise<ClassifiedChanges> {
   const nestedStack = nestedStackTemplates[logicalId];
+  // Nested stack templates are only loaded for stacks that have 'aws:asset:path' metadata.
+  // A CfnStack, or a NestedStack synthesized with assetMetadata turned off, doesn't have it.
+  if (!nestedStack) {
+    return {
+      hotswappable: [],
+      nonHotswappable: [
+        {
+          hotswappable: false,
+          hotswapOnlyVisible: true,
+          change: {
+            reason: NonHotswappableReason.RESOURCE_UNSUPPORTED,
+            description: "nested stacks without 'aws:asset:path' metadata cannot be hotswapped",
+            subject: {
+              type: 'Resource',
+              logicalId,
+              resourceType: 'AWS::CloudFormation::Stack',
+              metadata: evaluateCfnTemplate.metadataFor(logicalId),
+            },
+          },
+        },
+      ],
+    };
+  }
   if (!nestedStack.physicalName) {
     return {
       hotswappable: [],
@@ -572,10 +600,12 @@ async function applyHotswapOperation(sdk: SDK, ioSpan: IMessageSpan<any>, hotswa
   } catch (e: any) {
     if (e.name === 'TimeoutError' || e.name === 'AbortError') {
       const result: WaiterResult = JSON.parse(formatErrorMessage(e));
-      const error = new ToolkitError('HotswapWaiterFailed', formatWaiterErrorResult(result));
-      error.name = e.name;
+      const error = ToolkitError.withCause('HotswapWaiterFailed', `[${hotswapOperation.service}] ` + formatWaiterErrorResult(result), e);
       throw error;
     }
+
+    // Always prepend the hotswap service to errors
+    e.message = `[${hotswapOperation.service}] ${e.message}`;
     throw e;
   }
 

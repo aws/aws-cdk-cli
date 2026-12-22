@@ -66,6 +66,13 @@ export interface BootstrapEnvironmentOptions {
    * @default true
    */
   readonly importExistingResources?: boolean;
+
+  /**
+   * Whether to deploy the bootstrap stack using CloudFormation Express mode.
+   *
+   * @default false
+   */
+  readonly express?: boolean;
 }
 
 /**
@@ -154,6 +161,14 @@ export interface BootstrappingParameters {
    * @default - No value, optional argument
    */
   readonly customPermissionsBoundary?: string;
+
+  /**
+   * Whether to apply the permissions boundary to all bootstrap roles
+   * (not just the CloudFormation execution role)
+   *
+   * @default - template default (false)
+   */
+  readonly applyPermissionsBoundaryToAllRoles?: boolean;
 
   /**
    * Whether to deny AssumeRole calls with an ExternalId

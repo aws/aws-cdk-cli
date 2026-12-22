@@ -56,6 +56,11 @@ export interface UserInput {
   readonly deploy?: DeployOptions;
 
   /**
+   * Validate synthesized CloudFormation templates against policy rules
+   */
+  readonly validate?: ValidateOptions;
+
+  /**
    * Find the root cause(s) of stack deployment failures
    */
   readonly diagnose?: DiagnoseOptions;
@@ -140,6 +145,16 @@ export interface UserInput {
   readonly doctor?: {};
 
   /**
+   * Opens an interactive web explorer for your CDK app
+   */
+  readonly explore?: ExploreOptions;
+
+  /**
+   * Start the CDK Language Server (LSP) over stdio for editor and AI-agent integration
+   */
+  readonly lsp?: LspOptions;
+
+  /**
    * Detach resources from a CloudFormation stack without deleting them
    */
   readonly orphan?: OrphanOptions;
@@ -218,13 +233,6 @@ export interface GlobalOptions {
   readonly ignoreErrors?: boolean;
 
   /**
-   * Use JSON output instead of YAML when templates are printed to STDOUT
-   *
-   * @default - false
-   */
-  readonly json?: boolean;
-
-  /**
    * Show debug logs (specify multiple times to increase verbosity)
    *
    * @default - false
@@ -232,11 +240,25 @@ export interface GlobalOptions {
   readonly verbose?: number;
 
   /**
-   * Debug the CDK app. Log additional information during synthesis, such as creation stack traces of tokens (sets CDK_DEBUG, will slow down synthesis)
+   * Produce more detailed output to help diagnose unexpected behavior for the CDK app and CDK CLI. Note that this will significantly slow down synthesis time.
    *
    * @default - false
    */
   readonly debug?: boolean;
+
+  /**
+   * Debug the CDK app. Logs additional information during synthesis, such as creation stack traces and sets the CDK_DEBUG environment variable. Will slow down synthesis.
+   *
+   * @default - false
+   */
+  readonly debugApp?: boolean;
+
+  /**
+   * Debug the CDK CLI itself. Reports what is keeping the CLI process alive if it fails to exit, and raises the CLI log level to show that report. Will slow down execution.
+   *
+   * @default - false
+   */
+  readonly debugCli?: boolean;
 
   /**
    * Use the indicated AWS profile as the default environment
@@ -260,7 +282,7 @@ export interface GlobalOptions {
   readonly proxy?: string;
 
   /**
-   * Path to CA certificate to use when validating HTTPS requests. Will read from AWS_CA_BUNDLE environment variable if not specified
+   * Path to CA certificate to use when validating HTTPS requests. If not specified, it is resolved from the AWS_CA_BUNDLE environment variable, then the ca_bundle setting of the AWS profile, then the REQUESTS_CA_BUNDLE environment variable
    *
    * @default - undefined
    */
@@ -392,6 +414,15 @@ export interface ListOptions {
   readonly showDependencies?: boolean;
 
   /**
+   * Use JSON output instead of YAML
+   *
+   * aliases: j
+   *
+   * @default - false
+   */
+  readonly json?: boolean;
+
+  /**
    * Positional argument for list
    */
   readonly STACKS?: Array<string>;
@@ -429,6 +460,22 @@ export interface SynthOptions {
    * @default - false
    */
   readonly quiet?: boolean;
+
+  /**
+   * Use JSON output instead of YAML when templates are printed to STDOUT
+   *
+   * aliases: j
+   *
+   * @default - false
+   */
+  readonly json?: boolean;
+
+  /**
+   * Continuously observe the project files, and synthesize the given stack(s) automatically when changes are detected. Never deploys, and never prints templates to stdout (--quiet and --json have no effect)
+   *
+   * @default - undefined
+   */
+  readonly watch?: boolean;
 
   /**
    * Positional argument for synth
@@ -475,6 +522,13 @@ export interface BootstrapOptions {
    * @default - undefined
    */
   readonly customPermissionsBoundary?: string;
+
+  /**
+   * Apply the permissions boundary to all bootstrap roles (not just the CloudFormation execution role).
+   *
+   * @default - undefined
+   */
+  readonly applyPermissionsBoundaryToAllRoles?: boolean;
 
   /**
    * Create a Customer Master Key (CMK) for the bootstrap bucket (you will be charged but can customize permissions, modern bootstrapping only)
@@ -572,6 +626,15 @@ export interface BootstrapOptions {
   readonly showTemplate?: boolean;
 
   /**
+   * Use JSON output instead of YAML when the template is printed with --show-template
+   *
+   * aliases: j
+   *
+   * @default - false
+   */
+  readonly json?: boolean;
+
+  /**
    * The name of the CDK toolkit stack to create
    *
    * @default - undefined
@@ -598,6 +661,13 @@ export interface BootstrapOptions {
    * @default - true
    */
   readonly importExistingResources?: boolean;
+
+  /**
+   * Whether creation of bootstrap stack should use CloudFormation Express mode
+   *
+   * @default - false
+   */
+  readonly express?: boolean;
 
   /**
    * Positional argument for bootstrap
@@ -785,11 +855,32 @@ export interface DeployOptions {
   readonly requireApproval?: string;
 
   /**
+   * Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for
+   *
+   * @default - undefined
+   */
+  readonly allowChange?: Array<string>;
+
+  /**
    * ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.
    *
    * @default - undefined
    */
   readonly notificationArns?: Array<string>;
+
+  /**
+   * ARNs of CloudWatch alarms that CloudFormation monitors during the deployment. If any alarm goes to ALARM state the deployment is rolled back. A maximum of 5 can be specified. Alarms are treated as metric alarms (AWS::CloudWatch::Alarm). Pass the single value 'none' to clear any rollback triggers previously configured on the stack.
+   *
+   * @default - undefined
+   */
+  readonly rollbackTriggerAlarmArns?: Array<string>;
+
+  /**
+   * The number of minutes CloudFormation continues to monitor the rollback trigger alarms after the deployment completes, before cleaning up old resources. Must be a whole number between 0 and 180. Must be used together with --rollback-trigger-alarm-arns.
+   *
+   * @default - undefined
+   */
+  readonly monitoringTimeMinutes?: number;
 
   /**
    * Tags to add to the stack (KEY=VALUE), overrides tags from Cloud Assembly (deprecated)
@@ -878,7 +969,7 @@ export interface DeployOptions {
   readonly progress?: string;
 
   /**
-   * Rollback stack to stable state on failure. Defaults to 'true', iterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail
+   * Rollback stack to stable state on failure. Defaults to 'true' for non-express mode deployments, defaults to 'false' for express mode deploymentsiterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail
    *
    * @default - undefined
    */
@@ -976,7 +1067,47 @@ export interface DeployOptions {
   readonly revertDrift?: boolean;
 
   /**
+   * Perform the CloudFormation deployment using Express Mode, a faster mode of deployment which skips stabilization and has automatic rollback disabled by default
+   *
+   * @default - false
+   */
+  readonly express?: boolean;
+
+  /**
    * Positional argument for deploy
+   */
+  readonly STACKS?: Array<string>;
+}
+
+/**
+ * Validate synthesized CloudFormation templates against policy rules
+ *
+ * @struct
+ */
+export interface ValidateOptions {
+  /**
+   * Submit templates to CloudFormation for early validation (requires AWS credentials)
+   *
+   * @default - true
+   */
+  readonly online?: boolean;
+
+  /**
+   * Show warnings from CloudFormation early validation in the output of `cdk validate`
+   *
+   * @default - true
+   */
+  readonly onlineWarnings?: boolean;
+
+  /**
+   * Continuously observe the project files, and validate the given stack(s) automatically when changes are detected. Never deploys. Consider pairing with --no-online to skip CloudFormation validation on every change
+   *
+   * @default - undefined
+   */
+  readonly watch?: boolean;
+
+  /**
+   * Positional argument for validate
    */
   readonly STACKS?: Array<string>;
 }
@@ -1121,6 +1252,13 @@ export interface ImportOptions {
   readonly changeSetName?: string;
 
   /**
+   * ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.
+   *
+   * @default - undefined
+   */
+  readonly notificationArns?: Array<string>;
+
+  /**
    * The name of the CDK toolkit stack to create
    *
    * @default - undefined
@@ -1178,6 +1316,15 @@ export interface ImportOptions {
  * @struct
  */
 export interface WatchOptions {
+  /**
+   * Path to file where stack outputs will be written as JSON
+   *
+   * aliases: O
+   *
+   * @default - undefined
+   */
+  readonly outputsFile?: string;
+
   /**
    * Do not rebuild asset with the given ID. Can be specified multiple times
    *
@@ -1327,6 +1474,13 @@ export interface DestroyOptions {
   readonly concurrency?: number;
 
   /**
+   * Destroy stack(s) using Express Mode, a faster mode of tearing down stacks which skips stabilization and has automatic rollback disabled by default
+   *
+   * @default - false
+   */
+  readonly express?: boolean;
+
+  /**
    * Positional argument for destroy
    */
   readonly STACKS?: Array<string>;
@@ -1338,6 +1492,13 @@ export interface DestroyOptions {
  * @struct
  */
 export interface DiffOptions {
+  /**
+   * Additional parameters passed to CloudFormation when creating the diff change set (STACK:KEY=VALUE)
+   *
+   * @default - {}
+   */
+  readonly parameters?: Array<string>;
+
   /**
    * Only diff requested stacks, don't include dependencies
    *
@@ -1376,11 +1537,25 @@ export interface DiffOptions {
   readonly securityOnly?: boolean;
 
   /**
-   * Fail with exit code 1 in case of diff
+   * Fail with exit code 1 in case of diff. Same as --fail-on=any-change
    *
    * @default - undefined
    */
   readonly fail?: boolean;
+
+  /**
+   * Fail with exit code 1 when the diff contains the given kind of change. "any-change" fails on any difference, "broadening" only on changes that broaden security permissions, "destructive" only on changes that replace, delete or orphan a resource, "never" does not fail. Cannot be used with --fail
+   *
+   * @default - undefined
+   */
+  readonly failOn?: string;
+
+  /**
+   * Allow a change, so that it does not make the diff fail: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for
+   *
+   * @default - undefined
+   */
+  readonly allowChange?: Array<string>;
 
   /**
    * Whether to compare against the template with Transforms already processed
@@ -1407,6 +1582,13 @@ export interface DiffOptions {
    * @default - true
    */
   readonly changeSet?: boolean;
+
+  /**
+   * Name of the CloudFormation change set to create (only if method is not template)
+   *
+   * @default - undefined
+   */
+  readonly changeSetName?: string;
 
   /**
    * How to compute the diff. "auto" attempts to create a change set and falls back to template-only on failure. "change-set" creates a change set and fails if it cannot be created. Both use the deploy role instead of the lookup role. "template" compares templates directly and uses the lookup role.
@@ -1462,6 +1644,15 @@ export interface DriftOptions {
  * @struct
  */
 export interface MetadataOptions {
+  /**
+   * Use JSON output instead of YAML
+   *
+   * aliases: j
+   *
+   * @default - false
+   */
+  readonly json?: boolean;
+
   /**
    * Positional argument for metadata
    */
@@ -1690,6 +1881,15 @@ export interface ContextOptions {
    * @default - false
    */
   readonly clear?: boolean;
+
+  /**
+   * Use JSON output instead of a table
+   *
+   * aliases: j
+   *
+   * @default - false
+   */
+  readonly json?: boolean;
 }
 
 /**
@@ -1708,6 +1908,34 @@ export interface DocsOptions {
    * @default - undefined
    */
   readonly browser?: string;
+}
+
+/**
+ * Opens an interactive web explorer for your CDK app
+ *
+ * @struct
+ */
+export interface ExploreOptions {
+  /**
+   * Port to bind the web server on
+   *
+   * @default - undefined
+   */
+  readonly port?: number;
+}
+
+/**
+ * Start the CDK Language Server (LSP) over stdio for editor and AI-agent integration
+ *
+ * @struct
+ */
+export interface LspOptions {
+  /**
+   * Print the LSP feature manifest as JSON and exit instead of starting the server. Lets a client probe LSP presence and capabilities without opening a session.
+   *
+   * @default - false
+   */
+  readonly features?: boolean;
 }
 
 /**
@@ -1762,6 +1990,13 @@ export interface RefactorOptions {
    * @default - false
    */
   readonly force?: boolean;
+
+  /**
+   * The name of the existing CDK toolkit stack (used to find the staging bucket for templates that are too large to be sent inline)
+   *
+   * @default - undefined
+   */
+  readonly toolkitStackName?: string;
 
   /**
    * Positional argument for refactor

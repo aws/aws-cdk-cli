@@ -3,9 +3,9 @@ import { UNKNOWN_REGION } from '@aws-cdk/cloud-assembly-api';
 import type { DefaultCdkOptions } from '@aws-cdk/cloud-assembly-schema/lib/integ-tests';
 import type { ICloudAssemblySource, IIoHost, IoMessage, IoRequest, IReadableCloudAssembly, NonInteractiveIoHostProps, StackSelector } from '@aws-cdk/toolkit-lib';
 import { BaseCredentials, ExpandStackSelection, MemoryContext, NonInteractiveIoHost, StackSelectionStrategy, Toolkit } from '@aws-cdk/toolkit-lib';
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import * as fs from 'fs-extra';
-import type { CxOptions, DeployOptions, DestroyOptions, ICdk, ListOptions, SynthOptions, WatchEvents, WatchOptions } from './cdk-interface';
+import type { CdkDeployResult, CxOptions, DeployOptions, DestroyOptions, ICdk, ListOptions, SynthOptions, WatchEvents, WatchOptions } from './cdk-interface';
 import { ProxyAgentProvider } from './proxy-agent';
 
 export interface ToolkitLibEngineOptions {
@@ -31,9 +31,16 @@ export interface ToolkitLibEngineOptions {
   readonly showOutput?: boolean;
 
   /**
+   * Only print errors, not warnings, from running the CDK app
+   *
+   * @default false
+   */
+  readonly errorsOnly?: boolean;
+
+  /**
    * The region the CDK app should synthesize itself for
    */
-  readonly region: string;
+  readonly region?: string;
 
   /**
    * The AWS profile to use when authenticating
@@ -93,7 +100,7 @@ export class ToolkitLibRunnerEngine implements ICdk {
 
     // We always create this for ourselves to emit warnings, but potentially
     // don't pass it to the toolkit.
-    this.ioHost = new IntegRunnerIoHost();
+    this.ioHost = new IntegRunnerIoHost({ logLevel: options.errorsOnly ? 'error' : undefined });
 
     this.toolkit = this.getOrCreateToolkit();
 
@@ -154,8 +161,9 @@ export class ToolkitLibRunnerEngine implements ICdk {
       output: options.output,
       context: options.context,
       lookups: false,
-      resolveDefaultEnvironment: false,
+      resolveDefaultEnvironment: options.purpose === 'deployment',
       env: options.env,
+      bundling: options.bundling,
       versionReporting: false,
       pathMetadata: false,
       assetMetadata: false,
@@ -198,18 +206,21 @@ export class ToolkitLibRunnerEngine implements ICdk {
   /**
    * Deploys the CDK app
    */
-  public async deploy(options: DeployOptions) {
+  public async deploy(options: DeployOptions): Promise<CdkDeployResult> {
     const toolkit = this.getOrCreateToolkit(options);
     const cx = await this.cx(options);
-    await toolkit.deploy(cx, {
+    const result = await toolkit.deploy(cx, {
       roleArn: options.roleArn,
       traceLogs: options.traceLogs,
       stacks: this.stackSelector(options),
       deploymentMethod: {
         method: 'change-set',
       },
-      outputsFile: options.outputsFile ? path.join(this.options.workingDirectory, options.outputsFile) : undefined,
+      outputsFile: options.outputsFile ? path.resolve(this.options.workingDirectory, options.outputsFile) : undefined,
     });
+    return {
+      deleteFailures: result.stacks.flatMap(s => s.deleteFailures),
+    };
   }
 
   /**
@@ -258,6 +269,21 @@ export class ToolkitLibRunnerEngine implements ICdk {
    * Creates a Cloud Assembly Source from the provided options.
    */
   private async cx(options: CxOptions): Promise<ICloudAssemblySource> {
+    let outdir;
+    if (options.output) {
+      outdir = path.resolve(this.options.workingDirectory, options.output);
+    }
+
+    // If the target directory already exists, we assume it's a pre-synthesized assembly and use it directly.
+    // This helps a lot with speed if we run `cdk list` on previously synth'ed directory, which happens
+    // a bunch in the integ-runner.
+    //
+    // Ideally we would represent a previously produced assembly with an object that we pass around, but
+    // that's a bigger API change.
+    if (outdir && fs.pathExistsSync(outdir) && fs.statSync(outdir).isDirectory()) {
+      return this.toolkit.fromAssemblyDirectory(outdir);
+    }
+
     if (!options.app) {
       throw new Error('No app provided');
     }
@@ -266,11 +292,6 @@ export class ToolkitLibRunnerEngine implements ICdk {
     const potentialCxPath = path.join(this.options.workingDirectory, options.app);
     if (fs.pathExistsSync(potentialCxPath) && fs.statSync(potentialCxPath).isDirectory()) {
       return this.toolkit.fromAssemblyDirectory(potentialCxPath);
-    }
-
-    let outdir;
-    if (options.output) {
-      outdir = path.join(this.options.workingDirectory, options.output);
     }
 
     return this.toolkit.fromCdkApp(options.app, {
@@ -289,6 +310,7 @@ export class ToolkitLibRunnerEngine implements ICdk {
         pathMetadata: options.pathMetadata ?? false,
         assetMetadata: options.assetMetadata ?? false,
         assetStaging: options.staging,
+        bundlingForStacks: options.bundling === false ? [] : undefined,
       },
     });
   }

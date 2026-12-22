@@ -3,6 +3,7 @@ import type { TestCase, TestOptions, IntegManifest } from '@aws-cdk/cloud-assemb
 import { Manifest } from '@aws-cdk/cloud-assembly-schema';
 import * as fs from 'fs-extra';
 import type { ICdk, ListOptions } from '../engines/cdk-interface';
+import { splitFirst } from '../utils';
 import { IntegManifestReader } from './private/integ-manifest';
 
 const CDK_INTEG_STACK_PRAGMA = '/// !cdk-integ';
@@ -18,6 +19,33 @@ const ENABLE_LOOKUPS_PRAGMA = 'pragma:enable-lookups';
 export type TestSuite = { [testName: string]: TestCase };
 
 export type TestSuiteType = 'test-suite' | 'legacy-test-suite';
+
+/**
+ * The regions a test suite is allowed to run in, as declared by the `regions`
+ * field of its test cases.
+ *
+ * The whole test suite is deployed to a single region, so when more than one
+ * test case constrains its regions the result is the intersection of their
+ * allowlists (the chosen region must satisfy every constrained test case).
+ *
+ * Returns:
+ * - `undefined` when no test case constrains its regions (the suite may run in
+ *   any region);
+ * - an empty array when the constrained test cases have no region in common
+ *   (the suite can never run anywhere);
+ * - otherwise the regions allowed by every constrained test case.
+ */
+export function intersectTestCaseRegions(testSuite: TestSuite): string[] | undefined {
+  const declared = Object.values(testSuite ?? {})
+    .map((testCase) => testCase.regions)
+    .filter((regions): regions is string[] => regions !== undefined && regions.length > 0);
+
+  if (declared.length === 0) {
+    return undefined;
+  }
+
+  return declared.reduce((acc, regions) => acc.filter((region) => regions.includes(region)));
+}
 
 /**
  * Helper class for working with Integration tests
@@ -40,7 +68,7 @@ export class IntegTestSuite {
   public readonly type: TestSuiteType = 'test-suite';
 
   constructor(
-    public readonly enableLookups: boolean,
+    public enableLookups: boolean,
     public readonly testSuite: TestSuite,
     public readonly synthContext?: { [name: string]: string },
   ) {
@@ -79,6 +107,26 @@ export class IntegTestSuite {
    */
   public get stacks(): string[] {
     return Object.values(this.testSuite).flatMap(testCase => testCase.stacks);
+  }
+
+  /**
+   * Whether any test case in the suite compares asset hashes
+   */
+  public get diffAssets(): boolean {
+    return Object.values(this.testSuite).some(testCase => testCase.diffAssets);
+  }
+
+  /**
+   * Save the integ manifest to a directory
+   */
+  public saveManifest(directory: string, context?: Record<string, any>): void {
+    const manifest: IntegManifest = {
+      version: Manifest.version(),
+      testCases: this.testSuite,
+      synthContext: context,
+      enableLookups: this.enableLookups,
+    };
+    Manifest.saveIntegManifest(manifest, osPath.join(directory, IntegManifestReader.DEFAULT_FILENAME));
   }
 }
 
@@ -171,7 +219,7 @@ export class LegacyIntegTestSuite extends IntegTestSuite {
     const ctxPragmas = (this.pragmas(integSourceFilePath)).filter(p => p.startsWith(SET_CONTEXT_PRAGMA_PREFIX));
     for (const p of ctxPragmas) {
       const instruction = p.substring(SET_CONTEXT_PRAGMA_PREFIX.length);
-      const [key, value] = instruction.split('=');
+      const [key, value] = splitFirst(instruction, '=');
       if (key == null || value == null) {
         throw new Error(`invalid "set-context" pragma syntax. example: "pragma:set-context:@aws-cdk/core:newStyleStackSynthesis=true" got: ${p}`);
       }
@@ -235,23 +283,10 @@ export class LegacyIntegTestSuite extends IntegTestSuite {
   public readonly type: TestSuiteType = 'legacy-test-suite';
 
   constructor(
-    public readonly enableLookups: boolean,
-    public readonly testSuite: TestSuite,
-    public readonly synthContext?: { [name: string]: string },
+    enableLookups: boolean,
+    testSuite: TestSuite,
+    synthContext?: { [name: string]: string },
   ) {
-    super(enableLookups, testSuite);
-  }
-
-  /**
-   * Save the integ manifest to a directory
-   */
-  public saveManifest(directory: string, context?: Record<string, any>): void {
-    const manifest: IntegManifest = {
-      version: Manifest.version(),
-      testCases: this.testSuite,
-      synthContext: context,
-      enableLookups: this.enableLookups,
-    };
-    Manifest.saveIntegManifest(manifest, osPath.join(directory, IntegManifestReader.DEFAULT_FILENAME));
+    super(enableLookups, testSuite, synthContext ?? {});
   }
 }

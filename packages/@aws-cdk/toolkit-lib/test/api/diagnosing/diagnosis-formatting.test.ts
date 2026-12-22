@@ -1,7 +1,19 @@
 import type { DiagnosedStack, StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
-import { hostMessageFromDiagnosis, throwDeploymentErrorFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
+import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
+import { hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
 import type { ActionLessMessage } from '../../../lib/api/io/private';
-import { DeploymentError, ToolkitError } from '../../../lib/toolkit/toolkit-error';
+import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
+
+function toDiagnosis(result: StackDiagnosis): Diagnosis {
+  switch (result.type) {
+    case 'no-problem':
+      return Diagnosis.noProblem(result.warnings);
+    case 'problem':
+      return Diagnosis.problem(result.detectedBy, result.problems, result.warnings);
+    case 'error-diagnosing':
+      return Diagnosis.errorDiagnosing(result.message);
+  }
+}
 
 function diagnosedStack(stackName: string, result: StackDiagnosis): DiagnosedStack {
   return { stackName, hierarchicalId: stackName, result };
@@ -47,6 +59,43 @@ describe('hostMessageFromDiagnosis', () => {
     }));
     expect(redactTime(msg)).toMatchSnapshot();
     expect(msg.code).toBe('CDK_TOOLKIT_E9500');
+  });
+
+  test('deployment failure with additional diagnostic context', () => {
+    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+      type: 'problem',
+      detectedBy: { type: 'deployment', stackStatus: 'CREATE_FAILED', statusReason: 'Resource creation failed' },
+      problems: [
+        tracedError({
+          logicalId: 'Service',
+          resourceType: 'AWS::ECS::Service',
+          message: "Error occurred during operation 'ECS Deployment Circuit Breaker was triggered'.",
+          additionalContext: [
+            {
+              source: 'ECS Stopped Tasks',
+              messages: [
+                'Task stopped: CannotPullContainerError: image not found',
+                '(2 other failed task(s) not shown)',
+              ],
+              link: 'https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/c/services/s/tasks',
+              linkLabel: 'Tasks',
+            },
+            {
+              source: 'CloudWatch Logs',
+              messages: ['No CloudWatch Logs found.'],
+            },
+          ],
+        }),
+      ],
+    }));
+    expect(redactTime(msg)).toMatchSnapshot();
+    // The self-describing message and the labeled link must appear...
+    expect(msg.message).toContain('Task stopped: CannotPullContainerError: image not found');
+    expect(msg.message).toContain('Tasks: https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/c/services/s/tasks');
+    expect(msg.message).toContain('No CloudWatch Logs found.');
+    // ...but the structured `source` identifiers must NOT be rendered as headers.
+    expect(msg.message).not.toContain('ECS Stopped Tasks');
+    expect(msg.message).not.toContain('CloudWatch Logs:');
   });
 
   test('deployment failure without resource errors', () => {
@@ -163,48 +212,140 @@ describe('hostMessageFromDiagnosis', () => {
     }));
     expect(redactTime(msg)).toMatchSnapshot();
   });
+
+  test('warnings are not rendered for a healthy stack', () => {
+    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+      type: 'no-problem',
+      warnings: [tracedError({ message: 'Bucket name may already be taken' })],
+    }));
+
+    expect(msg.code).toBe('CDK_TOOLKIT_I9500');
+    expect(msg.message).not.toContain('Bucket name may already be taken');
+  });
+
+  test('warnings are not rendered among the problems of a failed stack', () => {
+    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+      type: 'problem',
+      detectedBy: { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
+      problems: [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      warnings: [tracedError({ message: 'Bucket name may already be taken' })],
+    }));
+
+    expect(msg.code).toBe('CDK_TOOLKIT_E9500');
+    expect(msg.message).toContain('Required property [PolicyDocument] not found');
+    expect(msg.message).not.toContain('Bucket name may already be taken');
+  });
 });
 
-describe('throwDeploymentErrorFromDiagnosis', () => {
-  test('throws ToolkitError for no-problem', () => {
-    expect(() => throwDeploymentErrorFromDiagnosis({ type: 'no-problem' })).toThrow(ToolkitError);
+describe('StackDiagnosis warnings', () => {
+  function problemDiagnosis(warnings?: TracedResourceError[]) {
+    return Diagnosis.problem(
+      { type: 'early-validation', changeSetName: 'my-cs' },
+      [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      warnings,
+    );
+  }
+
+  test.each([
+    ['no-problem', () => Diagnosis.noProblem()],
+    ['problem', () => problemDiagnosis()],
+    ['error-diagnosing', () => Diagnosis.errorDiagnosing('could not look')],
+  ])('a %s diagnosis has no warnings by default', (_name, make) => {
+    expect(make().warnings).toEqual([]);
+  });
+
+  test('warnings do not turn a healthy stack into a problem', () => {
+    const diagnosis = Diagnosis.noProblem([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(diagnosis.type).toBe('no-problem');
+    expect(diagnosis.isNoProblem).toBe(true);
+    expect(diagnosis.warnings).toEqual([expect.objectContaining({ message: 'Bucket name may already be taken' })]);
+  });
+
+  test('warnings are kept in the order they were given', () => {
+    const diagnosis = Diagnosis.noProblem([
+      tracedError({ message: 'first' }),
+      tracedError({ message: 'second' }),
+      tracedError({ message: 'third' }),
+    ]);
+
+    expect(diagnosis.warnings.map((w) => w.message)).toEqual(['first', 'second', 'third']);
+  });
+
+  test('warnings are carried alongside the problems of a failed diagnosis', () => {
+    const diagnosis = problemDiagnosis([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(diagnosis.result).toMatchObject({
+      type: 'problem',
+      detectedBy: { type: 'early-validation', changeSetName: 'my-cs' },
+      problems: [expect.objectContaining({ message: 'Required property [PolicyDocument] not found' })],
+      warnings: [expect.objectContaining({ message: 'Bucket name may already be taken' })],
+    });
+  });
+});
+
+describe('StackDiagnosis.throwOnError', () => {
+  test('does not throw for no-problem', () => {
+    expect(() => toDiagnosis({ type: 'no-problem' }).throwOnError()).not.toThrow();
   });
 
   test('throws DeploymentError for error-diagnosing', () => {
-    expect(() => throwDeploymentErrorFromDiagnosis({
+    expect(() => toDiagnosis({
       type: 'error-diagnosing',
       message: 'Could not diagnose',
-    })).toThrow(DeploymentError);
+    }).throwOnError()).toThrow(DeploymentError);
   });
 
   test('throws DeploymentError with correct error code for deployment failure', () => {
-    expect(() => throwDeploymentErrorFromDiagnosis({
+    expect(() => toDiagnosis({
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'failed' },
       problems: [tracedError({ errorCode: 'S3:AccessDenied' })],
-    })).toThrow(expect.objectContaining({
+    }).throwOnError()).toThrow(expect.objectContaining({
       deploymentErrorCode: 'S3:AccessDenied',
     }));
   });
 
   test('throws DeploymentError with default error code for change set failure', () => {
-    expect(() => throwDeploymentErrorFromDiagnosis({
+    expect(() => toDiagnosis({
       type: 'problem',
       detectedBy: { type: 'change-set', changeSetName: 'cs', changeSetStatus: 'FAILED', statusReason: 'err' },
       problems: [tracedError()],
-    })).toThrow(expect.objectContaining({
+    }).throwOnError()).toThrow(expect.objectContaining({
       deploymentErrorCode: 'ChangeSetCreationFailed',
     }));
   });
 
   test('throws DeploymentError with default error code for early validation failure', () => {
-    expect(() => throwDeploymentErrorFromDiagnosis({
+    expect(() => toDiagnosis({
       type: 'problem',
       detectedBy: { type: 'early-validation', changeSetName: 'cs' },
       problems: [tracedError()],
-    })).toThrow(expect.objectContaining({
+    }).throwOnError()).toThrow(expect.objectContaining({
       deploymentErrorCode: 'EarlyValidationFailure',
     }));
+  });
+
+  test('does not throw for no-problem with warnings', () => {
+    const diagnosis = Diagnosis.noProblem([tracedError({ message: 'Bucket name may already be taken' })]);
+
+    expect(() => diagnosis.throwOnError()).not.toThrow();
+  });
+
+  test('throws for a problem with warnings, and keeps the warnings out of the error message', () => {
+    const diagnosis = Diagnosis.problem(
+      { type: 'early-validation', changeSetName: 'cs' },
+      [tracedError({ message: 'Required property [PolicyDocument] not found' })],
+      [tracedError({ message: 'Bucket name may already be taken' })],
+    );
+
+    expect(() => diagnosis.throwOnError()).toThrow(DeploymentError);
+    try {
+      diagnosis.throwOnError();
+    } catch (e: any) {
+      expect(e.message).toContain('Required property [PolicyDocument] not found');
+      expect(e.message).not.toContain('Bucket name may already be taken');
+    }
   });
 });
 

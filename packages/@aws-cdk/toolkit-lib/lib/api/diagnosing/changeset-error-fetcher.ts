@@ -46,29 +46,16 @@ export class ChangeSetResourceErrorFetcher {
     try {
       operationEvents = await this.getFailedEvents(stackName, changeSetName);
     } catch (error) {
-      let currentVersion: number | undefined = undefined;
-      try {
-        currentVersion = (await this.envResources?.lookupToolkit())?.version;
-      } catch (e) {
-      }
-
       return {
         type: 'could-not-check',
-        message: `Could not retrieve additional details about change set creation errors (${error}). Make sure you have permissions to call the DescribeEvents API, or re-bootstrap your environment by running 'cdk bootstrap' to update the Bootstrap CDK Toolkit stack. Bootstrap toolkit stack version 30 or later is needed; current version: ${currentVersion ?? 'unknown'}.`,
+        message: `Could not retrieve additional details about change set creation errors (${error}). ${await describeEventsUnavailableAdvice(this.envResources)}`,
       };
     }
 
     return {
       type: 'resource-errors',
-      errors: operationEvents.map((ev) => ({
-        eventType: ev.EventType ?? '',
-        logicalId: ev.LogicalResourceId ?? '',
-        message: ev.ValidationStatusReason ?? '',
-        physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
-        validationName: ev.ValidationName ?? '',
-        documentPath: ev.ValidationPath ?? '',
-        resourceType: ev.ResourceType,
-      } satisfies ChangeSetResourceError)),
+      errors: operationEvents.filter(ev => ev.ValidationFailureMode !== 'WARN').map(resourceErrorFromOperationEvent),
+      warnings: operationEvents.filter(ev => ev.ValidationFailureMode === 'WARN').map(resourceErrorFromOperationEvent),
     };
   }
 
@@ -83,9 +70,41 @@ export class ChangeSetResourceErrorFetcher {
   }
 }
 
+/**
+ * What the user can do when the `DescribeEvents` API cannot be called
+ *
+ * The permission to call it comes with bootstrap stack version 30 and later, so an older
+ * bootstrap stack is the likely cause. Includes the environment's current bootstrap version
+ * when it can be looked up.
+ */
+export async function describeEventsUnavailableAdvice(envResources?: EnvironmentResources): Promise<string> {
+  let currentVersion: number | undefined = undefined;
+  try {
+    currentVersion = (await envResources?.lookupToolkit())?.version;
+  } catch (e) {
+  }
+
+  return `Make sure you have permissions to call the DescribeEvents API, or re-bootstrap your environment by running 'cdk bootstrap' to update the Bootstrap CDK Toolkit stack. Bootstrap toolkit stack version 30 or later is needed; current version: ${currentVersion ?? 'unknown'}.`;
+}
+
+/**
+ * Convert a `DescribeEvents` operation event into a resource error
+ */
+export function resourceErrorFromOperationEvent(ev: OperationEvent): ChangeSetResourceError {
+  return {
+    eventType: ev.EventType ?? '',
+    logicalId: ev.LogicalResourceId ?? '',
+    message: ev.ValidationStatusReason ?? '',
+    physicalId: ev.PhysicalResourceId ? ev.PhysicalResourceId : undefined,
+    validationName: ev.ValidationName ?? '',
+    documentPath: ev.ValidationPath ?? '',
+    resourceType: ev.ResourceType,
+  };
+}
+
 export type ChangeSetErrorCheckResult =
   | { type: 'could-not-check'; message: string }
-  | { type: 'resource-errors'; errors: ChangeSetResourceError[] };
+  | { type: 'resource-errors'; errors: ChangeSetResourceError[]; warnings: ChangeSetResourceError[] };
 
 export interface ChangeSetResourceError {
   readonly logicalId: string;

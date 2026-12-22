@@ -14,6 +14,7 @@ describe('yargs', () => {
         assetMetadata: undefined,
         build: undefined,
         caBundlePath: undefined,
+        color: undefined,
         context: undefined,
         ignoreErrors: false,
         noColor: false,
@@ -21,15 +22,18 @@ describe('yargs', () => {
         plugin: undefined,
         profile: undefined,
         proxy: undefined,
+        region: undefined,
         roleArn: undefined,
         staging: true,
         strict: undefined,
+        telemetryFile: undefined,
         verbose: 1,
         versionReporting: undefined,
         ci: true,
         debug: false,
+        debugApp: false,
+        debugCli: false,
         ec2creds: undefined,
-        json: false,
         lookups: true,
         trace: undefined,
         unstable: [],
@@ -48,13 +52,18 @@ describe('yargs', () => {
         concurrency: 1,
         execute: undefined,
         exclusively: undefined,
+        express: false,
         force: false,
         hotswap: undefined,
+        hotswapEcsMaximumHealthyPercent: undefined,
+        hotswapEcsMinimumHealthyPercent: undefined,
+        hotswapEcsStabilizationTimeoutSeconds: undefined,
         hotswapFallback: undefined,
         ignoreNoStacks: false,
         importExistingResources: false,
         logs: true,
         method: undefined,
+        monitoringTimeMinutes: undefined,
         notificationArns: undefined,
         outputsFile: undefined,
         parameters: [{}],
@@ -63,6 +72,7 @@ describe('yargs', () => {
         requireApproval: undefined,
         revertDrift: false,
         rollback: false,
+        rollbackTriggerAlarmArns: undefined,
         tags: undefined,
         toolkitStackName: undefined,
         watch: undefined,
@@ -120,9 +130,106 @@ describe('yargs', () => {
       globalOptions: expect.anything(),
     });
   });
+
+  test('init --project-name is correctly passed through', async () => {
+    const input = await parseCommandLineArguments(['init', 'app', '--language', 'typescript', '--project-name', 'my-app']);
+
+    const result = convertYargsToUserInput(input);
+
+    expect(result).toEqual({
+      command: 'init',
+      init: expect.objectContaining({
+        projectName: 'my-app',
+        TEMPLATE: 'app',
+      }),
+      globalOptions: expect.anything(),
+    });
+  });
+
+  test('refactor --toolkit-stack-name is correctly passed through', async () => {
+    const input = await parseCommandLineArguments(['refactor', '--toolkit-stack-name', 'MyCustomToolkit']);
+
+    const result = convertYargsToUserInput(input);
+
+    expect(result).toEqual({
+      command: 'refactor',
+      refactor: expect.objectContaining({
+        toolkitStackName: 'MyCustomToolkit',
+      }),
+      globalOptions: expect.anything(),
+    });
+  });
+
+  test.each([
+    [['ls', '--json']],
+    [['synth', '-j']],
+    [['metadata', 'MyStack', '--json']],
+    [['context', '--json']],
+    [['bootstrap', '--show-template', '--json']],
+  ])('--json is parsed for commands that support it: %p', async (args) => {
+    const input = await parseCommandLineArguments(args);
+
+    expect(input.json).toBe(true);
+  });
+
+  test('--json is no longer a global option', async () => {
+    const input = await parseCommandLineArguments(['deploy']);
+
+    const result = convertYargsToUserInput(input);
+
+    expect(result.globalOptions).not.toHaveProperty('json');
+  });
+
+  test('--json is mapped to command options in UserInput', async () => {
+    const input = await parseCommandLineArguments(['list', '--json']);
+
+    const result = convertYargsToUserInput(input);
+
+    expect(result.list?.json).toBe(true);
+    expect(result.globalOptions).not.toHaveProperty('json');
+  });
+
+  test('unsupported --json on deploy remains in argv for unknown-option detection', async () => {
+    // yargs still accepts unknown flags; findUnknownOptions reports them as a warning.
+    const input = await parseCommandLineArguments(['deploy', '--json']);
+
+    expect(input.json).toBe(true);
+    expect(convertYargsToUserInput(input).globalOptions).not.toHaveProperty('json');
+  });
+});
+
+describe('validate --online-warnings', () => {
+  test('is carried into the validate UserInput', async () => {
+    const input = await parseCommandLineArguments(['validate', '--online-warnings']);
+
+    expect(convertYargsToUserInput(input).validate).toMatchObject({ onlineWarnings: true });
+  });
+
+  test('defaults to true in the validate UserInput', async () => {
+    const input = await parseCommandLineArguments(['validate']);
+
+    expect(convertYargsToUserInput(input).validate).toMatchObject({ onlineWarnings: true });
+  });
+
+  test('can be set from cdk.json', () => {
+    const result = convertConfigToUserInput({ validate: { onlineWarnings: true } });
+
+    expect(result.validate?.onlineWarnings).toBe(true);
+  });
 });
 
 describe('config', () => {
+  test('command-scoped json from cdk.json is converted to UserInput', () => {
+    const result = convertConfigToUserInput({
+      synth: { json: true },
+      context: { json: true },
+    });
+
+    expect(result.globalOptions).not.toHaveProperty('json');
+    expect(result.synth?.json).toBe(true);
+    expect(result.context?.json).toBe(true);
+  });
+
   test('cdk.json arguments can be converted to cli arguments', async () => {
     const input = {
       output: 'blah.out',
@@ -160,13 +267,16 @@ describe('config', () => {
       rollback: expect.anything(),
       publishAssets: expect.anything(),
       synth: expect.anything(),
+      validate: expect.anything(),
       watch: expect.anything(),
       notices: expect.anything(),
       import: expect.anything(),
       gc: expect.anything(),
       flags: expect.anything(),
       doctor: expect.anything(),
+      explore: expect.anything(),
       docs: expect.anything(),
+      lsp: expect.anything(),
       orphan: expect.anything(),
       refactor: expect.anything(),
       cliTelemetry: expect.anything(),

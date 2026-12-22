@@ -83,6 +83,9 @@ export class NetworkDetector {
         NetworkDetector.URL,
         options,
         (res) => {
+          // Consume the response so the socket is released. With a keep-alive agent, an
+          // unread response keeps the connection busy until the request times out.
+          res.resume();
           resolve(res.statusCode !== undefined && res.statusCode < 500);
         },
       );

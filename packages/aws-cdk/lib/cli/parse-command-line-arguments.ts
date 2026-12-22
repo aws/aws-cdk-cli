@@ -11,6 +11,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
   return yargs
     .env('CDK')
     .usage('Usage: cdk -a <cdk-app> COMMAND')
+    .middleware(helpers.yargsRejectRepeatedOptions, true)
     .option('app', {
       default: undefined,
       type: 'string',
@@ -57,12 +58,6 @@ export function parseCommandLineArguments(args: Array<string>): any {
       type: 'boolean',
       desc: 'Ignores synthesis errors, which will likely produce an invalid output',
     })
-    .option('json', {
-      default: false,
-      type: 'boolean',
-      alias: 'j',
-      desc: 'Use JSON output instead of YAML when templates are printed to STDOUT',
-    })
     .option('verbose', {
       default: false,
       type: 'boolean',
@@ -73,7 +68,18 @@ export function parseCommandLineArguments(args: Array<string>): any {
     .option('debug', {
       default: false,
       type: 'boolean',
-      desc: 'Debug the CDK app. Log additional information during synthesis, such as creation stack traces of tokens (sets CDK_DEBUG, will slow down synthesis)',
+      desc: 'Produce more detailed output to help diagnose unexpected behavior for the CDK app and CDK CLI. Note that this will significantly slow down synthesis time.',
+    })
+    .middleware(helpers.yargsImplies('debug', ['debugApp', 'debugCli']), true)
+    .option('debug-app', {
+      default: false,
+      type: 'boolean',
+      desc: 'Debug the CDK app. Logs additional information during synthesis, such as creation stack traces and sets the CDK_DEBUG environment variable. Will slow down synthesis.',
+    })
+    .option('debug-cli', {
+      default: false,
+      type: 'boolean',
+      desc: 'Debug the CDK CLI itself. Reports what is keeping the CLI process alive if it fails to exit, and raises the CLI log level to show that report. Will slow down execution.',
     })
     .option('profile', {
       default: undefined,
@@ -96,7 +102,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
     .option('ca-bundle-path', {
       default: undefined,
       type: 'string',
-      desc: 'Path to CA certificate to use when validating HTTPS requests. Will read from AWS_CA_BUNDLE environment variable if not specified',
+      desc: 'Path to CA certificate to use when validating HTTPS requests. If not specified, it is resolved from the AWS_CA_BUNDLE environment variable, then the ca_bundle setting of the AWS profile, then the REQUESTS_CA_BUNDLE environment variable',
       requiresArg: true,
     })
     .option('ec2creds', {
@@ -191,6 +197,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'boolean',
           alias: 'd',
           desc: 'Display stack dependency information for each stack',
+        })
+        .option('json', {
+          default: false,
+          type: 'boolean',
+          alias: 'j',
+          desc: 'Use JSON output instead of YAML',
         }),
     )
     .command(['synth [STACKS..]', 'synthesize [STACKS..]'], 'Synthesizes and prints the CloudFormation template for this stack', (yargs: Argv) =>
@@ -211,6 +223,17 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'boolean',
           alias: 'q',
           desc: 'Do not output CloudFormation Template to stdout',
+        })
+        .option('json', {
+          default: false,
+          type: 'boolean',
+          alias: 'j',
+          desc: 'Use JSON output instead of YAML when templates are printed to STDOUT',
+        })
+        .option('watch', {
+          default: undefined,
+          type: 'boolean',
+          desc: 'Continuously observe the project files, and synthesize the given stack(s) automatically when changes are detected. Never deploys, and never prints templates to stdout (--quiet and --json have no effect)',
         }),
     )
     .command('bootstrap [ENVIRONMENTS..]', 'Deploys the CDK toolkit stack into an AWS environment', (yargs: Argv) =>
@@ -240,6 +263,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
           alias: 'cpb',
           desc: 'Use the permissions boundary specified by name.',
           conflicts: 'example-permissions-boundary',
+        })
+        .option('apply-permissions-boundary-to-all-roles', {
+          default: undefined,
+          type: 'boolean',
+          desc: 'Apply the permissions boundary to all bootstrap roles (not just the CloudFormation execution role).',
         })
         .option('bootstrap-customer-key', {
           default: undefined,
@@ -319,6 +347,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'boolean',
           desc: "Instead of actual bootstrapping, print the current CLI's bootstrapping template to stdout for customization",
         })
+        .option('json', {
+          default: false,
+          type: 'boolean',
+          alias: 'j',
+          desc: 'Use JSON output instead of YAML when the template is printed with --show-template',
+        })
         .option('toolkit-stack-name', {
           default: undefined,
           type: 'string',
@@ -340,6 +374,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
           default: true,
           type: 'boolean',
           desc: 'Whether to import existing resources into the bootstrap stack instead of failing if they already exist',
+        })
+        .option('express', {
+          default: false,
+          type: 'boolean',
+          desc: 'Whether creation of bootstrap stack should use CloudFormation Express mode',
         }),
     )
     .command(
@@ -470,14 +509,31 @@ export function parseCommandLineArguments(args: Array<string>): any {
         .option('require-approval', {
           default: undefined,
           type: 'string',
-          choices: ['never', 'any-change', 'broadening'],
+          choices: ['never', 'any-change', 'broadening', 'destructive'],
           desc: 'What changes require manual approval',
+        })
+        .option('allow-change', {
+          type: 'array',
+          requiresArg: true,
+          desc: 'Allow a change, so that it does not make the deployment require approval: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for',
+          nargs: 1,
         })
         .option('notification-arns', {
           type: 'array',
           desc: "ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.",
           nargs: 1,
           requiresArg: true,
+        })
+        .option('rollback-trigger-alarm-arns', {
+          type: 'array',
+          desc: "ARNs of CloudWatch alarms that CloudFormation monitors during the deployment. If any alarm goes to ALARM state the deployment is rolled back. A maximum of 5 can be specified. Alarms are treated as metric alarms (AWS::CloudWatch::Alarm). Pass the single value 'none' to clear any rollback triggers previously configured on the stack.",
+          nargs: 1,
+          requiresArg: true,
+        })
+        .option('monitoring-time-minutes', {
+          default: undefined,
+          type: 'number',
+          desc: 'The number of minutes CloudFormation continues to monitor the rollback trigger alarms after the deployment completes, before cleaning up old resources. Must be a whole number between 0 and 180. Must be used together with --rollback-trigger-alarm-arns.',
         })
         .option('tags', {
           type: 'array',
@@ -544,13 +600,13 @@ export function parseCommandLineArguments(args: Array<string>): any {
         .option('progress', {
           default: undefined,
           type: 'string',
-          choices: ['bar', 'events'],
+          choices: ['bar', 'events', 'errors-only'],
           desc: 'Display mode for stack activity events',
         })
         .option('rollback', {
           default: undefined,
           type: 'boolean',
-          desc: "Rollback stack to stable state on failure. Defaults to 'true', iterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail",
+          desc: "Rollback stack to stable state on failure. Defaults to 'true' for non-express mode deployments, defaults to 'false' for express mode deploymentsiterate more rapidly with --no-rollback or -R. Note: do **not** disable this flag for deployments with resource replacements, as that will always fail",
         })
         .option('R', { type: 'boolean', hidden: true })
         .middleware(helpers.yargsNegativeAlias('R', 'rollback'), true)
@@ -620,6 +676,29 @@ export function parseCommandLineArguments(args: Array<string>): any {
           default: false,
           type: 'boolean',
           desc: 'Create a drift-aware change set that brings actual resource states in line with template definitions',
+        })
+        .option('express', {
+          default: false,
+          type: 'boolean',
+          desc: 'Perform the CloudFormation deployment using Express Mode, a faster mode of deployment which skips stabilization and has automatic rollback disabled by default',
+        }),
+    )
+    .command('validate [STACKS..]', 'Validate synthesized CloudFormation templates against policy rules', (yargs: Argv) =>
+      yargs
+        .option('online', {
+          default: true,
+          type: 'boolean',
+          desc: 'Submit templates to CloudFormation for early validation (requires AWS credentials)',
+        })
+        .option('online-warnings', {
+          default: true,
+          type: 'boolean',
+          desc: 'Show warnings from CloudFormation early validation in the output of `cdk validate`',
+        })
+        .option('watch', {
+          default: undefined,
+          type: 'boolean',
+          desc: 'Continuously observe the project files, and validate the given stack(s) automatically when changes are detected. Never deploys. Consider pairing with --no-online to skip CloudFormation validation on every change',
         }),
     )
     .command('diagnose [STACKS..]', 'Find the root cause(s) of stack deployment failures', (yargs: Argv) =>
@@ -707,6 +786,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'string',
           desc: 'Name of the CloudFormation change set to create',
         })
+        .option('notification-arns', {
+          type: 'array',
+          desc: "ARNs of SNS topics that CloudFormation will notify with stack related events. These will be added to ARNs specified with the 'notificationArns' stack property.",
+          nargs: 1,
+          requiresArg: true,
+        })
         .option('toolkit-stack-name', {
           default: undefined,
           type: 'string',
@@ -746,6 +831,13 @@ export function parseCommandLineArguments(args: Array<string>): any {
     )
     .command('watch [STACKS..]', "Shortcut for 'deploy --watch'", (yargs: Argv) =>
       yargs
+        .option('outputs-file', {
+          default: undefined,
+          type: 'string',
+          alias: 'O',
+          desc: 'Path to file where stack outputs will be written as JSON',
+          requiresArg: true,
+        })
         .option('build-exclude', {
           type: 'array',
           alias: 'E',
@@ -780,7 +872,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
         .option('progress', {
           default: undefined,
           type: 'string',
-          choices: ['bar', 'events'],
+          choices: ['bar', 'events', 'errors-only'],
           desc: 'Display mode for stack activity events',
         })
         .option('rollback', {
@@ -851,6 +943,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
           type: 'number',
           desc: 'Maximum number of simultaneous destroys (dependency permitting) to execute.',
           requiresArg: true,
+        })
+        .option('express', {
+          default: false,
+          type: 'boolean',
+          desc: 'Destroy stack(s) using Express Mode, a faster mode of tearing down stacks which skips stabilization and has automatic rollback disabled by default',
         }),
     )
     .command(
@@ -858,6 +955,13 @@ export function parseCommandLineArguments(args: Array<string>): any {
       'Compares the specified stack with the deployed stack or a local template file, and returns with status 1 if any difference is found',
       (yargs: Argv) =>
         yargs
+          .option('parameters', {
+            type: 'array',
+            desc: 'Additional parameters passed to CloudFormation when creating the diff change set (STACK:KEY=VALUE)',
+            default: {},
+            nargs: 1,
+            requiresArg: true,
+          })
           .option('exclusively', {
             default: undefined,
             type: 'boolean',
@@ -889,7 +993,20 @@ export function parseCommandLineArguments(args: Array<string>): any {
           .option('fail', {
             default: undefined,
             type: 'boolean',
-            desc: 'Fail with exit code 1 in case of diff',
+            desc: 'Fail with exit code 1 in case of diff. Same as --fail-on=any-change',
+          })
+          .option('fail-on', {
+            default: undefined,
+            type: 'string',
+            choices: ['never', 'any-change', 'broadening', 'destructive'],
+            requiresArg: true,
+            desc: 'Fail with exit code 1 when the diff contains the given kind of change. "any-change" fails on any difference, "broadening" only on changes that broaden security permissions, "destructive" only on changes that replace, delete or orphan a resource, "never" does not fail. Cannot be used with --fail',
+          })
+          .option('allow-change', {
+            type: 'array',
+            requiresArg: true,
+            desc: 'Allow a change, so that it does not make the diff fail: [CHECKS=]RESOURCE[#PROPERTY] (can be specified multiple times). RESOURCE is a resource type (e.g. AWS::ApiGateway::Deployment) or a construct path starting with the stack (e.g. MyStack/MyApi/**), PROPERTY a property path (e.g. Code.S3Key), both globs. CHECKS (any-change, broadening, destructive) limits the checks the change is allowed for',
+            nargs: 1,
           })
           .option('processed', {
             default: false,
@@ -908,6 +1025,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
             alias: 'changeset',
             desc: 'Whether to create a change set to analyze resource replacements. In this mode, diff will use the deploy role instead of the lookup role.',
             deprecated: 'use --method instead',
+          })
+          .option('change-set-name', {
+            default: undefined,
+            type: 'string',
+            desc: 'Name of the CloudFormation change set to create (only if method is not template)',
           })
           .option('method', {
             default: 'auto',
@@ -935,7 +1057,14 @@ export function parseCommandLineArguments(args: Array<string>): any {
         desc: 'Fail with exit code 1 if drift is detected',
       }),
     )
-    .command('metadata [STACK]', 'Returns all metadata associated with this stack')
+    .command('metadata [STACK]', 'Returns all metadata associated with this stack', (yargs: Argv) =>
+      yargs.option('json', {
+        default: false,
+        type: 'boolean',
+        alias: 'j',
+        desc: 'Use JSON output instead of YAML',
+      }),
+    )
     .command(['acknowledge [ID]', 'ack [ID]'], 'Acknowledge a notice so that it does not show up anymore')
     .command('notices', 'Returns a list of relevant notices', (yargs: Argv) =>
       yargs.option('unacknowledged', {
@@ -1074,6 +1203,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           default: false,
           desc: 'Clear all context',
           type: 'boolean',
+        })
+        .option('json', {
+          default: false,
+          alias: 'j',
+          desc: 'Use JSON output instead of a table',
+          type: 'boolean',
         }),
     )
     .command(['docs', 'doc'], 'Opens the reference documentation in a browser', (yargs: Argv) =>
@@ -1085,6 +1220,20 @@ export function parseCommandLineArguments(args: Array<string>): any {
       }),
     )
     .command('doctor', 'Check your set-up for potential problems')
+    .command('explore', 'Opens an interactive web explorer for your CDK app', (yargs: Argv) =>
+      yargs.option('port', {
+        default: undefined,
+        type: 'number',
+        desc: 'Port to bind the web server on',
+      }),
+    )
+    .command('lsp', 'Start the CDK Language Server (LSP) over stdio for editor and AI-agent integration', (yargs: Argv) =>
+      yargs.option('features', {
+        default: false,
+        type: 'boolean',
+        desc: 'Print the LSP feature manifest as JSON and exit instead of starting the server. Lets a client probe LSP presence and capabilities without opening a session.',
+      }),
+    )
     .command('orphan [PATHS..]', 'Detach resources from a CloudFormation stack without deleting them', (yargs: Argv) => yargs)
     .command('refactor [STACKS..]', 'Moves resources between stacks or within the same stack', (yargs: Argv) =>
       yargs
@@ -1114,6 +1263,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
           default: false,
           type: 'boolean',
           desc: 'Whether to do the refactor without asking for confirmation',
+        })
+        .option('toolkit-stack-name', {
+          default: undefined,
+          type: 'string',
+          requiresArg: true,
+          desc: 'The name of the existing CDK toolkit stack (used to find the staging bucket for templates that are too large to be sent inline)',
         }),
     )
     .command('cli-telemetry', 'Enable or disable anonymous telemetry', (yargs: Argv) =>

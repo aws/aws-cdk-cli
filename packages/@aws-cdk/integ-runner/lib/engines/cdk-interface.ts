@@ -1,5 +1,5 @@
 import type { DefaultCdkOptions, DestroyOptions as BaseDestroyOptions, DeployOptions as BaseDeployOptions } from '@aws-cdk/cloud-assembly-schema/lib/integ-tests';
-import type { DeploymentMethod } from '@aws-cdk/toolkit-lib';
+import type { DeploymentMethod, ResourceDeleteFailure } from '@aws-cdk/toolkit-lib';
 
 /**
  * Events emitted during watch mode
@@ -11,9 +11,29 @@ export type WatchEvents = {
 };
 
 /**
+ * Synthesis purpose
+ *
+ * - 'snapshot' indicates that the synthesis is for creating a snapshot of the stack.
+ * - 'deployment' indicates that the synthesis is for an actual deployment.
+ */
+export type SynthesisPurpose = 'snapshot' | 'deployment';
+
+/**
  * Options to use with cdk synth
  */
 export interface SynthOptions {
+  /**
+   * What the goal of this synthesis is.
+   */
+  readonly purpose: SynthesisPurpose;
+
+  /**
+   * Whether to bundle assets
+   *
+   * @default true
+   */
+  readonly bundling?: boolean;
+
   /**
    * The command to use to execute the app.
    * This is typically the same thing that normally
@@ -86,6 +106,13 @@ export type DestroyOptions = BaseDestroyOptions;
  */
 export interface CxOptions extends DefaultCdkOptions {
   /**
+   * Whether to bundle assets
+   *
+   * @default true
+   */
+  readonly bundling?: boolean;
+
+  /**
    * Resolve the current default environment an provide as environment variables to the app.
    *
    * @default true
@@ -107,6 +134,17 @@ export interface CxOptions extends DefaultCdkOptions {
  * This interface defines the contract for CDK operations that can be
  * performed by different engine implementations.
  */
+/**
+ * Result of a deploy operation
+ */
+export interface CdkDeployResult {
+  /**
+   * Resources that CloudFormation failed to delete during a stack update.
+   * These resources are no longer managed by CloudFormation but still exist.
+   */
+  readonly deleteFailures: ResourceDeleteFailure[];
+}
+
 export interface ICdk {
   /**
    * cdk synth
@@ -121,7 +159,7 @@ export interface ICdk {
   /**
    * cdk deploy
    */
-  deploy(options: DeployOptions): Promise<void>;
+  deploy(options: DeployOptions): Promise<CdkDeployResult>;
 
   /**
    * cdk destroy

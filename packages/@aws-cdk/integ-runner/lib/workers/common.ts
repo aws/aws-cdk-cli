@@ -1,7 +1,8 @@
 import { format } from 'util';
 import type { ResourceImpact } from '@aws-cdk/cloudformation-diff';
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import * as logger from '../logger';
+import type { EnvironmentSummary, TestEnvironment } from './environment-pool';
 import type { IntegTestInfo } from '../runner/integration-tests';
 
 /**
@@ -102,6 +103,22 @@ export interface SnapshotVerificationOptions {
    * @default false
    */
   readonly verbose?: boolean;
+
+  /**
+   * The level of verbosity for logging.
+   * Negative numbers for `--quiet`.
+   *
+   * @default 0
+   */
+  readonly verbosity?: number;
+
+  /**
+   * In unit test mode, leave the synth output directories, don't clean them.
+   *
+   * Many of our tests use mocks and don't actually synth output directories, they are
+   * static and must not be deleted.
+   */
+  readonly testingUsingMocksLeaveDirectories?: boolean;
 }
 
 /**
@@ -118,6 +135,11 @@ export interface IntegBatchResponse {
    * list represents metrics from a single worker (account + region).
    */
   readonly metrics: IntegRunnerMetrics[];
+
+  /**
+   * Summary of the environments used during the test run
+   */
+  readonly testEnvironments: EnvironmentSummary;
 }
 
 /**
@@ -163,6 +185,14 @@ export interface IntegTestOptions {
   readonly updateWorkflow?: boolean;
 
   /**
+   * List of git tags to deploy in sequence before deploying the current code.
+   * When provided, replaces the normal merge-base update workflow.
+   *
+   * @default - use the normal update workflow
+   */
+  readonly updateFromTags?: string[];
+
+  /**
    * true if running in watch mode
    *
    * @default false
@@ -189,6 +219,24 @@ export interface IntegTestOptions {
    * @default - use the bootstrap cfn-exec role
    */
   readonly roleArn?: string;
+
+  /**
+   * Whether to allow resources that fail to delete during a stack update.
+   *
+   * When false, the test will fail if CloudFormation skips deleting a resource
+   * during a stack update. When true, only a warning is printed.
+   *
+   * @default false
+   */
+  readonly allowDeleteFailures?: boolean;
+
+  /**
+   * In unit test mode, leave the synth output directories, don't clean them.
+   *
+   * Many of our tests use mocks and don't actually synth output directories, they are
+   * static and must not be deleted.
+   */
+  readonly testingUsingMocksLeaveDirectories?: boolean;
 }
 
 /**
@@ -241,6 +289,24 @@ export enum DiagnosticReason {
    * The assertion failed
    */
   ASSERTION_FAILED = 'ASSERTION_FAILED',
+
+  /**
+   * The test environment is not bootstrapped
+   *
+   * The test did not fail because of its own behavior and
+   * can be retried in a different environment.
+   */
+  NOT_BOOTSTRAPPED = 'NOT_BOOTSTRAPPED',
+
+  /**
+   * The test was scheduled in a region it does not support
+   *
+   * The scheduler picked the region from the (possibly stale) committed
+   * snapshot, but the freshly synthesized app declares a different set of
+   * allowed regions. The test did not fail on its own account and can be
+   * retried in one of the regions it actually supports.
+   */
+  WRONG_REGION = 'WRONG_REGION',
 }
 
 /**
@@ -255,8 +321,10 @@ export interface Diagnostic {
 
   /**
    * The name of the stack
+   *
+   * @default - not associated with a specific stack
    */
-  readonly stackName: string;
+  readonly stackName?: string;
 
   /**
    * The diagnostic message
@@ -282,13 +350,42 @@ export interface Diagnostic {
    * Relevant config options that were used for the integ test
    */
   readonly config?: Record<string, any>;
+
+  /**
+   * The environment the diagnostic occurred in
+   *
+   * Set for `NOT_BOOTSTRAPPED` diagnostics, so the orchestrator can remove
+   * the environment from its pool and report it at the end of the run.
+   *
+   * @default - not relevant for this diagnostic
+   */
+  readonly environment?: TestEnvironment;
+
+  /**
+   * The regions the test actually supports, as declared by the freshly
+   * synthesized app.
+   *
+   * Set for `WRONG_REGION` diagnostics, so the scheduler can reschedule the
+   * test into a region it supports.
+   *
+   * @default - not relevant for this diagnostic
+   */
+  readonly supportedRegions?: string[];
 }
 
-export function printSummary(total: number, failed: number): void {
-  if (failed > 0) {
-    logger.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.red(failed), chalk.red('failed'), total);
+/**
+ * Print the summary line of a test run
+ *
+ * @param unchanged - the number of tests with unchanged snapshots, if they are counted instead of listed individually
+ */
+export function printSummary(total: number, failed: number, unchanged?: number): void {
+  if (unchanged !== undefined) {
+    const failedPart = failed > 0 ? `${chalk.red(`${failed} failed`)}, ` : '';
+    logger.always.print('%s:    %s%s, %s total', chalk.bold('Tests'), failedPart, chalk.green(`${unchanged} unchanged`), total);
+  } else if (failed > 0) {
+    logger.always.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.red(failed), chalk.red('failed'), total);
   } else {
-    logger.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.green(total), chalk.green('passed'), total);
+    logger.always.print('%s:    %s %s, %s total', chalk.bold('Tests'), chalk.green(total), chalk.green('passed'), total);
   }
 }
 
@@ -303,40 +400,67 @@ export function formatAssertionResults(results: AssertionResults): string {
 }
 
 /**
+ * Formats a status keyword with 2 spaces prefix and right-padded to 12 characters total.
+ */
+function formatStatus(keyword: string): string {
+  return `  ${keyword}`.padEnd(12);
+}
+
+/**
  * Print out the results from tests
  */
 export function printResults(diagnostic: Diagnostic): void {
   switch (diagnostic.reason) {
     case DiagnosticReason.SNAPSHOT_SUCCESS:
-      logger.success('  UNCHANGED  %s %s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
+      logger.success('%s %s %s', formatStatus('UNCHANGED'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
       break;
     case DiagnosticReason.TEST_SUCCESS:
-      logger.success('  SUCCESS    %s %s\n      ', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
+      logger.success('%s %s %s\n      ', formatStatus('SUCCESS'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
       break;
     case DiagnosticReason.NO_SNAPSHOT:
-      logger.error('  NEW        %s %s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
+      logger.error('%s %s %s', formatStatus('NEW'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`));
       break;
     case DiagnosticReason.SNAPSHOT_FAILED:
-      logger.error('  CHANGED    %s %s\n%s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      logger.error('%s %s %s\n%s', formatStatus('CHANGED'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
     case DiagnosticReason.TEST_WARNING:
-      logger.warning('  WARN       %s %s\n%s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      logger.warning('%s %s %s\n%s', formatStatus('WARN'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
     case DiagnosticReason.SNAPSHOT_ERROR:
     case DiagnosticReason.TEST_ERROR:
-      logger.error('  ERROR      %s %s\n%s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      logger.error('%s %s %s\n%s', formatStatus('ERROR'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
     case DiagnosticReason.TEST_FAILED:
-      logger.error('  FAILED     %s %s\n%s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      logger.error('%s %s %s\n%s', formatStatus('FAILED'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
     case DiagnosticReason.ASSERTION_FAILED:
-      logger.error('  ASSERT     %s %s\n%s', diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      logger.error('%s %s %s\n%s', formatStatus('ASSERT'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      break;
+    case DiagnosticReason.NOT_BOOTSTRAPPED:
+      logger.warning('%s %s %s\n%s', formatStatus('BOOTSTRAP'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
+      break;
+    case DiagnosticReason.WRONG_REGION:
+      logger.warning('%s %s %s\n%s', formatStatus('REGION'), diagnostic.testName, chalk.gray(`${diagnostic.duration}s`), indentLines(diagnostic.message, 6));
       break;
   }
+  // Details belonging to an error are printed at every verbosity, just like the error itself
+  const printAdditional = ERROR_REASONS.has(diagnostic.reason) ? logger.always.print : logger.print;
   for (const addl of diagnostic.additionalMessages ?? []) {
-    logger.print(`      ${addl}`);
+    printAdditional(`      ${addl}`);
   }
 }
+
+/**
+ * Diagnostic reasons that are printed as errors
+ */
+const ERROR_REASONS = new Set([
+  DiagnosticReason.NO_SNAPSHOT,
+  DiagnosticReason.SNAPSHOT_FAILED,
+  DiagnosticReason.SNAPSHOT_ERROR,
+  DiagnosticReason.TEST_ERROR,
+  DiagnosticReason.TEST_FAILED,
+  DiagnosticReason.ASSERTION_FAILED,
+]);
 
 /**
  * Takes a multiline string and indents every line with the same number of spaces.
@@ -364,4 +488,60 @@ export function formatError(error: any): string {
   }
 
   return `${name}: ${message}`;
+}
+
+/**
+ * Formats an environment as `profile/region` (or just `region` for the default profile)
+ */
+export function formatEnvironmentName(env: TestEnvironment): string {
+  return `${env.profile ? env.profile + '/' : ''}${env.region}`;
+}
+
+/**
+ * Prints a summary of environments that were removed during the test run,
+ * including the exact `cdk bootstrap` command to fix each one.
+ */
+export function printEnvironmentsSummary(summary: EnvironmentSummary): void {
+  if (summary.removed.length === 0) {
+    return;
+  }
+
+  logger.warning('\n%s', chalk.bold('Some environments were unusable and removed from the test run:'));
+  for (const env of summary.removed) {
+    const bootstrapTarget = env.account ? `aws://${env.account}/${env.region}` : env.region;
+    const profileArg = env.profile ? ` --profile ${env.profile}` : '';
+    logger.warning('  • %s', formatEnvironmentName(env));
+    logger.warning('    Reason: %s', env.reason);
+    logger.warning('    To fix: %s', chalk.blue(`cdk bootstrap${profileArg} ${bootstrapTarget}`));
+  }
+  logger.warning('');
+}
+
+/**
+ * Thrown when a test is run in a region it does not support.
+ *
+ * The scheduler picks a region from the (possibly stale) committed snapshot,
+ * but the authoritative region allowlist is only known after the app is
+ * synthesized. When they disagree, the runner throws this so the scheduler can
+ * reschedule the test into a region it actually supports, rather than deploying
+ * it in a disallowed region.
+ */
+export class WrongRegionError extends Error {
+  /**
+   * The region the test was (wrongly) scheduled in
+   */
+  public readonly region: string;
+
+  /**
+   * The regions the test actually supports, from the freshly synthesized app
+   */
+  public readonly supportedRegions: string[];
+
+  constructor(region: string, supportedRegions: string[]) {
+    super(`test does not support region ${region}; supported regions: ${supportedRegions.length > 0 ? supportedRegions.join(', ') : '(none)'}`);
+    this.name = 'WrongRegionError';
+    this.region = region;
+    this.supportedRegions = supportedRegions;
+    Object.setPrototypeOf(this, WrongRegionError.prototype);
+  }
 }

@@ -1,10 +1,10 @@
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import type { RuleJson } from './security-group-rule';
 import { SecurityGroupRule } from './security-group-rule';
 import type { PropertyChange, ResourceChange } from '../diff/types';
 import { DiffableCollection } from '../diffable';
 import { renderIntrinsics } from '../render-intrinsics';
-import { deepRemoveUndefined, dropIfEmpty, makeComparator } from '../util';
+import { deepRemoveUndefined, definedIn, definedInHeader, dropIfEmpty, makeComparator } from '../util';
 
 export interface SecurityGroupChangesProps {
   ingressRulePropertyChanges: PropertyChange[];
@@ -23,22 +23,22 @@ export class SecurityGroupChanges {
   constructor(props: SecurityGroupChangesProps) {
     // Group rules
     for (const ingressProp of props.ingressRulePropertyChanges) {
-      this.ingress.addOld(...this.readInlineRules(ingressProp.oldValue, ingressProp.resourceLogicalId));
-      this.ingress.addNew(...this.readInlineRules(ingressProp.newValue, ingressProp.resourceLogicalId));
+      this.ingress.addOldFrom(ingressProp.resourceLogicalId, ...this.readInlineRules(ingressProp.oldValue, ingressProp.resourceLogicalId));
+      this.ingress.addNewFrom(ingressProp.resourceLogicalId, ...this.readInlineRules(ingressProp.newValue, ingressProp.resourceLogicalId));
     }
     for (const egressProp of props.egressRulePropertyChanges) {
-      this.egress.addOld(...this.readInlineRules(egressProp.oldValue, egressProp.resourceLogicalId));
-      this.egress.addNew(...this.readInlineRules(egressProp.newValue, egressProp.resourceLogicalId));
+      this.egress.addOldFrom(egressProp.resourceLogicalId, ...this.readInlineRules(egressProp.oldValue, egressProp.resourceLogicalId));
+      this.egress.addNewFrom(egressProp.resourceLogicalId, ...this.readInlineRules(egressProp.newValue, egressProp.resourceLogicalId));
     }
 
     // Rule resources
     for (const ingressRes of props.ingressRuleResourceChanges) {
-      this.ingress.addOld(...this.readRuleResource(ingressRes.oldProperties));
-      this.ingress.addNew(...this.readRuleResource(ingressRes.newProperties));
+      this.ingress.addOldFrom(ingressRes.resourceLogicalId, ...this.readRuleResource(ingressRes.oldProperties));
+      this.ingress.addNewFrom(ingressRes.resourceLogicalId, ...this.readRuleResource(ingressRes.newProperties));
     }
     for (const egressRes of props.egressRuleResourceChanges) {
-      this.egress.addOld(...this.readRuleResource(egressRes.oldProperties));
-      this.egress.addNew(...this.readRuleResource(egressRes.newProperties));
+      this.egress.addOldFrom(egressRes.resourceLogicalId, ...this.readRuleResource(egressRes.oldProperties));
+      this.egress.addNewFrom(egressRes.resourceLogicalId, ...this.readRuleResource(egressRes.newProperties));
     }
 
     this.ingress.calculateDiff();
@@ -51,23 +51,30 @@ export class SecurityGroupChanges {
 
   /**
    * Return a summary table of changes
+   *
+   * @param describeSource - how to show the resource that defines a rule, given its logical ID.
+   *   When given, the table has a `Defined in` column with it.
    */
-  public summarize(): string[][] {
+  public summarize(describeSource?: (logicalId: string) => string): string[][] {
     const ret: string[][] = [];
 
-    const header = ['', 'Group', 'Dir', 'Protocol', 'Peer'];
+    const header = ['', 'Group', 'Dir', 'Protocol', 'Peer', ...definedInHeader(describeSource)];
 
     const inWord = 'In';
     const outWord = 'Out';
 
     // Render a single rule to the table (curried function so we can map it across rules easily--thank you JavaScript!)
-    const renderRule = (plusMin: string, inOut: string) => (rule: SecurityGroupRule) => [
-      plusMin,
-      rule.groupId,
-      inOut,
-      rule.describeProtocol(),
-      rule.describePeer(),
-    ].map(s => plusMin === '+' ? chalk.green(s) : chalk.red(s));
+    const renderRule = (plusMin: string, inOut: string) => (rule: SecurityGroupRule) => {
+      const logicalId = (inOut === inWord ? this.ingress : this.egress).sourceOf(rule);
+      return [
+        plusMin,
+        rule.groupId,
+        inOut,
+        rule.describeProtocol(),
+        rule.describePeer(),
+        ...definedIn(logicalId, describeSource),
+      ].map(s => plusMin === '+' ? chalk.green(s) : chalk.red(s));
+    };
 
     // First generate all lines, sort later
     ret.push(...this.ingress.additions.map(renderRule('+', inWord)));

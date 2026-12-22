@@ -260,6 +260,10 @@ function getTag(name: string, tags?: Tag[]): string | undefined {
  * Group subnets of the same type together, and order by AZ
  */
 function groupSubnets(subnets: Subnet[]): SubnetGroups {
+  if (subnets.length === 0) {
+    return { azs: [], groups: [] };
+  }
+
   const grouping: { [key: string]: Subnet[] } = {};
   for (const subnet of subnets) {
     const key = [subnet.type, subnet.name].toString();

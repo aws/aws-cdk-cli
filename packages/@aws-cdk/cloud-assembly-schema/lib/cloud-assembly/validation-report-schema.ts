@@ -7,6 +7,18 @@
 
 /**
  * The top-level structure of the policy validation report file.
+ *
+ * @example
+ * import { PolicyValidationReportJson } from '@aws-cdk/cloud-assembly-schema';
+ *
+ * const report: PolicyValidationReportJson = {
+ *   version: '1.0',
+ *   pluginReports: [{
+ *     pluginName: 'my-plugin',
+ *     conclusion: 'success',
+ *     violations: [],
+ *   }],
+ * };
  */
 export interface PolicyValidationReportJson {
   /**
@@ -27,6 +39,15 @@ export interface PolicyValidationReportJson {
 
 /**
  * A report from a single validation plugin.
+ *
+ * @example
+ * import { PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
+ *
+ * const report: PluginReportJson = {
+ *   pluginName: 'my-plugin',
+ *   conclusion: 'success',
+ *   violations: [],
+ * };
  */
 export interface PluginReportJson {
   /**
@@ -54,6 +75,13 @@ export interface PluginReportJson {
   readonly metadata?: { readonly [key: string]: string };
 
   /**
+   * Any preamble text that the plugin wants to include in the report that is not a violation itself.
+   *
+   * @default - no preamble
+   */
+  readonly preamble?: string;
+
+  /**
    * Violations found by this plugin.
    */
   readonly violations: PolicyViolationJson[];
@@ -77,10 +105,25 @@ export type PolicyValidationReportConclusion = 'success' | 'failure';
 
 /**
  * A single policy violation found by a validation plugin.
+ *
+ * @example
+ * import { PolicyViolationJson } from '@aws-cdk/cloud-assembly-schema';
+ *
+ * const violation: PolicyViolationJson = {
+ *   ruleName: 'no-public-access',
+ *   description: 'S3 bucket should not allow public access',
+ *   severity: 'error',
+ *   violatingConstructs: [{ constructPath: 'MyStack/MyBucket' }],
+ * };
  */
 export interface PolicyViolationJson {
   /**
    * The name of the rule that was violated.
+   *
+   * This may include a namespace: `'<namespace>::<rule-name>'`. If it does not,
+   * the plugin name will be used as the namespace.
+   *
+   * The namespace must be included when acknowledging the violation.
    */
   readonly ruleName: string;
 
@@ -175,6 +218,17 @@ export interface ViolatingConstructJson {
 /**
  * A violation that was acknowledged/suppressed and excluded from the
  * active violation set.
+ *
+ * @example
+ * import { SuppressedViolationJson } from '@aws-cdk/cloud-assembly-schema';
+ *
+ * const suppressed: SuppressedViolationJson = {
+ *   ruleName: 'no-public-access',
+ *   description: 'S3 bucket should not allow public access',
+ *   severity: 'warning',
+ *   violatingConstructs: [{ constructPath: 'MyStack/MyBucket' }],
+ *   acknowledgedId: 'my-plugin::no-public-access',
+ * };
  */
 export interface SuppressedViolationJson extends PolicyViolationJson {
   /**
@@ -214,6 +268,8 @@ export interface SuppressedViolationJson extends PolicyViolationJson {
 export interface CloudFormationResourceJson {
   /**
    * The path to the CloudFormation template containing this resource.
+   *
+   * This path is relative to the Cloud Assembly root directory.
    */
   readonly templatePath: string;
 

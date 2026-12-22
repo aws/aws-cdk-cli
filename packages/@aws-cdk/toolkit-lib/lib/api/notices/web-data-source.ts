@@ -102,6 +102,8 @@ export class WebsiteNoticeDataSource implements NoticeDataSource {
                 reject(ToolkitError.withCause('NoticesResponseError', formatErrorMessage(e), e));
               });
             } else {
+              // Consume the response so the socket is released back to the keep-alive agent
+              res.resume();
               reject(new ToolkitError('HttpStatusError', `${humanHttpStatusError(res.statusCode!)} (Status code: ${res.statusCode})`));
             }
           },

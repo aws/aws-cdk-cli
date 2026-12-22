@@ -1,16 +1,16 @@
 {
   "dependencies": [
     {
+      "name": "@aws-cdk/private-tools",
+      "type": "build"
+    },
+    {
       "name": "@cdklabs/eslint-plugin",
       "type": "build"
     },
     {
       "name": "@stylistic/eslint-plugin",
       "version": "^3",
-      "type": "build"
-    },
-    {
-      "name": "@types/archiver",
       "type": "build"
     },
     {
@@ -23,13 +23,8 @@
       "type": "build"
     },
     {
-      "name": "@types/mock-fs",
-      "version": "^4",
-      "type": "build"
-    },
-    {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -56,12 +51,16 @@
     },
     {
       "name": "commit-and-tag-version",
-      "version": "^12",
+      "version": "^13",
       "type": "build"
     },
     {
       "name": "constructs",
       "version": "^10.0.0",
+      "type": "build"
+    },
+    {
+      "name": "esbuild",
       "type": "build"
     },
     {
@@ -116,12 +115,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
-      "type": "build"
-    },
-    {
-      "name": "mock-fs",
-      "version": "^5",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -186,20 +181,21 @@
     },
     {
       "name": "@smithy/config-resolver",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/node-config-provider",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
-      "name": "archiver",
+      "name": "cross-spawn",
       "type": "runtime"
     },
     {
       "name": "fast-glob",
+      "version": "^3.3.3",
       "type": "runtime"
     },
     {
@@ -209,6 +205,11 @@
     },
     {
       "name": "picomatch",
+      "type": "runtime"
+    },
+    {
+      "name": "yazl",
+      "version": "^3.3.1",
       "type": "runtime"
     }
   ],

@@ -1,4 +1,4 @@
-import type { IntegRunnerOptions } from './runner-base';
+import type { CdkTestAppOptions } from './cdk-test-app';
 import { ToolkitLibRunnerEngine } from '../engines/toolkit-lib';
 
 /**
@@ -6,10 +6,11 @@ import { ToolkitLibRunnerEngine } from '../engines/toolkit-lib';
  *
  * Only the toolkit-lib engine is supported.
  */
-export function makeEngine(options: IntegRunnerOptions): ToolkitLibRunnerEngine {
+export function makeEngine(options: EngineOptions): ToolkitLibRunnerEngine {
   return new ToolkitLibRunnerEngine({
-    workingDirectory: options.test.directory,
+    workingDirectory: options.test.workingDirectory,
     showOutput: options.showOutput,
+    errorsOnly: options.errorsOnly,
     env: options.env,
     region: options.region,
     profile: options.profile,
@@ -17,3 +18,5 @@ export function makeEngine(options: IntegRunnerOptions): ToolkitLibRunnerEngine 
     caBundlePath: options.caBundlePath,
   });
 }
+
+export type EngineOptions = Pick<CdkTestAppOptions, 'test' | 'showOutput' | 'errorsOnly' | 'env' | 'region' | 'profile' | 'proxy' | 'caBundlePath'>;

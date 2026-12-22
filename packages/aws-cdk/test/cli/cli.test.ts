@@ -1,9 +1,12 @@
 import { ExpandStackSelection, StackSelectionStrategy, Toolkit } from '@aws-cdk/toolkit-lib';
 import { Notices } from '../../lib/api/notices';
+import { guessAgent } from '../../lib/api-private';
 import * as cdkToolkitModule from '../../lib/cli/cdk-toolkit';
 import { exec } from '../../lib/cli/cli';
 import { CliIoHost } from '../../lib/cli/io-host';
+import { parseCommandLineArguments } from '../../lib/cli/parse-command-line-arguments';
 import { Configuration } from '../../lib/cli/user-configuration';
+import { StackActivityProgress } from '../../lib/commands/deploy';
 import { TestIoHost } from '../_helpers/io-host';
 
 // Store original version module exports so we don't conflict with other tests
@@ -16,6 +19,12 @@ jest.mock('@aws-cdk/cloud-assembly-api');
 jest.mock('../../lib/cli/platform-warnings', () => ({
   checkForPlatformWarnings: jest.fn().mockResolvedValue(undefined),
 }));
+
+jest.mock('../../../@aws-cdk/toolkit-lib/lib/toolkit/ai-agents', () => ({
+  ...jest.requireActual('../../../@aws-cdk/toolkit-lib/lib/toolkit/ai-agents'),
+  guessAgent: jest.fn(),
+}));
+const guessAgentMock = jest.mocked(guessAgent);
 
 jest.mock('../../lib/cli/user-configuration', () => ({
   Configuration: jest.fn().mockImplementation(() => ({
@@ -66,6 +75,12 @@ jest.mock('../../lib/cli/parse-command-line-arguments', () => ({
         _: ['deploy'],
         parameters: [],
       };
+    } else if (args.includes('diff')) {
+      result = { ...result, _: ['diff'], STACKS: [], parameters: [] };
+      const allowChangeIndex = args.indexOf('--allow-change');
+      if (allowChangeIndex !== -1) {
+        result = { ...result, allowChange: [args[allowChangeIndex + 1]] };
+      }
     } else if (args.includes('publish-assets')) {
       result = { ...result, _: ['publish-assets'] };
 
@@ -100,6 +115,17 @@ jest.mock('../../lib/cli/parse-command-line-arguments', () => ({
     const verboseIndex = args.findIndex((arg: string) => arg === '--verbose');
     if (verboseIndex !== -1 && args[verboseIndex + 1]) {
       result = { ...result, verbose: parseInt(args[verboseIndex + 1], 10) };
+    }
+
+    // Handle debug flags
+    if (args.includes('--debug-cli')) {
+      result = { ...result, debugCli: true };
+    }
+
+    // Handle progress flag
+    const progressIndex = args.findIndex((arg: string) => arg === '--progress');
+    if (progressIndex !== -1 && args[progressIndex + 1]) {
+      result = { ...result, progress: args[progressIndex + 1] };
     }
 
     if (args.includes('--yes')) {
@@ -177,6 +203,16 @@ describe('exec verbose flag tests', () => {
 
   test('should set TRACE level with verbose level > 2', async () => {
     await exec(['--verbose', '3', 'version']);
+    expect(CliIoHost.instance().logLevel).toBe('trace');
+  });
+
+  test('should set DEBUG level with --debug-cli and no verbose flag', async () => {
+    await exec(['--debug-cli', 'version']);
+    expect(CliIoHost.instance().logLevel).toBe('debug');
+  });
+
+  test('should keep TRACE level when --debug-cli is combined with -v -v', async () => {
+    await exec(['-v', '-v', '--debug-cli', 'version']);
     expect(CliIoHost.instance().logLevel).toBe('trace');
   });
 });
@@ -610,6 +646,132 @@ describe('publish-assets command tests', () => {
   });
 });
 
+describe('validate command tests', () => {
+  let originalCliIoHostInstance: any;
+  let validateSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalCliIoHostInstance = CliIoHost.instance;
+
+    (ioHost as any).defaults = { warn: jest.fn(), debug: jest.fn(), result: jest.fn(), info: jest.fn() };
+    (ioHost as any).asIoHelper = () => ioHelper;
+    (ioHost as any).logLevel = 'info';
+    jest.spyOn(CliIoHost, 'instance').mockReturnValue(ioHost as any);
+
+    Configuration.fromArgsAndFiles = jest.fn().mockResolvedValue({
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockImplementation((key: string[]) => {
+          if (key[0] === 'unstable') return ['validate'];
+          return undefined;
+        }),
+      },
+      context: {
+        get: jest.fn().mockReturnValue([]),
+        set: jest.fn(),
+      },
+    });
+
+    validateSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'validate').mockResolvedValue(0);
+  });
+
+  afterEach(() => {
+    CliIoHost.instance = originalCliIoHostInstance;
+  });
+
+  /**
+   * Stand in for the yargs parser with a `validate` argv. The parser is mocked for this whole
+   * suite, so the flag has to be handed to `exec` already parsed.
+   */
+  function givenValidateArgv(overrides: Record<string, unknown>) {
+    jest.mocked(parseCommandLineArguments).mockResolvedValueOnce({
+      _: ['validate'],
+      STACKS: [],
+      ...overrides,
+    });
+  }
+
+  test.each([true, false])('--online-warnings=%p reaches the validate handler', async (shouldShow) => {
+    givenValidateArgv({ 'online-warnings': shouldShow });
+
+    await exec(['validate']);
+
+    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({ onlineWarnings: shouldShow }));
+  });
+
+  test('the other validate options still come through alongside it', async () => {
+    givenValidateArgv({ 'online-warnings': true, 'online': false, 'watch': true, 'STACKS': ['MyStack'] });
+
+    await exec(['validate']);
+
+    expect(validateSpy).toHaveBeenCalledWith(expect.objectContaining({
+      onlineWarnings: true,
+      online: false,
+      watch: true,
+      stacks: expect.objectContaining({ patterns: ['MyStack'] }),
+    }));
+  });
+});
+
+describe('AI agent progress auto-default', () => {
+  let originalFromArgsAndFiles: typeof Configuration.fromArgsAndFiles;
+  let deploySpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    guessAgentMock.mockReturnValue(undefined);
+    // A Configuration mock that reflects the command line arguments, like the real one
+    originalFromArgsAndFiles = Configuration.fromArgsAndFiles;
+    Configuration.fromArgsAndFiles = jest.fn().mockImplementation((_ioHelper: any, props: any) => ({
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockImplementation((key: string[]) =>
+          key[0] === 'progress' ? props?.commandLineArguments?.progress : undefined),
+      },
+      context: {
+        get: jest.fn().mockReturnValue([]),
+      },
+    }));
+    deploySpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'deploy').mockResolvedValue();
+  });
+
+  afterEach(() => {
+    Configuration.fromArgsAndFiles = originalFromArgsAndFiles;
+    deploySpy.mockRestore();
+  });
+
+  test('defaults to errors-only progress when an agent is detected', async () => {
+    guessAgentMock.mockReturnValue(true);
+
+    await exec(['deploy']);
+
+    expect(CliIoHost.instance().stackProgress).toBe(StackActivityProgress.ERRORS_ONLY);
+  });
+
+  test('does not change progress when no agent is detected', async () => {
+    await exec(['deploy']);
+
+    expect(CliIoHost.instance().stackProgress).not.toBe(StackActivityProgress.ERRORS_ONLY);
+  });
+
+  test('an explicit progress preference wins over agent detection', async () => {
+    guessAgentMock.mockReturnValue(true);
+
+    await exec(['deploy', '--progress', 'events']);
+
+    expect(CliIoHost.instance().stackProgress).toBe(StackActivityProgress.EVENTS);
+  });
+
+  test('verbose mode wins over agent detection', async () => {
+    guessAgentMock.mockReturnValue(true);
+
+    await exec(['deploy', '-v']);
+
+    expect(CliIoHost.instance().stackProgress).not.toBe(StackActivityProgress.ERRORS_ONLY);
+  });
+});
+
 describe('--yes', () => {
   test('when --yes option is provided, CliIoHost is using autoRespond', async () => {
     // GIVEN
@@ -666,6 +828,18 @@ describe('flags command tests', () => {
     flagsSpy.mockRestore();
   });
 
+  test('passes the app resolved from all configuration sources to FlagCommandHandler', async () => {
+    // GIVEN
+    const settings: Record<string, any> = { unstable: ['flags'], app: 'node resolved-app.js' };
+    mockConfig.settings.get.mockImplementation(([key]: string[]) => settings[key]);
+
+    // WHEN
+    await exec(['flags', '--unstable=flags', '--set', '--recommended', '--all']);
+
+    // THEN
+    expect(mockFlagCommandHandlerConstructor.mock.calls[0][2]).toMatchObject({ app: 'node resolved-app.js' });
+  });
+
   test('passes CLI context to FlagCommandHandler', async () => {
     // WHEN
     await exec([
@@ -720,5 +894,80 @@ describe('color output flag tests', () => {
   test('--no-color should take priority over --color', async () => {
     await exec(['--color', '--no-color', 'version']);
     expect(process.env.FORCE_COLOR).toBe('0');
+  });
+});
+
+describe('allowChange', () => {
+  let originalFromArgsAndFiles: typeof Configuration.fromArgsAndFiles;
+  let deploySpy: jest.SpyInstance;
+  let diffSpy: jest.SpyInstance;
+
+  // A Configuration mock whose settings hold the given `allowChange` value, as if read from cdk.json
+  function mockAllowChangeSetting(value: unknown) {
+    Configuration.fromArgsAndFiles = jest.fn().mockImplementation(() => ({
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockImplementation((key: string[]) => (key[0] === 'allowChange' ? value : undefined)),
+      },
+      context: {
+        get: jest.fn().mockReturnValue([]),
+      },
+    }));
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalFromArgsAndFiles = Configuration.fromArgsAndFiles;
+    deploySpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'deploy').mockResolvedValue();
+    diffSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'diff').mockResolvedValue(0);
+  });
+
+  afterEach(() => {
+    Configuration.fromArgsAndFiles = originalFromArgsAndFiles;
+    deploySpy.mockRestore();
+    diffSpy.mockRestore();
+  });
+
+  test('is passed to deploy', async () => {
+    mockAllowChangeSetting(['destructive=AWS::ApiGateway::Deployment']);
+
+    await exec(['deploy']);
+
+    expect(deploySpy).toHaveBeenCalledWith(expect.objectContaining({ allowChange: ['destructive=AWS::ApiGateway::Deployment'] }));
+  });
+
+  test('is passed to diff', async () => {
+    mockAllowChangeSetting(['destructive=AWS::ApiGateway::Deployment']);
+
+    await exec(['diff']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({ allowChange: ['destructive=AWS::ApiGateway::Deployment'] }));
+  });
+
+  test('passes the values from the command line to diff, to warn about values that select nothing', async () => {
+    mockAllowChangeSetting(['AWS::ApiGateway::Deployment', 'MyStack/MyApi']);
+
+    await exec(['diff', '--allow-change', 'MyStack/MyApi']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({
+      allowChange: ['AWS::ApiGateway::Deployment', 'MyStack/MyApi'],
+      allowChangeFromCommandLine: ['MyStack/MyApi'],
+    }));
+  });
+
+  test('passes no values from the command line to diff when they only come from cdk.json', async () => {
+    mockAllowChangeSetting(['AWS::ApiGateway::Deployment']);
+
+    await exec(['diff']);
+
+    expect(diffSpy).toHaveBeenCalledWith(expect.objectContaining({ allowChangeFromCommandLine: undefined }));
+  });
+
+  test.each([['deploy'], ['diff']])('rejects an invalid value before running %s', async (command) => {
+    mockAllowChangeSetting(['destrucitve=AWS::ApiGateway::Deployment']);
+
+    await expect(exec([command])).rejects.toThrow("unknown check 'destrucitve'");
+    expect(deploySpy).not.toHaveBeenCalled();
+    expect(diffSpy).not.toHaveBeenCalled();
   });
 });

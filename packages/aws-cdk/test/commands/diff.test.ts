@@ -3,11 +3,12 @@ import * as os from 'os';
 import * as path from 'path';
 import type { CloudFormationStackArtifact } from '@aws-cdk/cloud-assembly-api';
 import * as cxschema from '@aws-cdk/cloud-assembly-schema';
-import type { DescribeChangeSetCommandOutput } from '@aws-sdk/client-cloudformation';
+import { Toolkit } from '@aws-cdk/toolkit-lib';
 import type { NestedStackTemplates } from '../../lib/api';
 import { Deployments } from '../../lib/api';
-import type { IoHelper } from '../../lib/api-private';
-import { cfnApi } from '../../lib/api-private';
+import type { ChangeSetReport, IoHelper } from '../../lib/api-private';
+import { ChangeSetDescriber, cfnApi, Diagnosis } from '../../lib/api-private';
+import type { DiffOptions } from '../../lib/cli/cdk-toolkit';
 import { CdkToolkit } from '../../lib/cli/cdk-toolkit';
 import { CliIoHost } from '../../lib/cli/io-host';
 import { instanceMockFrom, MockCloudExecutable } from '../_helpers';
@@ -115,9 +116,53 @@ describe('fixed template', () => {
   });
 });
 
+describe('termination protection', () => {
+  const template = {
+    Resources: {
+      Queue: { Type: 'AWS::SQS::Queue' },
+    },
+  };
+
+  beforeEach(async () => {
+    cloudFormation = instanceMockFrom(Deployments);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: template,
+      nestedStacks: {},
+      deployedStackProperties: { terminationProtection: false },
+    });
+    cloudFormation.stackExists = jest.fn().mockReturnValue(Promise.resolve(true));
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template, terminationProtection: true }],
+    }, undefined, ioHost);
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  });
+
+  test('a change in termination protection of the deployed stack is shown and counted', async () => {
+    // WHEN
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+    });
+
+    // THEN
+    expect(output()).toContain('[~] TerminationProtection: disabled to enabled');
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('✨  Number of stacks with differences: 1'),
+    }));
+    expect(exitCode).toBe(1);
+  });
+});
+
 describe('import existing resources', () => {
   let createDiffChangeSet: jest.SpyInstance<
-    Promise<DescribeChangeSetCommandOutput | undefined>,
+    Promise<ChangeSetReport | undefined>,
     [ioHelper: IoHelper, options: cfnApi.PrepareChangeSetOptions],
     any
   >;
@@ -173,15 +218,18 @@ describe('import existing resources', () => {
   test('import action in change set output', async () => {
     createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockImplementationOnce(async () => {
       return {
-        $metadata: {},
-        Changes: [
-          {
-            ResourceChange: {
-              Action: 'Import',
-              LogicalResourceId: 'MyGlobalTable',
+        changeSet: {
+          $metadata: {},
+          Changes: [
+            {
+              ResourceChange: {
+                Action: 'Import',
+                LogicalResourceId: 'MyGlobalTable',
+              },
             },
-          },
-        ],
+          ],
+        },
+        diagnosis: Diagnosis.noProblem(),
       };
     });
 
@@ -211,15 +259,18 @@ Resources
   test('import action in change set output when not using --import-exsting-resources', async () => {
     createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockImplementationOnce(async () => {
       return {
-        $metadata: {},
-        Changes: [
-          {
-            ResourceChange: {
-              Action: 'Add',
-              LogicalResourceId: 'MyGlobalTable',
+        changeSet: {
+          $metadata: {},
+          Changes: [
+            {
+              ResourceChange: {
+                Action: 'Add',
+                LogicalResourceId: 'MyGlobalTable',
+              },
             },
-          },
-        ],
+          ],
+        },
+        diagnosis: Diagnosis.noProblem(),
       };
     });
 
@@ -250,15 +301,18 @@ Resources
     // WHEN
     createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockImplementationOnce(async () => {
       return {
-        $metadata: {},
-        Changes: [
-          {
-            ResourceChange: {
-              Action: 'Add',
-              LogicalResourceId: 'MyGlobalTable',
+        changeSet: {
+          $metadata: {},
+          Changes: [
+            {
+              ResourceChange: {
+                Action: 'Add',
+                LogicalResourceId: 'MyGlobalTable',
+              },
             },
-          },
-        ],
+          ],
+        },
+        diagnosis: Diagnosis.noProblem(),
       };
     });
 
@@ -282,6 +336,53 @@ Resources
       message: expect.stringContaining('✨  Number of stacks with differences: 1'),
     }));
     expect(exitCode).toBe(0);
+  });
+
+  test('passes the change set name to createDiffChangeSet', async () => {
+    createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockImplementationOnce(async () => {
+      return {
+        changeSet: {
+          $metadata: {},
+          Changes: [
+            {
+              ResourceChange: {
+                Action: 'Add',
+                LogicalResourceId: 'MyGlobalTable',
+              },
+            },
+          ],
+        },
+        diagnosis: Diagnosis.noProblem(),
+      };
+    });
+
+    // WHEN
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'auto',
+      changeSetName: 'my-custom-change-set',
+    });
+
+    // THEN
+    expect(createDiffChangeSet).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ changeSetName: 'my-custom-change-set' }),
+    );
+    expect(exitCode).toBe(0);
+  });
+
+  test('passes global parameters to the change set with stack-qualified overrides', async () => {
+    createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockResolvedValue(undefined);
+
+    await toolkit.diff({
+      stackNames: ['A'],
+      method: 'auto',
+      parameters: { 'LogLevel': 'INFO', 'Token': 'a=b', 'A:LogLevel': 'DEBUG', 'Other:LogLevel': 'WARN' },
+    });
+
+    expect(createDiffChangeSet).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      parameters: { LogLevel: 'DEBUG', Token: 'a=b' },
+    }));
   });
 
   test('when invoked with local template path', async () => {
@@ -311,7 +412,7 @@ Resources
 
 describe('imports', () => {
   let createDiffChangeSet: jest.SpyInstance<
-    Promise<DescribeChangeSetCommandOutput | undefined>,
+    Promise<ChangeSetReport | undefined>,
     [ioHelper: IoHelper, options: cfnApi.PrepareChangeSetOptions],
     any
   >;
@@ -325,27 +426,30 @@ describe('imports', () => {
     fs.writeFileSync('migrate.json', JSON.stringify(outputToJson, null, 2));
     createDiffChangeSet = jest.spyOn(cfnApi, 'createDiffChangeSet').mockImplementationOnce(async () => {
       return {
-        $metadata: {},
-        Changes: [
-          {
-            ResourceChange: {
-              Action: 'Import',
-              LogicalResourceId: 'Queue',
+        changeSet: {
+          $metadata: {},
+          Changes: [
+            {
+              ResourceChange: {
+                Action: 'Import',
+                LogicalResourceId: 'Queue',
+              },
             },
-          },
-          {
-            ResourceChange: {
-              Action: 'Import',
-              LogicalResourceId: 'Bucket',
+            {
+              ResourceChange: {
+                Action: 'Import',
+                LogicalResourceId: 'Bucket',
+              },
             },
-          },
-          {
-            ResourceChange: {
-              Action: 'Import',
-              LogicalResourceId: 'Queue2',
+            {
+              ResourceChange: {
+                Action: 'Import',
+                LogicalResourceId: 'Queue2',
+              },
             },
-          },
-        ],
+          ],
+        },
+        diagnosis: Diagnosis.noProblem(),
       };
     });
     cloudExecutable = await MockCloudExecutable.create({
@@ -393,6 +497,8 @@ describe('imports', () => {
         noOp: true,
         outputs: {},
         stackArn: '',
+        deleteFailures: [],
+        stabilizingResources: [],
         stackArtifact: options.stack,
       }),
     );
@@ -517,6 +623,8 @@ describe('non-nested stacks', () => {
         noOp: true,
         outputs: {},
         stackArn: '',
+        deleteFailures: [],
+        stabilizingResources: [],
         stackArtifact: options.stack,
       }),
     );
@@ -581,7 +689,7 @@ describe('non-nested stacks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A'],
-      fail: true,
+      failOn: cxschema.RequireApproval.ANYCHANGE,
     });
 
     // THEN
@@ -604,7 +712,7 @@ describe('non-nested stacks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A', 'D'],
-      fail: true,
+      failOn: cxschema.RequireApproval.ANYCHANGE,
     });
 
     // THEN
@@ -620,14 +728,14 @@ describe('non-nested stacks', () => {
       toolkit.diff({
         stackNames: ['C'],
       }),
-    ).rejects.toThrow(/Found errors/);
+    ).rejects.toThrow(/Synthesis finished with errors/);
   });
 
   test('when quiet mode is enabled, stacks with no diffs should not print stack name & no differences to stdout', async () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['D'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
     });
 
@@ -645,7 +753,7 @@ describe('non-nested stacks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
     });
 
@@ -725,6 +833,8 @@ describe('stack exists checks', () => {
         noOp: true,
         outputs: {},
         stackArn: '',
+        deleteFailures: [],
+        stabilizingResources: [],
         stackArtifact: options.stack,
       }),
     );
@@ -734,7 +844,7 @@ describe('stack exists checks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A', 'A'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
       method: 'template',
     });
@@ -752,7 +862,7 @@ describe('stack exists checks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A', 'A'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
       method: 'auto',
     });
@@ -775,7 +885,7 @@ describe('stack exists checks', () => {
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['A', 'A'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
       method: 'auto',
     });
@@ -1141,7 +1251,7 @@ There were no differences`);
 
   test('diff falls back to non-changeset diff for nested stacks', async () => {
     // GIVEN
-    const changeSetSpy = jest.spyOn(cfnApi, 'waitForChangeSet');
+    const changeSetSpy = jest.spyOn(ChangeSetDescriber.prototype, 'waitAndThrowOnProblem');
 
     // WHEN
     const exitCode = await toolkit.diff({
@@ -1208,7 +1318,7 @@ There were no differences`);
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['UnchangedParent'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
     });
 
@@ -1226,7 +1336,7 @@ There were no differences`);
     // WHEN
     const exitCode = await toolkit.diff({
       stackNames: ['Parent'],
-      fail: false,
+      failOn: cxschema.RequireApproval.NEVER,
       quiet: true,
     });
 
@@ -1608,5 +1718,743 @@ describe('stack display names', () => {
     expect(plainTextOutput).toContain('Stack NoDisplayNameStack');
 
     expect(exitCode).toBe(0);
+  });
+});
+
+describe('environment annotation', () => {
+  const templatePath = 'oldTemplateForEnv.json';
+
+  beforeEach(async () => {
+    cloudFormation = instanceMockFrom(Deployments);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockImplementation(
+      (_stackArtifact: CloudFormationStackArtifact) => {
+        return Promise.resolve({
+          deployedRootTemplate: {},
+          nestedStacks: {},
+        });
+      },
+    );
+  });
+
+  async function setUpToolkit(env?: string) {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [
+        {
+          stackName: 'A',
+          env,
+          template: {
+            Resources: {
+              SomeResource: {
+                Type: 'AWS::SomeService::SomeResource',
+                Properties: { Something: 'new-value' },
+              },
+            },
+          },
+        },
+      ],
+    }, undefined, ioHost);
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  }
+
+  test('the stack header shows the environment the stack will be deployed to', async () => {
+    // GIVEN - mocked here rather than in beforeEach, so that every other test in
+    // this file keeps resolving `undefined` and its header assertions keep holding
+    cloudFormation.resolveEnvironment.mockResolvedValue({
+      name: 'aws://123456789012/us-east-1',
+      account: '123456789012',
+      region: 'us-east-1',
+    });
+    await setUpToolkit();
+
+    // WHEN
+    const exitCode = await toolkit.diff({ stackNames: ['A'] });
+
+    // THEN
+    expect(output()).toContain('Stack A (aws://123456789012/us-east-1)');
+    expect(exitCode).toBe(0);
+  });
+
+  test('the stack header is unannotated when the environment cannot be resolved', async () => {
+    // GIVEN - resolveEnvironment left returning undefined
+    await setUpToolkit();
+
+    // WHEN
+    const exitCode = await toolkit.diff({ stackNames: ['A'] });
+
+    // THEN
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('Stack A\n');
+    expect(plainTextOutput).not.toContain('aws://');
+    expect(exitCode).toBe(0);
+  });
+
+  test('an environment-agnostic stack shows the resolved environment, not unknown-*', async () => {
+    // GIVEN - the reported case in aws/aws-cdk-cli#286: the artifact is
+    // environment-agnostic, but the CLI still resolves a concrete target
+    cloudFormation.resolveEnvironment.mockResolvedValue({
+      name: 'aws://123456789012/eu-west-1',
+      account: '123456789012',
+      region: 'eu-west-1',
+    });
+    await setUpToolkit('aws://unknown-account/unknown-region');
+
+    // WHEN
+    const exitCode = await toolkit.diff({ stackNames: ['A'] });
+
+    // THEN
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('Stack A (aws://123456789012/eu-west-1)');
+    expect(plainTextOutput).not.toContain('unknown-account');
+    expect(plainTextOutput).not.toContain('unknown-region');
+    expect(exitCode).toBe(0);
+  });
+
+  test('diffing against a local template does not resolve the environment', async () => {
+    // GIVEN - `cdk diff --template` must stay entirely offline; resolving an
+    // environment reaches STS and can throw for unresolved accounts
+    await setUpToolkit();
+    fs.writeFileSync(templatePath, JSON.stringify({
+      Resources: {
+        SomeResource: {
+          Type: 'AWS::SomeService::SomeResource',
+          Properties: { Something: 'old-value' },
+        },
+      },
+    }));
+
+    try {
+      // WHEN
+      const exitCode = await toolkit.diff({
+        stackNames: ['A'],
+        method: undefined,
+        templatePath,
+      });
+
+      // THEN
+      expect(cloudFormation.resolveEnvironment).not.toHaveBeenCalled();
+      expect(output()).not.toContain('aws://');
+      expect(exitCode).toBe(0);
+    } finally {
+      fs.rmSync(templatePath);
+    }
+  });
+});
+
+describe('--fail-on', () => {
+  const deployedTemplate = {
+    Resources: {
+      Queue: { Type: 'AWS::SQS::Queue', Properties: { VisibilityTimeout: 30 } },
+    },
+  };
+
+  const broadeningResources = {
+    ...deployedTemplate.Resources,
+    Role: {
+      Type: 'AWS::IAM::Role',
+      Properties: {
+        AssumeRolePolicyDocument: {
+          Version: '2012-10-17',
+          Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }],
+        },
+      },
+    },
+  };
+
+  const updatedResources = {
+    Queue: { Type: 'AWS::SQS::Queue', Properties: { VisibilityTimeout: 60 } },
+  };
+
+  async function setup(newResources: Record<string, any>) {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template: { Resources: newResources } }],
+    }, undefined, ioHost);
+
+    cloudFormation = instanceMockFrom(Deployments);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: deployedTemplate,
+      nestedStacks: {},
+    });
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  }
+
+  test.each([
+    [cxschema.RequireApproval.ANYCHANGE, updatedResources, 1],
+    [cxschema.RequireApproval.ANYCHANGE, broadeningResources, 1],
+    [cxschema.RequireApproval.ANYCHANGE, deployedTemplate.Resources, 0],
+    [cxschema.RequireApproval.BROADENING, updatedResources, 0],
+    [cxschema.RequireApproval.BROADENING, broadeningResources, 1],
+    [cxschema.RequireApproval.NEVER, broadeningResources, 0],
+  ])('--fail-on=%s exits with the expected code (case %#)', async (failOn, newResources, expectedExitCode) => {
+    await setup(newResources);
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn });
+
+    expect(exitCode).toBe(expectedExitCode);
+  });
+
+  test('--fail-on=broadening still prints the full diff', async () => {
+    await setup({ ...broadeningResources, ...updatedResources });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.BROADENING });
+
+    expect(output()).toContain('VisibilityTimeout');
+    expect(output()).toContain('AWS::IAM::Role');
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=broadening works with --security-only', async () => {
+    await setup(broadeningResources);
+
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      securityOnly: true,
+      failOn: cxschema.RequireApproval.BROADENING,
+    });
+
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=broadening works when comparing against a local template', async () => {
+    const templatePath = 'fail-on-old-template.json';
+    fs.writeFileSync(templatePath, JSON.stringify(deployedTemplate));
+    try {
+      await setup(broadeningResources);
+
+      const exitCode = await toolkit.diff({ stackNames: ['A'], templatePath, failOn: cxschema.RequireApproval.BROADENING });
+
+      expect(exitCode).toBe(1);
+    } finally {
+      fs.rmSync(templatePath);
+    }
+  });
+
+  test('--fail-on=broadening detects broadening changes in nested stacks', async () => {
+    await setup(deployedTemplate.Resources);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: deployedTemplate,
+      nestedStacks: {
+        Nested: {
+          physicalName: 'NestedStack',
+          deployedTemplate: {},
+          generatedTemplate: { Resources: { Role: broadeningResources.Role } },
+          nestedStackTemplates: {},
+        },
+      },
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.BROADENING });
+
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=broadening works with --security-only when comparing against a local template', async () => {
+    const templatePath = 'fail-on-security-only-old-template.json';
+    fs.writeFileSync(templatePath, JSON.stringify(deployedTemplate));
+    try {
+      await setup(broadeningResources);
+
+      const exitCode = await toolkit.diff({
+        stackNames: ['A'],
+        templatePath,
+        securityOnly: true,
+        failOn: cxschema.RequireApproval.BROADENING,
+      });
+
+      expect(exitCode).toBe(1);
+    } finally {
+      fs.rmSync(templatePath);
+    }
+  });
+
+  test('does not fail by default', async () => {
+    await setup(broadeningResources);
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template' });
+
+    expect(exitCode).toBe(0);
+  });
+});
+
+describe('--fail-on=destructive', () => {
+  const deployedTemplate = {
+    Resources: {
+      Queue: { Type: 'AWS::SQS::Queue', Properties: { VisibilityTimeout: 30 } },
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'old-name' } },
+      Topic: { Type: 'AWS::SNS::Topic' },
+      Table: { Type: 'AWS::DynamoDB::Table', DeletionPolicy: 'Retain', Properties: {} },
+    },
+  };
+
+  async function setup(
+    newResources: Record<string, any>,
+    nestedStacks: Record<string, NestedStackTemplates> = {},
+    metadata?: Record<string, cxschema.MetadataEntry[]>,
+  ) {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template: { Resources: newResources }, metadata }],
+    }, undefined, ioHost);
+
+    cloudFormation = instanceMockFrom(Deployments);
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: deployedTemplate,
+      nestedStacks,
+    });
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  }
+
+  test('does not fail when the diff only updates resources in place', async () => {
+    await setup({
+      ...deployedTemplate.Resources,
+      Queue: { Type: 'AWS::SQS::Queue', Properties: { VisibilityTimeout: 60 } },
+      NewTopic: { Type: 'AWS::SNS::Topic' },
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('Number of stacks with differences: 1');
+    expect(output()).not.toContain('destructive change');
+    expect(exitCode).toBe(0);
+  });
+
+  test('fails and lists replaced, destroyed and orphaned resources', async () => {
+    await setup({
+      Queue: deployedTemplate.Resources.Queue,
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'new-name' } },
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('❌  Found 3 destructive change(s) (--fail-on=destructive):');
+    expect(plainTextOutput).toContain('A: AWS::S3::Bucket Bucket will be replaced');
+    expect(plainTextOutput).toContain('A: AWS::SNS::Topic Topic will be destroyed');
+    expect(plainTextOutput).toContain('A: AWS::DynamoDB::Table Table will be orphaned');
+    expect(exitCode).toBe(1);
+  });
+
+  test('shows the construct path of a resource like the diff does', async () => {
+    await setup({ Queue: deployedTemplate.Resources.Queue, Bucket: deployedTemplate.Resources.Bucket, Table: deployedTemplate.Resources.Table });
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: {
+          ...deployedTemplate.Resources,
+          Topic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'A/MyConstruct/Topic/Resource' } },
+        },
+      },
+      nestedStacks: {},
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('[-] AWS::SNS::Topic A/MyConstruct/Topic Topic destroy');
+    expect(output()).toContain('A: AWS::SNS::Topic A/MyConstruct/Topic Topic will be destroyed');
+    expect(exitCode).toBe(1);
+  });
+
+  test('takes the construct path from the cloud assembly like the diff does', async () => {
+    // The template has no aws:cdk:path metadata, but the cloud assembly knows the path
+    await setup(
+      { ...deployedTemplate.Resources, Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'new-name' } } },
+      {},
+      { '/A/MyConstruct/Bucket/Resource': [{ type: cxschema.ArtifactMetadataEntryType.LOGICAL_ID, data: 'Bucket' }] },
+    );
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('[~] AWS::S3::Bucket A/MyConstruct/Bucket Bucket replace');
+    expect(output()).toContain('A: AWS::S3::Bucket A/MyConstruct/Bucket Bucket will be replaced');
+    expect(exitCode).toBe(1);
+  });
+
+  test.each([
+    [cxschema.RequireApproval.NEVER, 0],
+    [cxschema.RequireApproval.BROADENING, 0],
+    [cxschema.RequireApproval.ANYCHANGE, 1],
+  ])('does not check destructive changes with --fail-on=%s', async (failOn, expectedExitCode) => {
+    await setup({ Queue: deployedTemplate.Resources.Queue });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn });
+
+    expect(output()).not.toContain('destructive change');
+    expect(exitCode).toBe(expectedExitCode);
+  });
+
+  test('detects destructive changes in nested stacks', async () => {
+    await setup({ ...deployedTemplate.Resources }, {
+      Nested: {
+        physicalName: 'NestedStackPhysicalName',
+        deployedTemplate: { Resources: { NestedTopic: { Type: 'AWS::SNS::Topic' } } },
+        generatedTemplate: { Resources: {} },
+        nestedStackTemplates: {},
+      },
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('NestedStackPhysicalName: AWS::SNS::Topic NestedTopic will be destroyed');
+    expect(exitCode).toBe(1);
+  });
+
+  test('detects destructive changes with --security-only', async () => {
+    await setup({ Queue: deployedTemplate.Resources.Queue, Bucket: deployedTemplate.Resources.Bucket, Table: deployedTemplate.Resources.Table });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', securityOnly: true, failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('A: AWS::SNS::Topic Topic will be destroyed');
+    expect(exitCode).toBe(1);
+  });
+
+  test('does not fail on replacements that the change set says will not happen', async () => {
+    await setup({ ...deployedTemplate.Resources, Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'new-name' } } });
+    cloudFormation.stackExists = jest.fn().mockResolvedValue(true);
+    jest.spyOn(cfnApi, 'createDiffChangeSet').mockResolvedValue({
+      changeSet: {
+        $metadata: {},
+        Changes: [{
+          Type: 'Resource',
+          ResourceChange: {
+            Action: 'Modify',
+            LogicalResourceId: 'Bucket',
+            ResourceType: 'AWS::S3::Bucket',
+            Replacement: 'False',
+            Details: [{
+              Evaluation: 'Static',
+              Target: { Attribute: 'Properties', Name: 'BucketName', RequiresRecreation: 'Never' },
+            }],
+          },
+        }],
+      },
+      diagnosis: Diagnosis.noProblem(),
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'change-set', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('BucketName');
+    expect(output()).not.toContain('destructive change');
+    expect(exitCode).toBe(0);
+  });
+
+  test('does not fail on changes that are omitted as mangled non-ASCII characters', async () => {
+    await setup({
+      ...deployedTemplate.Resources,
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: '文字化け' } },
+    });
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: { ...deployedTemplate.Resources, Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: '????' } } },
+      },
+      nestedStacks: {},
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).toContain('Omitted 1 changes');
+    expect(output()).not.toContain('destructive change');
+    expect(exitCode).toBe(0);
+  });
+
+  test('does not fail when only CDK metadata is removed', async () => {
+    await setup({ ...deployedTemplate.Resources });
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: { ...deployedTemplate.Resources, CDKMetadata: { Type: 'AWS::CDK::Metadata', Properties: { Analytics: 'v2' } } },
+      },
+      nestedStacks: {},
+    });
+
+    const exitCode = await toolkit.diff({ stackNames: ['A'], method: 'template', securityOnly: true, failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+    expect(output()).not.toContain('destructive change');
+    expect(exitCode).toBe(0);
+  });
+
+  test('detects destructive changes when comparing against a local template', async () => {
+    const templatePath = 'destructive-old-template.json';
+    fs.writeFileSync(templatePath, JSON.stringify(deployedTemplate));
+    try {
+      await setup({ ...deployedTemplate.Resources, Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'new-name' } } });
+
+      const exitCode = await toolkit.diff({ stackNames: ['A'], templatePath, failOn: cxschema.RequireApproval.DESTRUCTIVE });
+
+      expect(output()).toContain('A: AWS::S3::Bucket Bucket will be replaced');
+      expect(exitCode).toBe(1);
+    } finally {
+      fs.rmSync(templatePath);
+    }
+  });
+});
+
+describe('--allow-change', () => {
+  const role = (actions: string[]) => ({
+    Type: 'AWS::IAM::Role',
+    Properties: {
+      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: 'sts:AssumeRole', Principal: { Service: 'lambda.amazonaws.com' } }] },
+      Policies: [{ PolicyName: 'Inline', PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: 'Allow', Action: actions, Resource: '*' }] } }],
+    },
+    Metadata: { 'aws:cdk:path': 'A/MyRole/Resource' },
+  });
+  const fn = (s3Key: string, timeout = 3) => ({
+    Type: 'AWS::Lambda::Function',
+    Properties: { Code: { S3Bucket: 'bucket', S3Key: s3Key }, Timeout: timeout },
+    Metadata: { 'aws:cdk:path': 'A/MyFunction/Resource' },
+  });
+  const deployedTemplate = {
+    Resources: {
+      Bucket: { Type: 'AWS::S3::Bucket', Properties: { BucketName: 'old-name' }, Metadata: { 'aws:cdk:path': 'A/MyBucket/Resource' } },
+      Topic: { Type: 'AWS::SNS::Topic' },
+      Role: role(['s3:GetObject']),
+      Function: fn('old.zip'),
+    },
+  };
+
+  async function setup(newResources: Record<string, any>, nestedStacks: Record<string, NestedStackTemplates> = {}) {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template: { Resources: newResources } }],
+    }, undefined, ioHost);
+
+    cloudFormation = instanceMockFrom(Deployments);
+    const templates = { deployedRootTemplate: deployedTemplate, nestedStacks };
+    cloudFormation.readCurrentTemplateWithNestedStacks.mockResolvedValue(templates);
+    // When `--allow-change` applies to the `--fail-on` check, the diff is made by toolkit-lib, which creates its own deployments
+    jest.spyOn(Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue(templates);
+    const environment = { account: '123456789012', region: 'here', name: 'aws://123456789012/here' };
+    cloudFormation.resolveEnvironment.mockResolvedValue(environment);
+    jest.spyOn(Deployments.prototype, 'resolveEnvironment').mockResolvedValue(environment);
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+  }
+
+  const diff = (failOn: cxschema.RequireApproval, allowChange: string[]) =>
+    toolkit.diff({ stackNames: ['A'], method: 'template', failOn, allowChange });
+
+  test('--fail-on=destructive does not fail when all destructive changes are allowed, and lists them', async () => {
+    const { Topic: _removed, ...resources } = deployedTemplate.Resources;
+    await setup({ ...resources, Bucket: { ...resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    const exitCode = await diff(cxschema.RequireApproval.DESTRUCTIVE, ['A/MyBucket', 'AWS::SNS::Topic']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('[~] AWS::S3::Bucket A/MyBucket Bucket replace');
+    expect(plainTextOutput).toContain('2 change(s) allowed by --allow-change (--fail-on=destructive):');
+    expect(plainTextOutput).toContain("A/MyBucket (allowed by 'A/MyBucket')");
+    expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
+    expect(plainTextOutput).not.toContain('❌');
+    expect(exitCode).toBe(0);
+  });
+
+  test('--fail-on=destructive fails on the destructive changes that are not allowed', async () => {
+    const { Topic: _removed, ...resources } = deployedTemplate.Resources;
+    await setup({ ...resources, Bucket: { ...resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    const exitCode = await diff(cxschema.RequireApproval.DESTRUCTIVE, ['AWS::SNS::Topic']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('❌  Found 1 destructive change(s) (--fail-on=destructive):');
+    expect(plainTextOutput).toContain('A: AWS::S3::Bucket A/MyBucket Bucket will be replaced');
+    expect(plainTextOutput).toContain("A: AWS::SNS::Topic Topic (allowed by 'AWS::SNS::Topic')");
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=any-change does not fail when only allowed properties changed, but still counts the stack', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip') });
+
+    const exitCode = await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain('[~] AWS::Lambda::Function A/MyFunction Function');
+    expect(plainTextOutput).toContain('Number of stacks with differences: 1');
+    expect(plainTextOutput).toContain("A/MyFunction#Code (allowed by 'AWS::Lambda::Function#Code')");
+    expect(exitCode).toBe(0);
+  });
+
+  test('--fail-on=any-change fails when other properties changed too', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip', 10) });
+
+    const exitCode = await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+
+    expect(exitCode).toBe(1);
+  });
+
+  test('--fail-on=broadening does not fail when the broadening changes are allowed', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    expect(await diff(cxschema.RequireApproval.BROADENING, [])).toBe(1);
+    expect(await diff(cxschema.RequireApproval.BROADENING, ['broadening=A/MyRole'])).toBe(0);
+    expect(output()).toContain("A/MyRole (allowed by 'broadening=A/MyRole')");
+  });
+
+  test('a change allowed for one check still counts for the others', async () => {
+    await setup({ ...deployedTemplate.Resources, Bucket: { ...deployedTemplate.Resources.Bucket, Properties: { BucketName: 'new-name' } } });
+
+    expect(await diff(cxschema.RequireApproval.DESTRUCTIVE, ['destructive=AWS::S3::Bucket'])).toBe(0);
+    expect(await diff(cxschema.RequireApproval.ANYCHANGE, ['destructive=AWS::S3::Bucket'])).toBe(1);
+  });
+
+  test('allows a change in a nested stack', async () => {
+    await setup(deployedTemplate.Resources, {
+      NestedStack: {
+        physicalName: 'NestedStack',
+        deployedTemplate: { Resources: { NestedTopic: { Type: 'AWS::SNS::Topic', Metadata: { 'aws:cdk:path': 'A/Nested/NestedTopic/Resource' } } } },
+        generatedTemplate: { Resources: {} },
+        nestedStackTemplates: {},
+      },
+    });
+
+    expect(await diff(cxschema.RequireApproval.DESTRUCTIVE, ['A/Nested/**'])).toBe(0);
+    expect(output()).toContain("A/Nested/NestedTopic (allowed by 'A/Nested/**')");
+  });
+
+  test('warns about values from the command line that do not select any resource', async () => {
+    await setup(deployedTemplate.Resources);
+
+    const allowChange = ['MyBucket', 'A/MyBucket', 'AWS::SQS::Queue', 'Other/**'];
+    await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+      allowChange,
+      allowChangeFromCommandLine: allowChange.slice(0, 3),
+    });
+
+    const plainTextOutput = output();
+    expect(plainTextOutput).toContain(
+      "--allow-change 'MyBucket' does not select any resource of the selected stacks. Construct paths start with the stack, as in 'MyStack/MyBucket'.",
+    );
+    expect(plainTextOutput).toMatch(/--allow-change 'AWS::SQS::Queue' does not select any resource of the selected stacks\.$/m);
+    expect(plainTextOutput).not.toContain("--allow-change 'A/MyBucket'");
+    // Values from cdk.json can be meant for other stacks
+    expect(plainTextOutput).not.toContain("--allow-change 'Other/**'");
+  });
+
+  test.each([
+    [{ securityOnly: true }, '--security-only'],
+    [{ quiet: true }, '--quiet'],
+    [{ parameters: { 'A:Param': 'value' } }, 'stack-specific --parameters'],
+  ])('cannot be used with %j yet', async (options: Partial<DiffOptions>, name: string) => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const allowChange = ['broadening=A/MyRole'];
+    const diffWith = (failOn: cxschema.RequireApproval) =>
+      toolkit.diff({ stackNames: ['A'], method: 'template', ...options, failOn, allowChange, allowChangeFromCommandLine: allowChange });
+
+    await expect(diffWith(cxschema.RequireApproval.BROADENING)).rejects.toThrow(`--allow-change cannot be used with ${name} yet`);
+    // Values that do not apply to the check do not matter
+    expect(await diffWith(cxschema.RequireApproval.ANYCHANGE)).toBe(1);
+  });
+
+  test('values only from cdk.json are not applied with an option that is not supported yet, with a warning', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+
+    const exitCode = await toolkit.diff({
+      stackNames: ['A'],
+      method: 'template',
+      quiet: true,
+      failOn: cxschema.RequireApproval.BROADENING,
+      allowChange: ['broadening=A/MyRole'],
+    });
+
+    expect(exitCode).toBe(1);
+    expect(output()).toContain('"allowChange" in cdk.json is not applied to the diff with --quiet yet.');
+  });
+
+  test('prints the same output as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+    // What is printed: messages that a listener drops are not
+    const printedBy = async (allowChange: string[]) => {
+      const printed: string[] = [];
+      const stopObserving = ioHost.observeMessages(({ effective, dropped }) => {
+        if (!dropped) {
+          printed.push(`${effective.level} ${effective.message}`);
+        }
+      });
+      try {
+        await diff(cxschema.RequireApproval.ANYCHANGE, allowChange);
+      } finally {
+        stopObserving();
+      }
+      return printed;
+    };
+
+    const withoutAllowChange = await printedBy([]);
+    const withAllowChange = await printedBy(['AWS::Lambda::Function']);
+
+    expect(withAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')))
+      .toEqual(withoutAllowChange.filter(m => !m.startsWith('trace') && !m.startsWith('debug')));
+    expect(withAllowChange.join('\n').split('IAM Statement Changes')).toHaveLength(2);
+  });
+
+  test('prints the diff at the info level, the same as without --allow-change', async () => {
+    await setup({ ...deployedTemplate.Resources, Function: fn('new.zip') });
+    const levels: Record<string, string> = {};
+    const stopObserving = ioHost.observeMessages(({ effective }) => {
+      if (effective.code) {
+        levels[effective.code] = effective.level;
+      }
+    });
+
+    try {
+      await diff(cxschema.RequireApproval.ANYCHANGE, ['AWS::Lambda::Function#Code']);
+    } finally {
+      stopObserving();
+    }
+
+    expect(levels).toEqual(expect.objectContaining({ CDK_TOOLKIT_I4002: 'info', CDK_TOOLKIT_I4001: 'info' }));
+  });
+
+  test('cannot import existing resources when comparing against a template file', async () => {
+    await setup(deployedTemplate.Resources);
+
+    await expect(toolkit.diff({
+      stackNames: ['A'],
+      templatePath: 'template.json',
+      importExistingResources: true,
+      failOn: cxschema.RequireApproval.ANYCHANGE,
+      allowChange: ['AWS::S3::Bucket'],
+    })).rejects.toThrow('Can only use --import-existing-resources flag when comparing against deployed stacks.');
+  });
+
+  test('diffs the stacks that the CLI selects', async () => {
+    await setup(deployedTemplate.Resources);
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    await toolkit.diff({ stackNames: [], method: 'template', failOn: cxschema.RequireApproval.ANYCHANGE, allowChange: ['AWS::S3::Bucket'] });
+
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      stacks: { strategy: 'pattern-must-match', patterns: ['A'], expand: 'none' },
+    }));
+  });
+
+  test('a value that does not apply to the check leaves the diff to the CLI', async () => {
+    await setup({ ...deployedTemplate.Resources, Role: role(['s3:*']) });
+    const toolkitDiff = jest.spyOn(Toolkit.prototype, 'diff');
+
+    expect(await diff(cxschema.RequireApproval.ANYCHANGE, ['broadening=A/MyRole'])).toBe(1);
+    expect(toolkitDiff).not.toHaveBeenCalled();
+    expect(await diff(cxschema.RequireApproval.BROADENING, ['broadening=A/MyRole'])).toBe(0);
+    expect(toolkitDiff).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ allowChange: ['broadening=A/MyRole'] }));
   });
 });

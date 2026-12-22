@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-restricted-imports -- cli-integ is a test harness that spawns processes to exercise the CLI as a user would; it is test infrastructure, not shipped runtime.
 import * as child_process from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
@@ -40,7 +41,9 @@ export function withSamIntegrationCdkApp<A extends TestContext & AwsContext>(blo
       stackNamePrefix,
       context.output,
       context.aws,
-      context.randomString);
+      context.randomString,
+      context.testTags,
+    );
     await fixture.ecrPublicLogin();
 
     let success = true;
@@ -115,6 +118,11 @@ export class SamIntegrationTestFixture extends TestFixture {
       outputs: [this.output],
       cwd: path.join(this.integTestDir, 'cdk.out').toString(),
       ...options,
+      modEnv: {
+        // Use the fixture's docker config directory, which holds the ECR Public login
+        DOCKER_CONFIG: this.dockerConfigDir,
+        ...options.modEnv,
+      },
     });
   }
 
@@ -192,6 +200,7 @@ export async function shellWithAction(
     ...options,
     env,
     // Need this for Windows where we want .cmd and .bat to be found as well.
+    // eslint-disable-next-line no-restricted-syntax -- cli-integ deliberately runs commands through a shell to mimic real terminal invocation in integ tests.
     shell: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

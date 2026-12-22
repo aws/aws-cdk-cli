@@ -419,15 +419,164 @@ describe('processFlagsCommand', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     expect(mockToolkit.fromCdkApp).toHaveBeenCalledTimes(2);
     expect(mockToolkit.synth).toHaveBeenCalledTimes(2);
     expect(mockToolkit.diff).toHaveBeenCalled();
     expect(requestResponseSpy).toHaveBeenCalled();
 
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Operation cancelled');
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('synthesizes the original app without the new flag values and the modified app with them', async () => {
+    const cdkJsonPath = await createCdkJsonFile({
+      '@aws-cdk/core:existingFlag': true,
+    });
+
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    // Record the context each source sees at the moment it is synthesized,
+    // because fromCdkApp() is lazy and only reads its context store on synth().
+    const contextStores = new Map<object, any>();
+    mockToolkit.fromCdkApp.mockImplementation(async (_app, props) => {
+      const source = {};
+      contextStores.set(source, props?.contextStore);
+      return source as any;
+    });
+    const synthesizedContexts: Array<Record<string, any>> = [];
+    mockToolkit.synth.mockImplementation(async (source) => {
+      synthesizedContexts.push(await contextStores.get(source).read());
+      return { cloudAssembly: createMockCloudAssembly() } as any;
+    });
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const options: FlagsOptions = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    expect(synthesizedContexts).toEqual([
+      { '@aws-cdk/core:existingFlag': true },
+      { '@aws-cdk/core:existingFlag': true, '@aws-cdk/core:testFlag': true },
+    ]);
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test.each([
+    ['--set', { FLAGNAME: ['@aws-cdk/core:testFlag'], set: true, value: 'true' }, []],
+    ['bulk --set', { all: true, recommended: true, set: true }, []],
+    ['--interactive', { interactive: true }, ['Modify a specific flag', '@aws-cdk/core:testFlag', 'true']],
+    ['bulk --interactive', { interactive: true }, ['Set all flags to recommended values']],
+  ])('%s previews the configured app instead of the one in cdk.json', async (_mode, options: FlagsOptions, answers) => {
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const run = jest.fn();
+    answers.forEach(answer => run.mockResolvedValueOnce(answer));
+    Select.mockImplementation(() => ({ run }));
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, { ...options, app: 'node other-app.js' }, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    expect(mockToolkit.fromCdkApp.mock.calls.map(([app]) => app)).toEqual(['node other-app.js', 'node other-app.js']);
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('previews the app in cdk.json when the configured app is a cloud assembly directory', async () => {
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+    const assemblyDir = fs.mkdtempSync(path.join(process.cwd(), 'assembly-'));
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const options = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+      app: assemblyDir,
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    expect(mockToolkit.fromCdkApp.mock.calls.map(([app]) => app)).toEqual(['node app.js', 'node app.js']);
+
+    fs.rmdirSync(assemblyDir);
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('cleans up the real temp directories created during prototyping when the user cancels', async () => {
+    // Regression test: cleanupTempDirectories() used to delete
+    // `${cwd}/original` and `${cwd}/temp`, but the directories actually
+    // created by prototypeChanges() are `mkdtemp`-generated paths under
+    // os.tmpdir() (prefixed `cdk-original-`/`cdk-temp-`). Those paths were
+    // never stored anywhere, so every `cdk flags --set` invocation leaked
+    // two real synthesized-cloud-assembly directories into the OS temp dir.
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const tmpEntriesBefore = fs.readdirSync(os.tmpdir());
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(false);
+
+    const options: FlagsOptions = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
+
+    const leakedEntries = fs.readdirSync(os.tmpdir())
+      .filter(entry => !tmpEntriesBefore.includes(entry))
+      .filter(entry => entry.startsWith('cdk-original-') || entry.startsWith('cdk-temp-'));
+    expect(leakedEntries).toEqual([]);
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('cleans up the real temp directories created during prototyping when the user accepts', async () => {
+    const cdkJsonPath = await createCdkJsonFile();
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const tmpEntriesBefore = fs.readdirSync(os.tmpdir());
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(true);
+
+    const options: FlagsOptions = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await flagOperations.processFlagsCommand();
+
+    const leakedEntries = fs.readdirSync(os.tmpdir())
+      .filter(entry => !tmpEntriesBefore.includes(entry))
+      .filter(entry => entry.startsWith('cdk-original-') || entry.startsWith('cdk-temp-'));
+    expect(leakedEntries).toEqual([]);
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();
@@ -474,7 +623,7 @@ describe('processFlagsCommand', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     const finalContent = await fs.promises.readFile(cdkJsonPath, 'utf-8');
     const finalJson = JSON.parse(finalContent);
@@ -486,9 +635,6 @@ describe('processFlagsCommand', () => {
     expect(mockToolkit.synth).toHaveBeenCalledTimes(2);
     expect(mockToolkit.diff).toHaveBeenCalled();
     expect(requestResponseSpy).toHaveBeenCalled();
-
-    const plainTextOutput = output();
-    expect(plainTextOutput).toContain('Operation cancelled');
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();
@@ -860,6 +1006,34 @@ describe('modifyValues', () => {
     requestResponseSpy.mockRestore();
   });
 
+  test('adds a context section when cdk.json does not have one', async () => {
+    const cdkJsonPath = path.join(process.cwd(), 'cdk.json');
+    await fs.promises.writeFile(cdkJsonPath, JSON.stringify({ app: 'node app.js' }, null, 2));
+
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(true);
+
+    const options: FlagsOptions = {
+      FLAGNAME: ['@aws-cdk/core:testFlag'],
+      set: true,
+      value: 'true',
+    };
+
+    const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
+    await flagOperations.processFlagsCommand();
+
+    const updatedJson = JSON.parse(await fs.promises.readFile(cdkJsonPath, 'utf-8'));
+    expect(updatedJson).toEqual({
+      app: 'node app.js',
+      context: { '@aws-cdk/core:testFlag': true },
+    });
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
   test('sets only unconfigured flags to recommended values', async () => {
     const cdkJsonPath = await createCdkJsonFile({
       '@aws-cdk/core:testFlag': false,
@@ -886,6 +1060,40 @@ describe('modifyValues', () => {
     expect(updatedJson.context['@aws-cdk/s3:anotherFlag']).toBe(false);
     expect(updatedJson.context['@aws-cdk/core:testFlag']).toBe(false);
     expect(updatedJson.context['@aws-cdk/core:matchingFlag']).toBe(true);
+
+    await cleanupCdkJsonFile(cdkJsonPath);
+    requestResponseSpy.mockRestore();
+  });
+
+  test('sets a single unconfigured flag to its recommended value', async () => {
+    const flagName = '@aws-cdk/aws-cloudfront:defaultViewerProtocolPolicyRedirectToHttps';
+    const flags: FeatureFlag[] = [{
+      module: 'aws-cdk-lib',
+      name: flagName,
+      recommendedValue: true,
+      userValue: undefined,
+      explanation: 'Redirect viewer requests to HTTPS by default',
+    }];
+    const cdkJsonPath = await createCdkJsonFile({});
+
+    setupMockToolkitForPrototyping(mockToolkit);
+
+    const requestResponseSpy = jest.spyOn(ioHelper, 'requestResponse');
+    requestResponseSpy.mockResolvedValue(true);
+
+    const options: FlagsOptions = {
+      set: true,
+      unconfigured: true,
+      recommended: true,
+    };
+
+    const flagOperations = new FlagCommandHandler(flags, ioHelper, options, mockToolkit);
+    await flagOperations.processFlagsCommand();
+
+    const updatedContent = await fs.promises.readFile(cdkJsonPath, 'utf-8');
+    const updatedJson = JSON.parse(updatedContent);
+
+    expect(updatedJson.context[flagName]).toBe(true);
 
     await cleanupCdkJsonFile(cdkJsonPath);
     requestResponseSpy.mockRestore();
@@ -1229,7 +1437,7 @@ describe('CLI context parameters', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit, cliContextValues);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     // Get the first call's context store and verify it contains merged context
     // fromCdkApp(app, { contextStore: ..., outdir: ... }) was called
@@ -1241,6 +1449,13 @@ describe('CLI context parameters', () => {
     const contextData = await contextStore!.read();
 
     expect(contextData).toEqual({
+      '@aws-cdk/core:existingFlag': true,
+      'foo': 'bar',
+      'myContextParam': 'myValue',
+    });
+
+    const modifiedContextData = await mockToolkit.fromCdkApp.mock.calls[1][1]?.contextStore!.read();
+    expect(modifiedContextData).toEqual({
       '@aws-cdk/core:existingFlag': true,
       '@aws-cdk/core:testFlag': true,
       'foo': 'bar',
@@ -1274,7 +1489,7 @@ describe('CLI context parameters', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit, cliContextValues);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     // Get the first call's context store and verify it contains merged context
     // fromCdkApp(app, { contextStore: ..., outdir: ... }) was called
@@ -1322,7 +1537,7 @@ describe('setSafeFlags', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     const plainTextOutput = output();
     expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to cdk.json\'s "app" command to make this operation faster.');
@@ -1348,7 +1563,7 @@ describe('setSafeFlags', () => {
     };
 
     const flagOperations = new FlagCommandHandler(mockFlagsData, ioHelper, options, mockToolkit);
-    await flagOperations.processFlagsCommand();
+    await expect(flagOperations.processFlagsCommand()).rejects.toThrow('Flag update cancelled');
 
     const plainTextOutput = output();
     expect(plainTextOutput).toContain('Repeated synths with ts-node will type-check the application on every synth. Add --transpileOnly to cdk.json\'s "app" command to make this operation faster.');

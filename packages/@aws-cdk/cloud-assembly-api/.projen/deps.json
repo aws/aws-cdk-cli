@@ -1,10 +1,6 @@
 {
   "dependencies": [
     {
-      "name": "@aws-cdk/cloud-assembly-schema",
-      "type": "build"
-    },
-    {
       "name": "@cdklabs/eslint-plugin",
       "type": "build"
     },
@@ -19,7 +15,7 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -34,7 +30,7 @@
     },
     {
       "name": "commit-and-tag-version",
-      "version": "^12",
+      "version": "^13",
       "type": "build"
     },
     {
@@ -81,7 +77,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {

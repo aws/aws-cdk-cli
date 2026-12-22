@@ -30,7 +30,7 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -113,10 +113,6 @@
     },
     {
       "name": "semver",
-      "type": "build"
-    },
-    {
-      "name": "ts-node",
       "type": "build"
     },
     {

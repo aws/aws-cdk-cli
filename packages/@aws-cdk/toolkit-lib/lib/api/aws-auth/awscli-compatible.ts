@@ -151,12 +151,12 @@ export class AwsCliCompatible {
    *    Lambda and CodeBuild set the $AWS_REGION variable.
    * 2. Regions listed in the Shared Ini Files - First checking for the profile provided
    *    and then checking for the default profile.
-   * 3. IMDS instance identity region from the Metadata Service.
+   * 3. IMDS instance identity region from the Metadata Service, unless `AWS_EC2_METADATA_DISABLED` is set.
    * 4. us-east-1
    */
   public async region(maybeProfile?: string): Promise<string> {
     const defaultRegion = 'us-east-1';
-    const profile = maybeProfile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
+    const profile = resolveProfile(maybeProfile);
 
     const region =
       process.env.AWS_REGION ||
@@ -185,7 +185,10 @@ export class AwsCliCompatible {
    * @returns The region for the instance identity
    */
   private async regionFromMetadataService() {
-    if (!isEc2Instance()) {
+    // Same check the SDK's credential chain uses before calling IMDS. Without it, a host that can't reach IMDS
+    // (such as a sandboxed build on EC2) waits out the MetadataService retries on every region lookup.
+    const imdsDisabled = !!process.env.AWS_EC2_METADATA_DISABLED && process.env.AWS_EC2_METADATA_DISABLED !== 'false';
+    if (imdsDisabled || !isEc2Instance()) {
       return undefined;
     }
 
@@ -293,4 +296,11 @@ export function sdkRequestHandler(agent?: Agent): RequestHandlerSettings {
     httpsAgent: agent,
     httpAgent: agent,
   };
+}
+
+/**
+ * The profile the AWS CLI would use: the given one, then the environment, then `default`
+ */
+export function resolveProfile(maybeProfile?: string): string {
+  return maybeProfile || process.env.AWS_PROFILE || process.env.AWS_DEFAULT_PROFILE || 'default';
 }

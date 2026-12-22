@@ -1,7 +1,32 @@
 import type { StackEvent } from '@aws-sdk/client-cloudformation';
+import { isFailedHookStatus } from './hook-result-details';
 import type { ResourceEvent } from './stack-event-poller';
 import { DeploymentErrorCodes } from '../../toolkit/toolkit-error';
 import { isCancellationEvent, isErrorEvent, isRegularResourceEvent } from '../../util/cloudformation';
+
+/**
+ * A failed CloudFormation Hook invocation that caused a resource error.
+ */
+export interface ResourceHookFailure {
+  /**
+   * The type name of the hook that failed (e.g. `Private::Guard::TestHook`)
+   */
+  readonly hookType: string;
+
+  /**
+   * The unique identifier of the hook invocation.
+   *
+   * Can be used to fetch the full failure details via the `GetHookResult` API.
+   */
+  readonly hookInvocationId?: string;
+
+  /**
+   * The status reason reported on the hook's stack event.
+   *
+   * This is usually a terse summary; the `GetHookResult` API has richer details.
+   */
+  readonly hookStatusReason?: string;
+}
 
 export interface ResourceError {
   /**
@@ -43,7 +68,70 @@ export interface ResourceError {
    * Error code of the resource
    */
   readonly errorCode?: string;
+
+  /**
+   * Timestamp of the failure event, if known.
+   *
+   * Used to bound exploratory lookups (e.g. CloudWatch Logs queries) to the time
+   * around the failure. This matters for resources whose logs span multiple
+   * deployments (creates, updates, rollbacks), where the most recent invocation
+   * is not necessarily the one that failed.
+   *
+   * Only populated for errors derived from stack events; absent for change-set
+   * and early-validation errors.
+   */
+  readonly timestamp?: Date;
+
+  /**
+   * CloudFormation Hook failures that caused this resource error, if any.
+   *
+   * Hook failures are reported on separate stack events from the resource failure
+   * itself; they are correlated to the resource error by logical ID and by the
+   * hook type appearing in the resource's status reason.
+   */
+  readonly hookFailures?: ResourceHookFailure[];
+
+  /**
+   * Warnings related to this error that should be surfaced alongside it, if any.
+   *
+   * For example, a note that CloudFormation Hook failure detail could not be fetched
+   * (e.g. `ListHookResults` failed due to missing permissions). Rendered as additional
+   * context after the main error message.
+   */
+  readonly warnings?: string[];
 }
+
+/**
+ * A stack resource that can act as an AWS principal, seen during a stack operation.
+ */
+export interface OperationPrincipal {
+  /**
+   * The stack the resource belongs to (a stack ID, not a name)
+   */
+  readonly stackArn: string;
+
+  /**
+   * Logical ID of the resource
+   */
+  readonly logicalId: string;
+
+  /**
+   * Resource type
+   */
+  readonly resourceType: string;
+
+  /**
+   * Physical ID of the resource (a role or function name)
+   */
+  readonly physicalId: string;
+}
+
+/**
+ * Resource types whose physical IDs identify the caller of an AWS API call in CloudTrail:
+ * a role appears in the session ARN of whoever assumes it, and a Lambda function is the
+ * session name (and `inScopeOf` resource) of calls made by its code.
+ */
+export const PRINCIPAL_RESOURCE_TYPES = ['AWS::IAM::Role', 'AWS::Lambda::Function'];
 
 /**
  * Class used to send stack event errors into, to come up with root causes.
@@ -56,12 +144,37 @@ export class ResourceErrors {
    */
   private readonly _errors: ResourceError[] = [];
 
+  /**
+   * Failed hook invocations seen so far, keyed by stack ARN + logical ID of the
+   * resource they were invoked on.
+   *
+   * Hook failures are reported on their own events (usually with an `IN_PROGRESS`
+   * resource status), before the resource failure event they cause. We remember
+   * them here so they can be attached to that resource error when it arrives.
+   */
+  private readonly seenHookFailures = new Map<string, ResourceHookFailure[]>();
+
+  /**
+   * Principal-capable resources seen in any event of the operation, keyed by stack ARN +
+   * logical ID + physical ID.
+   */
+  private readonly seenPrincipals = new Map<string, OperationPrincipal>();
+
   public isEmpty() {
     return this._errors.length === 0;
   }
 
   public get all(): ReadonlyArray<ResourceError> {
     return this._errors;
+  }
+
+  /**
+   * Every role and Lambda function that appeared in an event of the operation, including
+   * ones that were created and have since been rolled back (and so no longer appear in the
+   * stack's resource list), and ones replaced by the update.
+   */
+  public get principals(): ReadonlyArray<OperationPrincipal> {
+    return [...this.seenPrincipals.values()];
   }
 
   /**
@@ -73,14 +186,51 @@ export class ResourceErrors {
    */
   public update(...events: ResourceEvent[]) {
     for (const event of events) {
+      this.trackHookFailure(event.event);
+      this.trackPrincipal(event.event);
       if (isErrorEvent(event.event)) {
         // Cancelled is not an interesting failure reason, nor is the stack message (stack
         // message will just say something like "stack failed to update")
         if (!isCancellationEvent(event.event) && isRegularResourceEvent(event.event)) {
-          this._errors.push(errorFromEvent(event));
+          this._errors.push(errorFromEvent(event, this.hookFailuresFor(event.event)));
         }
       }
     }
+  }
+
+  private trackPrincipal(event: StackEvent) {
+    const { StackId: stackArn, LogicalResourceId: logicalId, ResourceType: resourceType, PhysicalResourceId: physicalId } = event;
+    if (!stackArn || !logicalId || !physicalId || !resourceType || !PRINCIPAL_RESOURCE_TYPES.includes(resourceType)) {
+      return;
+    }
+    this.seenPrincipals.set(`${stackArn}|${logicalId}|${physicalId}`, { stackArn, logicalId, resourceType, physicalId });
+  }
+
+  private trackHookFailure(event: StackEvent) {
+    if (!isFailedHookStatus(event.HookStatus) || !event.HookType || !event.LogicalResourceId || !event.StackId) {
+      return;
+    }
+    const key = hookFailureKey(event);
+    const failures = this.seenHookFailures.get(key) ?? [];
+    failures.push({
+      hookType: event.HookType,
+      hookInvocationId: event.HookInvocationId,
+      hookStatusReason: event.HookStatusReason,
+    });
+    this.seenHookFailures.set(key, failures);
+  }
+
+  /**
+   * Return the hook failures that caused the given resource failure, if any.
+   *
+   * A hook failure belongs to a resource failure when it was recorded for the same
+   * resource, and its hook type is mentioned in the resource's status reason (e.g.
+   * "The following hook(s) failed: [Private::Guard::TestHook]").
+   */
+  private hookFailuresFor(event: StackEvent): ResourceHookFailure[] {
+    const recorded = this.seenHookFailures.get(hookFailureKey(event)) ?? [];
+    const reason = event.ResourceStatusReason ?? '';
+    return recorded.filter((h) => reason.includes(h.hookType));
   }
 
   /**
@@ -110,9 +260,7 @@ export class ResourceErrors {
   }
 }
 
-function errorFromEvent(ev: ResourceEvent): ResourceError {
-  // FIXME: Check hooks
-
+function errorFromEvent(ev: ResourceEvent, hookFailures: ResourceHookFailure[]): ResourceError {
   return {
     logicalId: ev.event.LogicalResourceId ?? '',
     message: ev.event.ResourceStatusReason ?? '',
@@ -121,7 +269,13 @@ function errorFromEvent(ev: ResourceEvent): ResourceError {
     stackArn: ev.event.StackId ?? '',
     errorCode: extractErrorCode(ev.event),
     physicalId: ev.event.PhysicalResourceId,
+    timestamp: ev.event.Timestamp,
+    ...(hookFailures.length > 0 ? { hookFailures } : {}),
   };
+}
+
+function hookFailureKey(event: StackEvent): string {
+  return `${event.StackId ?? ''}|${event.LogicalResourceId ?? ''}`;
 }
 
 /**

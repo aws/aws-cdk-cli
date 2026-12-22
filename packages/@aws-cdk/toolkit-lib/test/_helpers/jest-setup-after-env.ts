@@ -27,6 +27,21 @@ import { isPromise } from 'util/types';
  *
  */
 
+// Disable aws-cdk-lib's built-in CloudFormation template validation
+// (CloudFormationValidatePlugin, added in 2.262.0). It initializes a WASM
+// rules engine on first synth in every test process, which costs multiple
+// seconds per test file and can exceed the test timeout on small runners.
+// These tests exercise the toolkit, not aws-cdk-lib's template linter.
+process.env.CDK_VALIDATION = 'false';
+
+// Keep the developer's own AWS settings out of the tests: retry settings from the shell, and the
+// shared config and credentials files. They reach every test that builds an SdkProvider, and an
+// invalid value makes provider creation fail. Tests that need any of them set them explicitly.
+delete process.env.AWS_MAX_ATTEMPTS;
+delete process.env.AWS_RETRY_MODE;
+process.env.AWS_CONFIG_FILE = '/dev/null';
+process.env.AWS_SHARED_CREDENTIALS_FILE = '/dev/null';
+
 let tmpDir: string;
 let oldDir: string;
 

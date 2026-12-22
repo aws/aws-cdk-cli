@@ -18,13 +18,13 @@ import type {
   ScannedResourceIdentifier,
 } from '@aws-sdk/client-cloudformation';
 import * as cdk_from_cfn from 'cdk-from-cfn';
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import { cliInit } from './init';
 import type { ICloudFormationClient, SdkProvider } from '../api/aws-auth';
 import { CloudFormationStack } from '../api/cloudformation';
 import { Mode } from '../api/plugin';
 import type { IoHelper } from '../api-private';
-import { zipDirectory } from '../util';
+import { zipDirectory } from '../private/tools';
 const camelCase = require('camelcase');
 const decamelize = require('decamelize');
 /** The list of languages supported by the built-in noctilucent binary. */
@@ -37,6 +37,7 @@ const MIGRATE_SUPPORTED_LANGUAGES: readonly string[] = cdk_from_cfn.supported_la
  * @param stack - The yaml or json template for the stack
  * @param language - The language to generate the CDK app in
  * @param outputPath - The path at which to generate the CDK app
+ * @returns The path to the generated stack file, or to the zip file when `compress` is set
  */
 export async function generateCdkApp(
   ioHelper: IoHelper,
@@ -45,7 +46,7 @@ export async function generateCdkApp(
   language: string,
   outputPath?: string,
   compress?: boolean,
-): Promise<void> {
+): Promise<string> {
   const resolvedOutputPath = path.join(outputPath ?? process.cwd(), stackName);
   const formattedStackName = decamelize(stackName);
 
@@ -91,7 +92,9 @@ export async function generateCdkApp(
     if (compress) {
       await zipDirectory(resolvedOutputPath, `${resolvedOutputPath}.zip`);
       fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
+      return `${resolvedOutputPath}.zip`;
     }
+    return stackFileName;
   } catch (error) {
     fs.rmSync(resolvedOutputPath, { recursive: true, force: true });
     throw error;
@@ -278,9 +281,8 @@ function parseFilters(filters: string): {
   };
 
   for (const fil of filterList) {
-    const filter = fil.split('=');
-    let filterKey = filter[0];
-    const filterValue = filter[1];
+    const [key, filterValue] = splitFirst(fil, '=');
+    let filterKey = key;
     // if the key is a shorthand, replace it with the full name
     if (filterKey in filterShorthands) {
       filterKey = filterShorthands[filterKey];
@@ -468,6 +470,13 @@ export function printBar(width: number, progress: number) {
  */
 export async function printDots(message: string, timeoutx4: number) {
   if (!process.env.MIGRATE_INTEG_TEST) {
+    if (!process.stdout.isTTY) {
+      // The dots are animated by rewriting the line, which needs a terminal. Show only the message for the same amount of time.
+      rewriteLine(message);
+      await new Promise((resolve) => setTimeout(resolve, 4 * timeoutx4));
+      return;
+    }
+
     rewriteLine(message + ' .');
     await new Promise((resolve) => setTimeout(resolve, timeoutx4));
 
@@ -483,15 +492,37 @@ export async function printDots(message: string, timeoutx4: number) {
 }
 
 /**
+ * The last message `rewriteLine` wrote to an output that is not a terminal.
+ */
+let lastLineWithoutTerminal: string | undefined;
+
+/**
+ * Forgets the last message `rewriteLine` wrote to an output that is not a terminal.
+ *
+ * @internal For tests only.
+ */
+export function resetRewriteLine() {
+  lastLineWithoutTerminal = undefined;
+}
+
+/**
  * Rewrites the current line on the console and writes a new message to it.
  * This is a helper funciton for printDots and printBar.
+ *
+ * Only a terminal can rewrite a line. When the output is not a terminal, for example in CI or when it is redirected
+ * to a file, the message is written on a line of its own instead, unless it repeats the previous message.
  *
  * @param message - The message to display
  */
 export function rewriteLine(message: string) {
-  process.stdout.clearLine(0);
-  process.stdout.cursorTo(0);
-  process.stdout.write(message);
+  if (process.stdout.isTTY) {
+    process.stdout.clearLine(0);
+    process.stdout.cursorTo(0);
+    process.stdout.write(message);
+  } else if (message !== lastLineWithoutTerminal) {
+    lastLineWithoutTerminal = message;
+    process.stdout.write(`${message}\n`);
+  }
 }
 
 /**
@@ -658,11 +689,13 @@ function deduplicateResources(resources: ResourceDetail[]) {
   let uniqueResources: { [key: string]: ResourceDetail } = {};
 
   for (const resource of resources) {
-    const key = Object.keys(resource.ResourceIdentifier!)[0];
-
-    // Creating our unique identifier using the resource type, the key, and the value of the resource identifier
-    // The resource identifier is a combination of a key value pair defined by a resource's schema, and the resource type of the resource.
-    const uniqueIdentifer = `${resource.ResourceType}:${key}:${resource.ResourceIdentifier![key]}`;
+    // Creating our unique identifier using the resource type and the full resource identifier.
+    // The resource identifier can be made up of more than one key/value pair (e.g. a resource
+    // like AWS::Route53::KeySigningKey is identified by the pair HostedZoneId + Name), so every
+    // key must be included -- using only the first key would incorrectly collapse distinct
+    // resources that merely share the value of their first identifier component.
+    const sortedIdentifierEntries = Object.entries(resource.ResourceIdentifier!).sort(([a], [b]) => a.localeCompare(b));
+    const uniqueIdentifer = `${resource.ResourceType}:${sortedIdentifierEntries.map(([k, v]) => `${k}=${v}`).join(',')}`;
     uniqueResources[uniqueIdentifer] = resource;
   }
 
@@ -825,9 +858,21 @@ export class CfnTemplateGeneratorProvider {
     }
     resourceList = deduplicateResources(resourceList);
 
-    return process.env.MIGRATE_INTEG_TEST
-      ? resourceIdentifiers(resourceList)
-      : resourceIdentifiers(excludeManaged(resourceList));
+    if (process.env.MIGRATE_INTEG_TEST) {
+      return resourceIdentifiers(resourceList);
+    }
+
+    const unmanagedResources = excludeManaged(resourceList);
+    if (unmanagedResources.length === 0) {
+      const matching = filters.length > 0
+        ? `All ${resourceList.length} resources matching filters ${filters.join(' ')}`
+        : `All ${resourceList.length} scanned resources`;
+      throw new ToolkitError(
+        'NoUnmanagedResourcesFound',
+        `${matching} are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.`,
+      );
+    }
+    return resourceIdentifiers(unmanagedResources);
   }
 
   /**
@@ -980,4 +1025,18 @@ export interface GeneratedResourceImportIdentifier {
   ResourceType: string;
   LogicalResourceId: string;
   ResourceIdentifier: ResourceIdentifierSummary;
+}
+
+/**
+ * Split a string on the first occurrence of a separator.
+ *
+ * The second element is everything after the first separator (so it may itself contain
+ * the separator), or `undefined` if the separator does not occur.
+ */
+function splitFirst(str: string, separator: string): [string, string | undefined] {
+  const index = str.indexOf(separator);
+  if (index === -1) {
+    return [str, undefined];
+  }
+  return [str.slice(0, index), str.slice(index + separator.length)];
 }

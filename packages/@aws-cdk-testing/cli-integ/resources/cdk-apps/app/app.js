@@ -35,7 +35,6 @@ if (process.env.PACKAGE_LAYOUT_VERSION === '1') {
     aws_bedrockagentcore: bedrockagentcore,
     aws_events: events,
     aws_dynamodb: dynamodb,
-    aws_bedrock: bedrock,
     Stack
   } = require('aws-cdk-lib');
 }
@@ -82,6 +81,26 @@ class NoticesStack extends cdk.Stack {
   constructor(parent, id, props) {
     super(parent, id, props);
     new sqs.Queue(this, 'queue');
+  }
+}
+
+// Names an SQS queue after the *value* of an SSM parameter, resolved at deploy time via a
+// `AWS::SSM::Parameter::Value<String>` CloudFormation parameter (i.e. StringParameter.valueForStringParameter).
+// The synthesized template is identical regardless of the parameter's value, so a template-only
+// diff cannot detect a change. This is used to verify that `cdk diff --method=change-set` surfaces
+// changes that only a CloudFormation change set knows about. See aws/aws-cdk-cli#641.
+class SsmResolveQueueStack extends cdk.Stack {
+  constructor(parent, id, props) {
+    super(parent, id, props);
+    const parameterName = process.env.SSM_PARAMETER_NAME || '/cdk-integ/ssm-resolve-queue/placeholder';
+    const queueName = ssm.StringParameter.valueForStringParameter(this, parameterName);
+    // Optional ordinary (template-visible) change, used to exercise the "mixed" case where a
+    // resource has both a template-detected change and a change-set-only change. See #641.
+    const waitTime = process.env.SSM_RESOLVE_QUEUE_WAIT_TIME;
+    new sqs.Queue(this, 'Queue', {
+      queueName,
+      receiveMessageWaitTime: waitTime ? cdk.Duration.seconds(Number(waitTime)) : undefined,
+    });
   }
 }
 
@@ -148,8 +167,8 @@ class ListMultipleDependentStack extends Stack {
     const dependentStack1 = new DependentStack1(this, 'DependentStack1');
     const dependentStack2 = new DependentStack2(this, 'DependentStack2');
 
-    this.addDependency(dependentStack1);
-    this.addDependency(dependentStack2);
+    this.addStackDependency(dependentStack1);
+    this.addStackDependency(dependentStack2);
   }
 }
 
@@ -173,7 +192,7 @@ class ListStack extends Stack {
 
     const dependentStack = new DependentStack(this, 'DependentStack');
 
-    this.addDependency(dependentStack);
+    this.addStackDependency(dependentStack);
   }
 }
 
@@ -183,7 +202,7 @@ class DependentStack extends Stack {
 
     const innerDependentStack = new InnerDependentStack(this, 'InnerDependentStack');
 
-    this.addDependency(innerDependentStack);
+    this.addStackDependency(innerDependentStack);
   }
 }
 
@@ -470,7 +489,7 @@ class LambdaStack extends cdk.Stack {
     });
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler'
     });
@@ -523,7 +542,7 @@ class DriftableStack extends cdk.Stack {
     });
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler',
       description: 'This is my function!',
@@ -593,7 +612,7 @@ class SessionTagsStack extends cdk.Stack {
 
     // Lambda Function to test AssetPublishingRole
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler'
     });
@@ -634,7 +653,7 @@ class LambdaHotswapStack extends cdk.Stack {
     super(parent, id, props);
 
     const fn = new lambda.Function(this, 'my-function', {
-      code: lambda.Code.asset(path.join(__dirname, 'lambda')),
+      code: lambda.Code.fromAsset(path.join(__dirname, 'lambda')),
       runtime: lambda.Runtime.NODEJS_LATEST,
       handler: 'index.handler',
       description: process.env.DYNAMIC_LAMBDA_PROPERTY_VALUE ?? "description",
@@ -724,6 +743,7 @@ class AgentCoreHotswapStack extends cdk.Stack {
 
     const runtime = new bedrockagentcore.CfnRuntime(this, 'Runtime', {
       agentRuntimeName: 'test_runtime',
+      platformVersion: 'V1',
       roleArn: role.roleArn,
       networkConfiguration: {
         networkMode: 'PUBLIC',
@@ -769,17 +789,27 @@ class CloudControlHotswapStack extends cdk.Stack {
     cdk.Tags.of(queue).add('DynamoTableArn', table.tableArn);
     cdk.Tags.of(queue).add('DynamicTag', process.env.DYNAMIC_CC_PROPERTY_VALUE ?? 'original');
 
-    // Bedrock Agent — hotswapped via CCAPI, references the DynamoDB table name
-    const agentRole = new iam.Role(this, 'AgentRole', {
-      assumedBy: new iam.ServicePrincipal('bedrock.amazonaws.com'),
-    });
-    const agent = new bedrock.CfnAgent(this, 'Agent', {
-      agentName: `${cdk.Stack.of(this).stackName}-agent`.substring(0, 40),
-      agentResourceRoleArn: agentRole.roleArn,
-      instruction: process.env.DYNAMIC_CC_PROPERTY_VALUE
-        ? `You help query the table ${table.tableName}. ${process.env.DYNAMIC_CC_PROPERTY_VALUE}. ${process.env.DYNAMIC_CC_PROPERTY_VALUE_2 ?? 'original'}`
-        : `You help query the table ${table.tableName}. original. original`,
-      foundationModel: 'anthropic.claude-instant-v1',
+    // CloudWatch Dashboard — hotswapped via CCAPI, references the DynamoDB table name.
+    // (This used to be an AWS::Bedrock::Agent, but Bedrock Agents Classic went into
+    // maintenance mode on 2026-07-30 and CreateAgent is rejected in accounts without
+    // prior service usage, which includes fresh test environments:
+    // https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html)
+    const dashboard = new cdk.CfnResource(this, 'Dashboard', {
+      type: 'AWS::CloudWatch::Dashboard',
+      properties: {
+        DashboardName: `${cdk.Stack.of(this).stackName}-dashboard`.substring(0, 40),
+        DashboardBody: this.toJsonString({
+          widgets: [{
+            type: 'text',
+            x: 0, y: 0, width: 24, height: 2,
+            properties: {
+              markdown: process.env.DYNAMIC_CC_PROPERTY_VALUE
+                ? `Table ${table.tableName}. ${process.env.DYNAMIC_CC_PROPERTY_VALUE}. ${process.env.DYNAMIC_CC_PROPERTY_VALUE_2 ?? 'original'}`
+                : `Table ${table.tableName}. original. original`,
+            },
+          }],
+        }),
+      },
     });
 
     // Events Rule — hotswapped via CCAPI, references the ElastiCache cache ARN
@@ -791,7 +821,7 @@ class CloudControlHotswapStack extends cdk.Stack {
     });
 
     new cdk.CfnOutput(this, 'QueueUrl', { value: queue.queueUrl });
-    new cdk.CfnOutput(this, 'AgentName', { value: agent.ref });
+    new cdk.CfnOutput(this, 'DashboardName', { value: dashboard.ref });
     new cdk.CfnOutput(this, 'RuleName', { value: rule.ruleName });
   }
 }
@@ -858,6 +888,24 @@ class MultipleDockerAssetsStack extends cdk.Stack {
 
     // Add at least a single resource (WaitConditionHandle), otherwise this stack will never
     // be deployed (and its assets never built)
+    new cdk.CfnResource(this, 'Handle', {
+      type: 'AWS::CloudFormation::WaitConditionHandle'
+    });
+  }
+}
+
+/**
+ * A stack that uses the same docker image as another stack, to test that the
+ * same image asset can be published to multiple destinations without rebuilding.
+ */
+class DockerMultiDestStack extends cdk.Stack {
+  constructor(parent, id, props) {
+    super(parent, id, props);
+
+    new docker.DockerImageAsset(this, 'image', {
+      directory: path.join(__dirname, 'docker')
+    });
+
     new cdk.CfnResource(this, 'Handle', {
       type: 'AWS::CloudFormation::WaitConditionHandle'
     });
@@ -1060,6 +1108,9 @@ switch (stackSet) {
 
     new MissingSSMParameterStack(app, `${stackPrefix}-missing-ssm-parameter`, { env: defaultEnv });
 
+    // Queue whose name is resolved from an SSM parameter at deploy time (see aws/aws-cdk-cli#641)
+    new SsmResolveQueueStack(app, `${stackPrefix}-ssm-resolve-queue`, { env: defaultEnv });
+
     new LambdaStack(app, `${stackPrefix}-lambda`);
 
     // This stack is used to test diff with large templates by creating a role with a ton of metadata
@@ -1081,6 +1132,14 @@ switch (stackSet) {
     new DockerInUseStack(app, `${stackPrefix}-docker-in-use`);
     new DockerStackWithCustomFile(app, `${stackPrefix}-docker-with-custom-file`);
     new MultipleDockerAssetsStack(app, `${stackPrefix}-multiple-docker-assets`);
+    new DockerMultiDestStack(app, `${stackPrefix}-docker-multi-dest-1`, { env: defaultEnv });
+    new DockerMultiDestStack(app, `${stackPrefix}-docker-multi-dest-2`, { env: defaultEnv });
+
+    if (process.env.CDK_SECONDARY_REGION) {
+      const secondaryEnv = { account: process.env.CDK_DEFAULT_ACCOUNT, region: process.env.CDK_SECONDARY_REGION };
+      new DockerMultiDestStack(app, `${stackPrefix}-docker-multi-region-1`, { env: defaultEnv });
+      new DockerMultiDestStack(app, `${stackPrefix}-docker-multi-region-2`, { env: secondaryEnv });
+    }
 
     new NotificationArnsStack(app, `${stackPrefix}-notification-arns`);
 
@@ -1094,7 +1153,7 @@ switch (stackSet) {
 
     // A stack that depends on the failed stack -- used to test that '-e' does not deploy the failing stack
     const dependsOnFailed = new OutputsStack(app, `${stackPrefix}-depends-on-failed`);
-    dependsOnFailed.addDependency(failed);
+    dependsOnFailed.addStackDependency(failed);
 
     if (process.env.ENABLE_VPC_TESTING) { // Gating so we don't do context fetching unless that's what we are here for
       const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: process.env.CDK_DEFAULT_REGION };
@@ -1156,6 +1215,10 @@ switch (stackSet) {
     break;
 
   case 'stage-with-no-stacks':
+    break;
+
+  case 'stage-only':
+    new SomeStage(app, `${stackPrefix}-stage`);
     break;
 
   default:

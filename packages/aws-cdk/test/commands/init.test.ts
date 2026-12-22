@@ -1,15 +1,25 @@
-import * as child_process from 'child_process';
+import child_process from 'child_process';
 import * as os from 'os';
 import * as path from 'path';
+import { promisify } from 'util';
 import * as cxapi from '@aws-cdk/cx-api';
 import * as fs from 'fs-extra';
+import { makeConfig } from '../../lib/cli/cli-config';
 import { availableInitLanguages, availableInitTemplates, cliInit, currentlyRecommendedAwsCdkLibFlags, expandPlaceholders, printAvailableTemplates } from '../../lib/commands/init';
 import { type JsPackageManager } from '../../lib/commands/init/package-manager';
+import type * as tools from '../../lib/private/tools';
 import { createSingleLanguageTemplate, createMultiLanguageTemplate, createMultiTemplateRepository } from '../_fixtures/init-templates/template-helpers';
 import { TestIoHost } from '../_helpers/io-host';
 
 const ioHost = new TestIoHost();
 const ioHelper = ioHost.asHelper('init');
+
+// jest.spyOn cannot attach to the shim's read-only re-export bindings, so replace the
+// underlying module with a spy-able plain-object copy of itself and spy on that.
+jest.mock('@aws-cdk/private-tools/lib/subprocess', () => ({
+  ...jest.requireActual('@aws-cdk/private-tools/lib/subprocess'),
+}));
+const subprocess: typeof tools = jest.requireMock('@aws-cdk/private-tools/lib/subprocess');
 
 describe('constructs version', () => {
   cliTest('shows available templates when no parameters provided', async (workDir) => {
@@ -65,7 +75,7 @@ describe('constructs version', () => {
     expect(Object.entries(pj.devDependencies)).toContainEqual(['aws-cdk-lib', '2.100']);
   });
 
-  cliTest('can specify project name with --name option', async (workDir) => {
+  cliTest('can specify project name with --project-name option', async (workDir) => {
     await cliInit({
       ioHelper,
       type: 'app',
@@ -76,6 +86,31 @@ describe('constructs version', () => {
 
     const stackFile = await fs.readFile(path.join(workDir, 'lib', 'my-project-stack.ts'), 'utf-8');
     expect(stackFile).toContain('export class MyProjectStack');
+  });
+
+  cliTest('can specify project name with project-name option via CLI', async (workDir) => {
+    const execAsync = promisify(child_process.exec);
+    const cdkBin = path.join(__dirname, '..', '..', 'bin', 'cdk');
+
+    const commonEnv = { ...process.env, CDK_DISABLE_VERSION_CHECK: '1', CI: 'true', TERM: 'dumb', NO_COLOR: '1' };
+    const execOptions = { timeout: 30_000, killSignal: 9 };
+
+    try {
+      await execAsync(`node ${cdkBin} init app --language typescript --project-name awesome-app --generate-only`, {
+        cwd: workDir,
+        env: commonEnv,
+        ...execOptions,
+      });
+    } catch (err: any) {
+      // With CI=true the CLI logs to stdout, which the default error message leaves out
+      throw new Error(`cdk init failed (code: ${err.code}, signal: ${err.signal}, killed: ${err.killed})\nstdout:\n${err.stdout}\nstderr:\n${err.stderr}`);
+    }
+
+    const stackFile = await fs.readFile(path.join(workDir, 'lib', 'awesome-app-stack.ts'), 'utf-8');
+    expect(stackFile).toContain('export class AwesomeAppStack');
+
+    const packageJson = await fs.readJson(path.join(workDir, 'package.json'));
+    expect(packageJson.name).toEqual('awesome-app');
   });
 
   cliTest('asking for a nonexistent template fails', async (workDir) => {
@@ -699,9 +734,7 @@ describe('constructs version', () => {
   30_000);
 
   cliTest('unstable flag functionality works correctly', async (workDir) => {
-    const { exec } = await import('child_process');
-    const { promisify } = await import('util');
-    const execAsync = promisify(exec);
+    const execAsync = promisify(child_process.exec);
     const cdkBin = path.join(__dirname, '..', '..', 'bin', 'cdk');
 
     const repoDir = await createMultiTemplateRepository(workDir, [
@@ -743,9 +776,7 @@ describe('constructs version', () => {
   }, 100_000);
 
   cliTest('conflict between lib-version and from-path is enforced', async (workDir) => {
-    const { exec } = await import('child_process');
-    const { promisify } = await import('util');
-    const execAsync = promisify(exec);
+    const execAsync = promisify(child_process.exec);
 
     const templateDir = await createSingleLanguageTemplate(workDir, 'conflict-test', 'typescript');
 
@@ -760,7 +791,6 @@ describe('constructs version', () => {
 
   cliTest('template-path implies from-path validation works', async (workDir) => {
     // Test that the implication is properly configured
-    const { makeConfig } = await import('../../lib/cli/cli-config');
     const config = await makeConfig();
     expect(config.commands.init.implies).toEqual({ 'template-path': 'from-path' });
 
@@ -1162,12 +1192,7 @@ describe('constructs version', () => {
   });
 
   cliTest('C# post-install runs dotnet commands in src directory', async (workDir) => {
-    const spawnSpy = jest.spyOn(child_process, 'spawn').mockImplementation(() => ({
-      stdout: { on: jest.fn() },
-      once: jest.fn((event, cb) => {
-        if (event === 'exit') cb(0);
-      }),
-    }) as unknown as child_process.ChildProcess);
+    const runSpy = jest.spyOn(subprocess, 'run').mockResolvedValue({ stdout: '', stderr: '' });
 
     try {
       const templateDir = path.join(workDir, 'csharp-template');
@@ -1190,14 +1215,14 @@ describe('constructs version', () => {
         workDir: projectDir,
       });
 
-      const dotnetCalls = spawnSpy.mock.calls.filter(([cmd]) => cmd === 'dotnet');
+      const dotnetCalls = runSpy.mock.calls.filter(([argv]: any[]) => argv[0] === 'dotnet');
       const expectedCwd = path.join(projectDir, 'src');
       expect(dotnetCalls).toEqual([
-        ['dotnet', ['restore'], expect.objectContaining({ cwd: expectedCwd })],
-        ['dotnet', ['build'], expect.objectContaining({ cwd: expectedCwd })],
+        [['dotnet', 'restore'], expect.objectContaining({ cwd: expectedCwd })],
+        [['dotnet', 'build'], expect.objectContaining({ cwd: expectedCwd })],
       ]);
     } finally {
-      spawnSpy.mockRestore();
+      runSpy.mockRestore();
     }
   });
 
@@ -1409,17 +1434,14 @@ describe('constructs version', () => {
   });
 
   describe('package-manager option', () => {
-    let spawnSpy: jest.SpyInstance;
+    let runSpy: jest.SpyInstance;
 
     beforeEach(async () => {
-      // Mock child_process.spawn to track which package manager is called
-      spawnSpy = jest.spyOn(child_process, 'spawn').mockImplementation(() => ({
-        stdout: { on: jest.fn() },
-      }) as unknown as child_process.ChildProcess);
+      runSpy = jest.spyOn(subprocess, 'run').mockResolvedValue({ stdout: '', stderr: '' });
     });
 
     afterEach(() => {
-      spawnSpy.mockRestore();
+      runSpy.mockRestore();
     });
 
     test.each([
@@ -1442,8 +1464,8 @@ describe('constructs version', () => {
         });
 
         const readme = await fs.readFile(path.join(workDir, 'README.md'), 'utf-8');
-        const installCalls = spawnSpy.mock.calls.filter(
-          ([cmd, args]) => cmd === packageManager && args.includes('install'),
+        const installCalls = runSpy.mock.calls.filter(
+          ([argv]) => argv[0] === packageManager && argv.includes('install'),
         );
 
         expect(installCalls.length).toBeGreaterThan(0);
@@ -1465,8 +1487,8 @@ describe('constructs version', () => {
         });
 
         const readme = await fs.readFile(path.join(workDir, 'README.md'), 'utf-8');
-        const installCalls = spawnSpy.mock.calls.filter(
-          ([cmd, args]) => cmd === packageManager && args.includes('install'),
+        const installCalls = runSpy.mock.calls.filter(
+          ([argv]) => argv[0] === packageManager && argv.includes('install'),
         );
 
         expect(installCalls.length).toBeGreaterThan(0);
@@ -1488,8 +1510,8 @@ describe('constructs version', () => {
         });
 
         const readme = await fs.readFile(path.join(workDir, 'README.md'), 'utf-8');
-        const installCalls = spawnSpy.mock.calls.filter(
-          ([cmd, args]) => cmd === packageManager && args.includes('install'),
+        const installCalls = runSpy.mock.calls.filter(
+          ([argv]) => argv[0] === packageManager && argv.includes('install'),
         );
 
         expect(installCalls.length).toBeGreaterThan(0);
@@ -1509,8 +1531,8 @@ describe('constructs version', () => {
       });
 
       const readme = await fs.readFile(path.join(workDir, 'README.md'), 'utf-8');
-      const installCalls = spawnSpy.mock.calls.filter(
-        ([cmd, args]) => cmd === defaultPackageManager && args.includes('install'),
+      const installCalls = runSpy.mock.calls.filter(
+        ([argv]) => argv[0] === defaultPackageManager && argv.includes('install'),
       );
 
       expect(installCalls.length).toBeGreaterThan(0);
@@ -1621,6 +1643,97 @@ test('check available init languages', async () => {
 
 test('exercise printing available templates', async () => {
   await printAvailableTemplates(ioHelper);
+});
+
+describe('generated AGENTS.md', () => {
+  // AGENTS.md ships only for the TypeScript and JavaScript templates, whose
+  // module READMEs are on disk under node_modules/aws-cdk-lib.
+  // The third tuple entry is the construct library token the doc must reference.
+  // The fourth tuple entry is the "check your work" command the doc must mention
+  // (asserted against the generated, placeholder-substituted file;
+  // lib/typescript's `%pm-cmd% test` expands to `npm run test`).
+  // The fifth tuple entry is a snippet from the "Read the construct library docs"
+  // section, proving the read-docs guidance (list headings, then read sections) is present.
+  const appCases: Array<[type: string, language: string, docsToken: string, checkCommand: string, readDocsSnippet: string]> = [
+    ['app', 'typescript', 'aws-cdk-lib', 'npx cdk synth', "grep -n '^#'"],
+    ['app', 'javascript', 'aws-cdk-lib', 'npx cdk synth', "grep -n '^#'"],
+    ['sample-app', 'typescript', 'aws-cdk-lib', 'npx cdk synth', "grep -n '^#'"],
+    ['sample-app', 'javascript', 'aws-cdk-lib', 'npx cdk synth', "grep -n '^#'"],
+    ['lib', 'typescript', 'aws-cdk-lib', 'npm run test', "grep -n '^#'"],
+  ];
+
+  describe.each(appCases)('%s/%s', (type, language, docsToken, checkCommand, readDocsSnippet) => {
+    cliTest('generates an AGENTS.md with a docs hint and no leftover placeholders', async (workDir) => {
+      await cliInit({
+        ioHelper,
+        type,
+        language,
+        // Avoid network and dotnet/git side effects; we only assert on generated files.
+        canUseNetwork: false,
+        generateOnly: true,
+        workDir,
+      });
+
+      const agentsPath = path.join(workDir, 'AGENTS.md');
+      expect(await fs.pathExists(agentsPath)).toBeTruthy();
+
+      const contents = await fs.readFile(agentsPath, 'utf8');
+      // Points agents at the construct library docs and the AWS CDK Reference.
+      expect(contents).toContain(docsToken);
+      expect(contents).toContain('https://docs.aws.amazon.com/cdk/api/');
+      // The read-docs section tells agents how to find and read service docs.
+      expect(contents).toContain(readDocsSnippet);
+      // Guards the language-appropriate verification command against a wrong-command edit.
+      expect(contents).toContain(checkCommand);
+      // The `.template.md` variants must have every %placeholder% substituted.
+      expect(contents).not.toMatch(/%[a-z.-]+%/i);
+    });
+  });
+
+  // Templates for other languages do not ship an AGENTS.md. csharp/fsharp are
+  // left out here because their add-project hook shells out to `dotnet`.
+  const noAgentsCases: Array<[type: string, language: string]> = [
+    ['app', 'python'],
+    ['app', 'java'],
+    ['app', 'go'],
+    ['sample-app', 'python'],
+    ['sample-app', 'java'],
+    ['sample-app', 'go'],
+  ];
+
+  describe.each(noAgentsCases)('%s/%s', (type, language) => {
+    cliTest('does not generate an AGENTS.md', async (workDir) => {
+      await cliInit({
+        ioHelper,
+        type,
+        language,
+        canUseNetwork: false,
+        generateOnly: true,
+        workDir,
+      });
+
+      expect(await fs.pathExists(path.join(workDir, 'AGENTS.md'))).toBeFalsy();
+    });
+  });
+
+  cliTest('custom --from-path template does not get an AGENTS.md injected', async (workDir) => {
+    const templateDir = await createSingleLanguageTemplate(workDir, 'my-template', 'typescript');
+    const projectDir = path.join(workDir, 'my-project');
+    await fs.mkdirp(projectDir);
+
+    await cliInit({
+      ioHelper,
+      fromPath: templateDir,
+      language: 'typescript',
+      canUseNetwork: false,
+      generateOnly: true,
+      workDir: projectDir,
+    });
+
+    // Only files physically present in the custom template are copied; the
+    // built-in AGENTS.md is not injected into custom templates.
+    expect(await fs.pathExists(path.join(projectDir, 'AGENTS.md'))).toBeFalsy();
+  });
 });
 
 describe('expandPlaceholders', () => {

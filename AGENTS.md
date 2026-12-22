@@ -219,11 +219,44 @@ Integration tests live in `packages/@aws-cdk-testing/cli-integ/` and deploy real
 cd packages/@aws-cdk-testing/cli-integ
 bin/run-suite cli-integ-tests
 
-# Run a specific test
+# Run a specific test by file name (preferred; one test per file)
+bin/run-suite -a cli-integ-tests -F cdk-deploy-new-stack.integtest
+
+# Run a specific test by name
 bin/run-suite -a cli-integ-tests -t 'test name substring'
 ```
 
 Integration tests require AWS credentials and run against real accounts. During PRs, they run automatically using the Atmosphere service (internal clean AWS environments).
+
+**MUST: one `integTest` per file.** Each integration test lives in its own `*.integtest.ts` file containing exactly one `integTest(...)` call. Do not group multiple `integTest` calls in a single file. The file name should describe the scenario (e.g. `cdk-cdk-diff---method-change-set-detects-ssm-parameter-driven-changes.integtest.ts`). The runner discovers and parallelizes tests by file, so combining tests in one file serializes them and breaks isolation.
+
+**SHOULD: prefer a new fixture app over extending the default app.** When a test needs new stacks or resources, create a dedicated app under `packages/@aws-cdk-testing/cli-integ/resources/cdk-apps/<name>/` (an `app.js` plus `cdk.json`, see `simple-app` for a minimal example) and use it via `withSpecificFixture('<name>', ...)`. Only add to the shared default app (`resources/cdk-apps/app/app.js`, used by `withDefaultFixture`) when the test genuinely needs to interact with its existing stacks — every stack added there is synthesized by every default-fixture test.
+
+**MUST: tag resources created for testing purposes.** When a test
+creates any resource to test with, the `CreateXxxCommand` must include
+`{ Tags: fixture.aws.apiTags }`.
+
+### Redacting Secrets from Integration Test Output
+
+Integration test output is captured and written to logs, and on PR runs it can end up in a public GitHub Actions job log. Secrets must never appear there. [`lib/corking.ts`](./packages/@aws-cdk-testing/cli-integ/lib/corking.ts) provides the two halves of the mechanism: `registerSecrets()` records the values, and `redactSecrets()` scrubs them out of text.
+
+#### How redaction works
+
+- `registerSecrets(...values)` adds each value to a process-global `Set<string>`. It is process-global because a `MemoryStream` is created per test, while credentials are established once per worker process.
+- `redactSecrets(text)` returns `text` with every registered secret replaced by `<REDACTED>`. Each replacement is a plain `text.split(secret).join('<REDACTED>')` — exact substring matching, no regex, no case folding, no partial matches.
+- `MemoryStream.buffer()` calls `redactSecrets()` on the concatenated chunks, so redaction happens on **read**, not on write — the raw bytes stay in the buffer. `toString()` and `flushTo()` both go through `buffer()`, so every consumer of a test's buffered output is covered by that one call: the `INTEG_LOGS` text log, the `::group::Failure details` block on GitHub Actions, and the local `console.log` dump on failure.
+- Because redaction is deferred to read time, a value registered *after* it was written to the stream is still scrubbed.
+- Only text flowing through a `MemoryStream` is redacted. `context.output` and `context.log()` do; direct `process.stdout` / `process.stderr` writes do not. If you add an output path that bypasses `MemoryStream`, call `redactSecrets()` on the text yourself.
+
+Rules:
+
+- **MUST register any secret a test obtains at runtime** — call `registerSecrets(value)` (exported from `../../../lib`) as soon as the value is available. This covers credentials fetched from a service, generated passwords, and role-assumption results.
+- **MUST NOT re-register the standard credentials.** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` (`CREDENTIAL_ENV_VARS` in `lib/aws.ts`) and Atmosphere allocation credentials are already registered by the test framework.
+- **SHOULD avoid emitting the secret in the first place.** Redaction is a safety net, not the primary defense. Pass credentials by name rather than by value where the interface allows it — e.g. `docker run -e AWS_ACCESS_KEY_ID` inherits the value without printing it.
+- **MUST register each encoding separately.** Because `redactSecrets()` matches exact substrings, a base64-encoded, URL-encoded, JSON-escaped, or truncated form of a registered secret passes through unredacted. Register every form the test might emit.
+- **SHOULD NOT register short or common strings.** `redactSecrets()` replaces a registered value everywhere it occurs, so a short secret also mangles unrelated output and makes failures hard to read.
+- **MUST NOT put secrets in error messages or test names.** `redactSecrets()` only runs on `MemoryStream` output; the test banner, the `[INTEG TEST::…] Failed:` line, and the GitHub Actions `::error title=…` line are written straight to `process.stderr` and are never scrubbed.
+- **MUST use a value unique to the file** in unit tests that register secrets ([`test/corking.test.ts`](./packages/@aws-cdk-testing/cli-integ/test/corking.test.ts)). The registry is process-global with no deregistration, and the suite runs in randomized order.
 
 ## Code Style
 
@@ -247,12 +280,15 @@ Integration tests require AWS credentials and run against real accounts. During 
 - Error messages: lowercase, no period, include the wrong value, explain what to change
 - Never catch and swallow errors — CDK errors are unrecoverable
 - Validate inputs eagerly — fail fast with clear messages
+- Confirmation prompts: a declined confirmation must exit non-zero and fail soft. See [`packages/aws-cdk/docs/confirmation-prompts.md`](./packages/aws-cdk/docs/confirmation-prompts.md)
 
 ### AWS SDK Usage
 
 - Always use AWS SDK v3 (`@aws-sdk/client-*`)
 - SDK dependencies use `^3` version range (see `sdkDep()` in `.projenrc.ts`)
 - Use `SdkProvider` for credential resolution — never instantiate SDK clients directly in business logic
+- In `toolkit-lib`, SDK clients are only instantiated in the `SDK` class ([`lib/api/aws-auth/sdk.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/sdk.ts)). To use a new client or API, add it there.
+- Every client created in `SDK` MUST be wrapped in `applyMiddleware(client, <Service>ServiceException)` ([`lib/api/aws-auth/middleware.ts`](./packages/@aws-cdk/toolkit-lib/lib/api/aws-auth/middleware.ts)), passing that client's own base exception class. Without it, the client's throttling errors don't name the throttled API call.
 
 ## PR Conventions
 
@@ -293,7 +329,7 @@ The `aws-cdk` and `cdk-assets` packages are bundled before publishing:
 - All runtime dependencies are inlined into the bundle
 - The published package has no runtime `dependencies` (they become `devDependencies`)
 - `THIRD_PARTY_LICENSES` file tracks all bundled dependency licenses
-- Allowed licenses: Apache-2.0, MIT, BSD-3-Clause, ISC, BSD-2-Clause, 0BSD, MIT OR Apache-2.0
+- Allowed licenses for bundled dependencies are defined in `BUNDLED_LICENSES` in [`.projenrc.ts`](./.projenrc.ts)
 
 If you change dependencies, regenerate attributions by running the build. If `THIRD_PARTY_LICENSES` is outdated, the build will fail.
 
@@ -323,7 +359,7 @@ When changing observable CLI behavior:
 - **MUST NOT add cross-package relative imports** — use package names
 - **MUST NOT leave `eslint-disable` directives, commented-out code, or dead code**
 - **MUST NOT break backwards compatibility** without a feature flag or major version bump
-- **MUST NOT add new runtime dependencies without checking license compatibility** (allowed: Apache-2.0, MIT, ISC, BSD-3-Clause, 0BSD)
+- **MUST NOT add new runtime dependencies without checking license compatibility** (see `BUNDLED_LICENSES` in `.projenrc.ts`)
 
 ## Key References
 
@@ -332,13 +368,14 @@ When changing observable CLI behavior:
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md) | Getting started, prerequisites, integration test process |
 | [`packages/aws-cdk/CONTRIBUTING.md`](./packages/aws-cdk/CONTRIBUTING.md) | CLI-specific: command definitions, bundling, source maps |
 | [`packages/@aws-cdk-testing/cli-integ/README.md`](./packages/@aws-cdk-testing/cli-integ/README.md) | Integration test suites, regression testing, patching |
+| [`packages/aws-cdk/docs/confirmation-prompts.md`](./packages/aws-cdk/docs/confirmation-prompts.md) | How declined confirmation prompts must behave (exit code, soft fail) |
 | [`.projenrc.ts`](./.projenrc.ts) | Monorepo configuration (all project settings) |
 
 ## Environment Setup
 
 ### Prerequisites
 
-- Node.js >= 18.0.0 (Active LTS recommended)
+- Node.js >= 22.0.0 (Active LTS recommended)
 - Yarn >= 4 (configured via `.yarnrc.yml`)
 - Docker >= 19.03 (for init template tests)
 - .NET SDK >= 6.0 (for C# init tests)

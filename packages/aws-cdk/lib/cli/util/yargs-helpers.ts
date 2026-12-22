@@ -1,6 +1,7 @@
+import { ToolkitError } from '@aws-cdk/toolkit-lib';
 import { versionWithBuild } from '../version';
 
-export { isCI } from '../util/ci';
+export { isCI } from '../../api-private';
 
 /**
  * yargs middleware to negate an option if a negative alias is provided
@@ -22,6 +23,37 @@ export function yargsNegativeAlias<T extends { [x in S | L]: boolean | undefined
     }
     return argv;
   };
+}
+
+/**
+ * yargs middleware to switch on other boolean options when a flag is set.
+ * E.g. `--debug` implies `--debug-app` and `--debug-cli`.
+ *
+ * @param flag - The camelCase name of the flag that implies the others, e.g. `debug`
+ * @param impliedOptions - The camelCase names of the options to switch on, e.g. `['debugApp', 'debugCli']`
+ * @returns a middleware function that can be passed to yargs
+ */
+export function yargsImplies(flag: string, impliedOptions: string[]): (argv: Record<string, any>) => Record<string, any> {
+  return (argv: Record<string, any>) => {
+    if (argv[flag]) {
+      for (const implied of impliedOptions) {
+        argv[implied] = true;
+      }
+    }
+    return argv;
+  };
+}
+
+export function yargsRejectRepeatedOptions(
+  argv: Record<string, any>,
+  yargs: { getOptions(): Record<'string' | 'number', string[]> },
+): Record<string, any> {
+  const options = yargs.getOptions();
+  const repeated = [...options.string, ...options.number].find((key) => Array.isArray(argv[key]));
+  if (repeated) {
+    throw new ToolkitError('RepeatedOption', `--${repeated} can only be specified once, but got: ${argv[repeated].join(', ')}`);
+  }
+  return argv;
 }
 
 /**

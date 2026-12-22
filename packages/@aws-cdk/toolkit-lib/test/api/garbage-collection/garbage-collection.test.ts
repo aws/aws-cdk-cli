@@ -20,6 +20,7 @@ import {
   ListObjectsV2Command,
   PutObjectTaggingCommand,
 } from '@aws-sdk/client-s3';
+import type { Tag } from '@aws-sdk/client-s3';
 import { ECR_ISOLATED_TAG, GarbageCollector, S3_ISOLATED_TAG, ToolkitInfo } from '../../../lib/api';
 import type { BackgroundStackRefreshProps } from '../../../lib/api/garbage-collection';
 import {
@@ -366,6 +367,31 @@ describe('ECR Garbage Collection', () => {
     expect(ecrClient).toHaveReceivedCommandTimes(BatchDeleteImageCommand, 0);
   });
 
+  test('rollbackBufferDays > 0 -- tagging fails on a permission error instead of silently continuing', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    // The role is missing ecr:PutImage, so tagging raises AccessDeniedException.
+    const accessDenied = new Error('User is not authorized to perform: ecr:PutImage');
+    accessDenied.name = 'AccessDeniedException';
+    mockECRClient.on(PutImageCommand).rejects(accessDenied);
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 3,
+      action: 'full',
+    });
+
+    // gc must surface the permission error rather than silently no-op
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/ecr:PutImage/);
+  });
+
   test('createdAtBufferDays > 0', async () => {
     mockTheToolkitInfo({
       Outputs: [
@@ -663,6 +689,70 @@ describe('ECR Garbage Collection', () => {
       ],
     });
   });
+
+  test('skips a listImages page that only contains untagged images', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({ // default response
+      imageIds: [
+        { imageDigest: 'untagged1' },
+        { imageDigest: 'untagged2' },
+      ],
+      nextToken: 'nextToken',
+    }).on(ListImagesCommand, { // response when nextToken is provided
+      repositoryName: 'REPO_NAME',
+      nextToken: 'nextToken',
+    }).resolves({
+      imageIds: [
+        {
+          imageDigest: 'digest3',
+          imageTag: 'klmno',
+        },
+      ],
+    });
+    ecrClient.on(BatchGetImageCommand).resolves({
+      images: [
+        { imageId: { imageDigest: 'digest3' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolves({
+      imageDetails: [
+        { imageDigest: 'digest3', imageTags: ['klmno'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await garbageCollector.garbageCollect();
+
+    // ECR rejects an empty imageIds list, so the untagged page must not be described
+    expect(ecrClient).toHaveReceivedCommandTimes(ListImagesCommand, 4);
+    expect(ecrClient).toHaveReceivedCommandTimes(DescribeImagesCommand, 1);
+    expect(ecrClient).toHaveReceivedCommandTimes(BatchGetImageCommand, 1);
+    expect(ecrClient).toHaveReceivedCommandWith(DescribeImagesCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [{ imageDigest: 'digest3' }],
+    });
+
+    expect(ecrClient).toHaveReceivedCommandWith(BatchDeleteImageCommand, {
+      repositoryName: 'REPO_NAME',
+      imageIds: [
+        { imageDigest: 'digest3' },
+      ],
+    });
+  });
 });
 
 describe('CloudFormation API calls', () => {
@@ -782,6 +872,26 @@ function prepareDefaultS3Mock() {
   return client;
 }
 
+/**
+ * Counts how many calls are in flight at the same time. Each call stays in flight
+ * until a later microtask, so calls that are awaited one at a time never overlap.
+ * It does not use timers, because other tests in this file leave fake timers on.
+ */
+function trackConcurrency() {
+  const tracker = {
+    inFlight: 0,
+    max: 0,
+    async call<T>(result: T): Promise<T> {
+      tracker.inFlight++;
+      tracker.max = Math.max(tracker.max, tracker.inFlight);
+      await Promise.resolve();
+      tracker.inFlight--;
+      return result;
+    },
+  };
+  return tracker;
+}
+
 function prepareDefaultEcrMock() {
   const client = ecrClient;
   client.reset();
@@ -876,6 +986,38 @@ describe('Garbage Collection with large # of objects', () => {
     expect(s3Client).toHaveReceivedCommandTimes(DeleteObjectsCommand, 4); // 4000 isolated assets are already tagged, deleted in batches of 1000
   });
 
+  test('tag calls run concurrently, at most 50 at a time', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    mockClientsForLargeObjects();
+    const reads = trackConcurrency();
+    const untags = trackConcurrency();
+    const tags = trackConcurrency();
+    s3Client.on(GetObjectTaggingCommand).callsFake((params) => reads.call(largeObjectTagging(params.Key)));
+    s3Client.on(DeleteObjectTaggingCommand).callsFake(() => untags.call({}));
+    // untagging also writes the remaining tags back, so only count writes of the isolated tag
+    s3Client.on(PutObjectTaggingCommand).callsFake((params) =>
+      params.Tagging.TagSet.some((tag: Tag) => tag.Key === S3_ISOLATED_TAG) ? tags.call({}) : {});
+
+    garbageCollector = gc({
+      type: 's3',
+      rollbackBufferDays: 1,
+      action: 'tag',
+    });
+    await garbageCollector.garbageCollect();
+
+    expect(reads.max).toBe(50);
+    expect(untags.max).toBe(50);
+    expect(tags.max).toBe(50);
+  });
+
   function mockClientsForLargeObjects() {
     cfnClient.on(ListStacksCommand).resolves({
       StackSummaries: [
@@ -912,13 +1054,17 @@ describe('Garbage Collection with large # of objects', () => {
       KeyCount: keyCount,
     });
 
-    // every other object has the isolated tag: of the 8000 isolated assets, 4000 already are tagged.
-    // of the 2000 in use assets, 1000 are tagged.
-    s3Client.on(GetObjectTaggingCommand).callsFake((params) => ({
-      TagSet: Number(params.Key[params.Key.length - 5]) % 2 === 0
+    s3Client.on(GetObjectTaggingCommand).callsFake((params) => largeObjectTagging(params.Key));
+  }
+
+  // every other object has the isolated tag: of the 8000 isolated assets, 4000 already are tagged.
+  // of the 2000 in use assets, 1000 are tagged.
+  function largeObjectTagging(key: string) {
+    return {
+      TagSet: Number(key[key.length - 5]) % 2 === 0
         ? [{ Key: S3_ISOLATED_TAG, Value: new Date(2000, 1, 1).getTime() }]
         : [],
-    }));
+    };
   }
 });
 
@@ -1039,6 +1185,55 @@ describe('BackgroundStackRefresh', () => {
     expect(setTimeoutSpy).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   });
+
+  test('noOlderThan() clears its timeout handle once the refresh lands (no leaked timer)', async () => {
+    void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync(); // first refresh lands; lastRefreshTime = T0, next refresh scheduled for T0+300000
+
+    jest.advanceTimersByTime(299000); // T0+299000: 1s before the next background refresh fires
+
+    const timerCountBefore = jest.getTimerCount();
+
+    // 100s is shorter than the 299s elapsed since the last refresh, so this must take
+    // the "wait for it" branch rather than resolving immediately -- and it's much
+    // longer than the 1s until the next background refresh, so that refresh (not
+    // this call's own timeout) is what resolves it.
+    const waitPromise = backgroundRefresh.noOlderThan(100000);
+    // A new timer was armed for this call's timeout race.
+    expect(jest.getTimerCount()).toBeGreaterThan(timerCountBefore);
+
+    jest.advanceTimersByTime(1000); // T0+300000: the next background refresh lands and resolves us
+    await expect(waitPromise).resolves.toBeUndefined();
+
+    // The timeout side of the race must have been cleared, not left pending.
+    expect(jest.getTimerCount()).toBe(timerCountBefore);
+  });
+
+  test('noOlderThan() does not leave a dangling entry in queuedPromises after it times out', async () => {
+    void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync();
+    jest.advanceTimersByTime(120000);
+
+    const waitPromise = backgroundRefresh.noOlderThan(0);
+    jest.advanceTimersByTime(120000);
+    await expect(waitPromise).rejects.toThrow('refreshStacks took too long; the background thread likely threw an error');
+
+    // A stale resolver left behind here would sit in the queue forever (only
+    // justRefreshedStacks() drains it), growing unboundedly under repeated timeouts.
+    expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
+  });
+
+  test('many concurrent noOlderThan() timeouts do not accumulate in queuedPromises', async () => {
+    void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync();
+    jest.advanceTimersByTime(120000);
+
+    const waitPromises = Array.from({ length: 25 }, () => backgroundRefresh.noOlderThan(0));
+    jest.advanceTimersByTime(120000);
+    await Promise.allSettled(waitPromises);
+
+    expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
+  });
 });
 
 describe('ProgressPrinter', () => {
@@ -1051,6 +1246,7 @@ describe('ProgressPrinter', () => {
     setInterval = jest.spyOn(global, 'setInterval');
     clearInterval = jest.spyOn(global, 'clearInterval');
 
+    ioHost.clear();
     progressPrinter = new ProgressPrinter(ioHost.asHelper('gc'), 0, 1000);
   });
 
@@ -1065,6 +1261,48 @@ describe('ProgressPrinter', () => {
 
     expect(setInterval).toHaveBeenCalledTimes(1);
     expect(() => progressPrinter.start()).toThrow('ProgressPrinter is already running. Stop it first using the stop() method before starting it again.');
+  });
+
+  test('does not report NaN% when there are no assets to scan (#625)', () => {
+    // totalAssets is 0 (empty bucket/repo). The final flush would otherwise divide 0/0.
+    progressPrinter = new ProgressPrinter(ioHost.asHelper('gc'), 0, 1000);
+
+    progressPrinter.stop(); // prints one last time
+
+    const printed = ioHost.messages.map(m => m.message).join('\n');
+    expect(printed).not.toContain('NaN');
+    expect(printed).toContain('[100.00%]');
+  });
+
+  test('reports a real percentage when total is known', () => {
+    progressPrinter = new ProgressPrinter(ioHost.asHelper('gc'), 10, 1000);
+
+    progressPrinter.reportScannedAsset(5);
+    progressPrinter.stop();
+
+    const printed = ioHost.messages.map(m => m.message).join('\n');
+    expect(printed).not.toContain('NaN');
+    expect(printed).toContain('[50.00%]');
+  });
+
+  test('print action reports assets eligible for deletion instead of "0 tagged, 0 deleted" (#625)', () => {
+    progressPrinter = new ProgressPrinter(ioHost.asHelper('gc'), 2, 1000, 'print');
+
+    // 2 isolated assets of 1 MiB each are eligible for garbage collection.
+    progressPrinter.reportEligibleAsset([
+      { size: 1_048_576 } as any,
+      { size: 1_048_576 } as any,
+    ]);
+    progressPrinter.reportScannedAsset(2);
+    progressPrinter.stop();
+
+    const printed = ioHost.messages.map(m => m.message).join('\n');
+    expect(printed).not.toContain('NaN');
+    expect(printed).toContain('[100.00%]');
+    expect(printed).toContain('2 assets');
+    expect(printed).toContain('eligible for deletion');
+    // The misleading "0 assets ... tagged, 0 assets ... deleted" line should not be shown for the print action.
+    expect(printed).not.toContain('tagged');
   });
 });
 

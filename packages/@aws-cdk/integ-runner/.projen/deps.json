@@ -24,13 +24,8 @@
       "type": "build"
     },
     {
-      "name": "@types/mock-fs",
-      "version": "^4",
-      "type": "build"
-    },
-    {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -58,7 +53,7 @@
     },
     {
       "name": "commit-and-tag-version",
-      "version": "^12",
+      "version": "^13",
       "type": "build"
     },
     {
@@ -105,12 +100,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
-      "type": "build"
-    },
-    {
-      "name": "mock-fs",
-      "version": "^5",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -132,6 +123,10 @@
     },
     {
       "name": "ts-jest",
+      "type": "build"
+    },
+    {
+      "name": "ts-node",
       "type": "build"
     },
     {
@@ -166,10 +161,6 @@
     {
       "name": "@aws-sdk/client-cloudformation",
       "version": "^3",
-      "type": "runtime"
-    },
-    {
-      "name": "aws-cdk",
       "type": "runtime"
     },
     {

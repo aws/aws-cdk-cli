@@ -1,7 +1,11 @@
+import { AssetManifest } from '@aws-cdk/cdk-assets-lib';
 import {
   ContinueUpdateRollbackCommand,
+  DeleteChangeSetCommand,
   DescribeStackEventsCommand,
+  type DescribeStackEventsCommandInput,
   DescribeStacksCommand,
+  GetTemplateCommand,
   ListStackResourcesCommand,
   RollbackStackCommand,
   type StackResourceSummary,
@@ -10,8 +14,12 @@ import {
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
 import { CloudFormationStack } from '../../../lib/api/cloudformation';
 import { Deployments } from '../../../lib/api/deployments';
-import { deployStack } from '../../../lib/api/deployments/deploy-stack';
+import * as cfnApi from '../../../lib/api/deployments/cfn-api';
+import { determineAllowCrossAccountAssetPublishing } from '../../../lib/api/deployments/checks';
+import { deployStack, destroyStack } from '../../../lib/api/deployments/deploy-stack';
 import { ToolkitInfo } from '../../../lib/api/toolkit-info';
+import type { BootstrapError } from '../../../lib/toolkit/toolkit-error';
+import { ToolkitError } from '../../../lib/toolkit/toolkit-error';
 import { testStack } from '../../_helpers/assembly';
 import {
   mockBootstrapStack,
@@ -27,6 +35,7 @@ import { FakeCloudformationStack } from '../_helpers/fake-cloudformation-stack';
 
 jest.mock('../../../lib/api/deployments/deploy-stack');
 jest.mock('../../../lib/api/deployments/asset-publishing');
+jest.mock('../../../lib/api/deployments/checks');
 
 let sdkProvider: MockSdkProvider;
 let sdk: MockSdk;
@@ -93,6 +102,8 @@ test('prepareStack calls deployStack with execute: false and returns successful 
   (deployStack as jest.Mock).mockResolvedValue({
     type: 'did-deploy-stack',
     noOp: false,
+    deleteFailures: [],
+    stabilizingResources: [],
     outputs: {},
     stackArn: 'arn:stack',
     changeSet: { Status: 'CREATE_COMPLETE' },
@@ -114,8 +125,62 @@ test('prepareStack calls deployStack with execute: false and returns successful 
   expect(result).toEqual(expect.objectContaining({
     type: 'did-deploy-stack',
     noOp: false,
+    deleteFailures: [],
+    stabilizingResources: [],
     changeSet: { Status: 'CREATE_COMPLETE' },
   }));
+});
+
+test('prepareStack passes willExecuteChangeSet through to deployStack', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: false,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+    changeSet: { ChangeSetId: 'arn:change-set', Status: 'CREATE_COMPLETE' },
+  });
+
+  // WHEN — willExecuteChangeSet marks this prepare as the internal first
+  // phase of a two-phase (create + execute) deployment
+  await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set' },
+    willExecuteChangeSet: true,
+  });
+
+  // THEN — deployStack suppresses the "waiting in review for manual
+  // execution (--no-execute)" announcement based on this flag
+  expect(deployStack).toHaveBeenCalledWith(
+    expect.objectContaining({
+      willExecuteChangeSet: true,
+    }),
+    expect.anything(),
+  );
+});
+
+test('prepareStack leaves willExecuteChangeSet unset for a user-requested --no-execute prepare', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: false,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+    changeSet: { ChangeSetId: 'arn:change-set', Status: 'CREATE_COMPLETE' },
+  });
+
+  // WHEN — no willExecuteChangeSet means the change set is the final result (--no-execute)
+  await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set', execute: false },
+  });
+
+  // THEN — deployStack announces the change set as awaiting manual execution
+  expect((deployStack as jest.Mock).mock.calls[0][0].willExecuteChangeSet).toBeUndefined();
 });
 
 test('prepareStack returns undefined for non-success results', async () => {
@@ -132,6 +197,127 @@ test('prepareStack returns undefined for non-success results', async () => {
 
   // THEN
   expect(result).toBeUndefined();
+});
+
+test('prepareStack deletes an empty change set when the caller will execute', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: true,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+    changeSet: { ChangeSetName: 'my-cs', Status: 'FAILED' },
+  });
+  givenStacks({ boop: { template: {} } });
+
+  // WHEN
+  const result = await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set', changeSetName: 'my-cs' },
+    willExecuteChangeSet: true,
+  });
+
+  // THEN
+  expect(mockCloudFormationClient).toHaveReceivedCommandTimes(DeleteChangeSetCommand, 1);
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(DeleteChangeSetCommand, { StackName: 'boop', ChangeSetName: 'my-cs' });
+  expect(result).toEqual(expect.objectContaining({ noOp: true }));
+  expect(result?.changeSet).toBeUndefined();
+});
+
+test('prepareStack makes no CloudFormation calls for an unchanged stack', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: true,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+  });
+  givenStacks({ boop: { template: {} } });
+  const lookup = jest.spyOn(CloudFormationStack, 'lookup');
+
+  // WHEN
+  await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set' },
+    willExecuteChangeSet: true,
+  });
+
+  // THEN
+  expect(lookup).not.toHaveBeenCalled();
+  expect(mockCloudFormationClient).not.toHaveReceivedCommand(DeleteChangeSetCommand);
+});
+
+test('prepareStack forwards stackEventPollingInterval to cleanupChangeSet as the stabilization interval', async () => {
+  // GIVEN
+  (deployStack as jest.Mock).mockResolvedValue({
+    type: 'did-deploy-stack',
+    noOp: true,
+    deleteFailures: [],
+    stabilizingResources: [],
+    outputs: {},
+    stackArn: 'arn:stack',
+    changeSet: { ChangeSetName: 'my-cs', Status: 'CREATE_COMPLETE' },
+  });
+  givenStacks({
+    boop: { template: {}, stackStatus: 'REVIEW_IN_PROGRESS' },
+  });
+  const waitForStackDeleteSpy = jest.spyOn(cfnApi, 'waitForStackDelete');
+
+  // WHEN
+  await deployments.prepareStack({
+    stack: testStack({ stackName: 'boop' }),
+    deploymentMethod: { method: 'change-set' },
+    willExecuteChangeSet: true,
+    stackEventPollingInterval: 10_000,
+  });
+
+  // THEN
+  expect(waitForStackDeleteSpy).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.anything(),
+    'boop',
+    10_000,
+  );
+});
+
+test('passes through stackEventPollingInterval to deployStack()', async () => {
+  // WHEN
+  await deployments.deployStack({
+    stack: testStack({
+      stackName: 'boop',
+    }),
+    stackEventPollingInterval: 10_000,
+  });
+
+  // THEN
+  expect(deployStack).toHaveBeenCalledWith(
+    expect.objectContaining({
+      stackEventPollingInterval: 10_000,
+    }),
+    expect.anything(),
+  );
+});
+
+test('passes through stackEventPollingInterval to destroyStack()', async () => {
+  // WHEN
+  await deployments.destroyStack({
+    stack: testStack({
+      stackName: 'boop',
+    }),
+    stackEventPollingInterval: 10_000,
+  });
+
+  // THEN
+  expect(destroyStack).toHaveBeenCalledWith(
+    expect.objectContaining({
+      stackEventPollingInterval: 10_000,
+    }),
+    expect.anything(),
+  );
 });
 
 test('placeholders are substituted in CloudFormation execution role', async () => {
@@ -209,6 +395,37 @@ test('deployment fails if bootstrap stack is too old', async () => {
   ).rejects.toThrow(/requires bootstrap stack version '99', found '5'/);
 });
 
+test('bootstrap version failure keeps the BootstrapError as cause', async () => {
+  // GIVEN
+  mockSuccessfulBootstrapStackLookup({
+    BootstrapVersion: 5,
+  });
+  setDefaultSTSMocks();
+
+  // WHEN
+  const error = await deployments.deployStack({
+    stack: testStack({
+      stackName: 'boop',
+      properties: {
+        assumeRoleArn: 'bloop:${AWS::Region}:${AWS::AccountId}',
+        requiresBootstrapStackVersion: 99,
+      },
+    }),
+  }).then(() => undefined, (e) => e);
+
+  // THEN - the stack name and the generic error code are preserved...
+  expect(error.name).toBe('BootstrapVersionValidation');
+  expect(error.message).toMatch(/^boop: /);
+
+  // ...and the BootstrapError (with its environment) remains discoverable
+  // by walking the cause chain
+  expect(ToolkitError.isBootstrapError(error.cause)).toBe(true);
+  expect((error.cause as BootstrapError).environment).toEqual({
+    account: '123456789012',
+    region: 'here',
+  });
+});
+
 test.each([false, true])(
   'if toolkit stack be found: %p but SSM parameter name is present deployment succeeds',
   async (canLookup) => {
@@ -241,6 +458,41 @@ test.each([false, true])(
     });
   },
 );
+
+test.each([
+  [true, true],
+  [false, false],
+  [undefined, false],
+])('readCurrentTemplateWithNestedStacks() returns termination protection %p of the deployed stack as %p', async (enabled, expected) => {
+  // GIVEN
+  jest.spyOn(CloudFormationStack, 'lookup').mockImplementation(async (cfn, stackName) => CloudFormationStack.fromStaticInformation(cfn, stackName, {
+    StackName: stackName,
+    CreationTime: new Date(),
+    StackStatus: StackStatus.CREATE_COMPLETE,
+    EnableTerminationProtection: enabled,
+  }));
+  mockCloudFormationClient.on(GetTemplateCommand).resolves({ TemplateBody: '{}' });
+
+  // WHEN
+  const result = await deployments.readCurrentTemplateWithNestedStacks(testStack({ stackName: 'boop' }));
+
+  // THEN
+  expect(result.deployedStackProperties).toEqual({ terminationProtection: expected });
+});
+
+test.each([
+  ['does not exist', undefined],
+  ['has not been deployed yet', StackStatus.REVIEW_IN_PROGRESS],
+])('readCurrentTemplateWithNestedStacks() does not return termination protection if the stack %s', async (_, stackStatus) => {
+  // GIVEN
+  givenStacks(stackStatus ? { boop: { template: {}, stackStatus } } : {});
+
+  // WHEN
+  const result = await deployments.readCurrentTemplateWithNestedStacks(testStack({ stackName: 'boop' }));
+
+  // THEN
+  expect(result.deployedStackProperties).toBeUndefined();
+});
 
 test('readCurrentTemplateWithNestedStacks() can handle non-Resources in the template', async () => {
   const stackSummary = stackSummaryOf(
@@ -940,6 +1192,26 @@ test('rollback stack allows rolling back from UPDATE_FAILED', async () => {
   expect(mockCloudFormationClient).toHaveReceivedCommand(RollbackStackCommand);
 });
 
+test('rollback stack is not failed by a throttled stack event poll', async () => {
+  // GIVEN - reading stack events fails throughout, including the final poll in monitor.stop()
+  givenStacks({
+    '*': { template: {}, stackStatus: 'UPDATE_FAILED' },
+  });
+  mockCloudFormationClient.on(DescribeStackEventsCommand).rejects(
+    Object.assign(new Error('Rate exceeded'), { name: 'Throttling' }),
+  );
+
+  // WHEN
+  const response = await deployments.rollbackStack({
+    stack: testStack({ stackName: 'boop' }),
+    validateBootstrapStackVersion: false,
+  });
+
+  // THEN - the rollback succeeded, and the final poll failure was only reported
+  expect(response).toMatchObject({ success: true });
+  ioHost.expectMessage({ level: 'warn', containing: 'the event log may be incomplete' });
+});
+
 test('rollback stack allows continue rollback from UPDATE_ROLLBACK_FAILED', async () => {
   // GIVEN
   givenStacks({
@@ -972,7 +1244,53 @@ test('rollback stack fails in UPDATE_COMPLETE state', async () => {
   expect(response.notInRollbackableState).toBe(true);
 });
 
-test('continue rollback stack with orphanFailedResources ignores any failed resources', async () => {
+test('continue rollback stack with orphanFailedResources forces the rollback', async () => {
+  // GIVEN
+  givenStacks({
+    '*': { template: {}, stackStatus: 'UPDATE_ROLLBACK_FAILED' },
+  });
+
+  // WHEN
+  await deployments.rollbackStack({
+    stack: testStack({ stackName: 'boop' }),
+    validateBootstrapStackVersion: false,
+    orphanFailedResources: true,
+  });
+
+  // THEN - CloudFormation picks the resources to skip, we don't list them ourselves
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(ContinueUpdateRollbackCommand, {
+    ForceRollback: true,
+    StackName: 'stack/boop',
+    ClientRequestToken: expect.anything(),
+  });
+});
+
+test('continue rollback stack with orphanLogicalIds skips exactly those resources', async () => {
+  // GIVEN
+  givenStacks({
+    '*': { template: {}, stackStatus: 'UPDATE_ROLLBACK_FAILED' },
+  });
+
+  // WHEN
+  await deployments.rollbackStack({
+    stack: testStack({ stackName: 'boop' }),
+    validateBootstrapStackVersion: false,
+    orphanLogicalIds: ['Xyz'],
+  });
+
+  // THEN - the rollback is not forced, and we announce the resources up front
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(ContinueUpdateRollbackCommand, {
+    ResourcesToSkip: ['Xyz'],
+    StackName: 'stack/boop',
+    ClientRequestToken: expect.anything(),
+  });
+  expect(mockCloudFormationClient).not.toHaveReceivedCommandWith(ContinueUpdateRollbackCommand, {
+    ForceRollback: expect.anything(),
+  });
+  ioHost.expectMessage({ level: 'warn', containing: 'Continuing rollback of stack boop (orphaning: Xyz)' });
+});
+
+test('rollback reports the resources CloudFormation skipped', async () => {
   // GIVEN
   givenStacks({
     '*': { template: {}, stackStatus: 'UPDATE_ROLLBACK_FAILED' },
@@ -981,11 +1299,14 @@ test('continue rollback stack with orphanFailedResources ignores any failed reso
     StackEvents: [
       {
         EventId: 'asdf',
-        StackId: 'stack/MyStack',
-        StackName: 'MyStack',
-        Timestamp: new Date(),
+        StackId: 'stack/boop',
+        StackName: 'boop',
+        // Must be after the activity monitor starts polling, which happens after the rollback call
+        Timestamp: new Date(Date.now() + 60_000),
         LogicalResourceId: 'Xyz',
-        ResourceStatus: 'UPDATE_FAILED',
+        ResourceType: 'AWS::S3::Bucket',
+        ResourceStatus: 'UPDATE_COMPLETE',
+        ResourceStatusReason: 'Resource skipped during UpdateRollback',
       },
     ],
   });
@@ -998,10 +1319,75 @@ test('continue rollback stack with orphanFailedResources ignores any failed reso
   });
 
   // THEN
-  expect(mockCloudFormationClient).toHaveReceivedCommandWith(ContinueUpdateRollbackCommand, {
-    ResourcesToSkip: ['Xyz'],
-    StackName: 'stack/boop',
-    ClientRequestToken: expect.anything(),
+  ioHost.expectMessage({ level: 'warn', containing: 'Resources orphaned while rolling back stack boop: Xyz' });
+});
+
+test('rollback reports skipped resources in nested stacks qualified by their parent stacks', async () => {
+  // GIVEN
+  givenStacks({
+    '*': { template: {}, stackStatus: 'UPDATE_ROLLBACK_FAILED' },
+  });
+  // Must be after the activity monitor starts polling, which happens after the rollback call
+  const monitorTime = Date.now() + 60_000;
+  mockCloudFormationClient.on(DescribeStackEventsCommand).callsFake((input: DescribeStackEventsCommandInput) => {
+    switch (input.StackName) {
+      case 'stack/boop':
+        return {
+          StackEvents: [
+            {
+              EventId: 'nested-stack-rolling-back',
+              StackId: 'stack/boop',
+              StackName: 'boop',
+              Timestamp: new Date(monitorTime),
+              LogicalResourceId: 'Parent',
+              // Makes the poller recurse into the nested stack
+              PhysicalResourceId: 'stack/boopNested',
+              ResourceType: 'AWS::CloudFormation::Stack',
+              ResourceStatus: 'UPDATE_ROLLBACK_IN_PROGRESS',
+            },
+            {
+              EventId: 'toplevel-skipped',
+              StackId: 'stack/boop',
+              StackName: 'boop',
+              Timestamp: new Date(monitorTime + 1_000),
+              LogicalResourceId: 'TopLevel',
+              ResourceType: 'AWS::S3::Bucket',
+              ResourceStatus: 'UPDATE_COMPLETE',
+              ResourceStatusReason: 'Resource skipped during UpdateRollback',
+            },
+          ],
+        };
+      case 'stack/boopNested':
+        return {
+          StackEvents: [
+            {
+              EventId: 'nested-skipped',
+              StackId: 'stack/boopNested',
+              StackName: 'boopNested',
+              Timestamp: new Date(monitorTime + 2_000),
+              LogicalResourceId: 'Child',
+              ResourceType: 'AWS::S3::Bucket',
+              ResourceStatus: 'UPDATE_COMPLETE',
+              ResourceStatusReason: 'Resource skipped during UpdateRollback',
+            },
+          ],
+        };
+      default:
+        return { StackEvents: [] };
+    }
+  });
+
+  // WHEN
+  await deployments.rollbackStack({
+    stack: testStack({ stackName: 'boop' }),
+    validateBootstrapStackVersion: false,
+    orphanFailedResources: true,
+  });
+
+  // THEN - resources in nested stacks are reported as `Parent.Child`, top-level resources unqualified
+  ioHost.expectMessage({
+    level: 'warn',
+    containing: 'Resources orphaned while rolling back stack boop: TopLevel, Parent.Child',
   });
 });
 
@@ -1185,6 +1571,73 @@ describe('stackExists', () => {
     expect(mockForEnvironment).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
       assumeRoleArn: expectedRoleArn,
     }));
+  });
+});
+
+describe('cachedPublisher', () => {
+  // Regression test: the publisher cache used to be keyed only by the AssetManifest
+  // object, so if the same AssetManifest instance were ever passed in for two different
+  // environments (e.g. a long-lived Deployments instance reused to deploy the same
+  // synthesized cloud assembly to two different AWS accounts), the second call would
+  // silently reuse the first publisher - built with the first account's credentials -
+  // to build/publish/check assets against what should be an entirely different account.
+  test('does not reuse a publisher across different environments for the same AssetManifest', () => {
+    const manifest = new AssetManifest('/tmp/assets', { version: '1.0.0', files: {}, dockerImages: {} } as any);
+    const envA = { name: 'aws://111111111111/us-east-1', account: '111111111111', region: 'us-east-1' };
+    const envB = { name: 'aws://222222222222/eu-west-1', account: '222222222222', region: 'eu-west-1' };
+
+    const publisherA = (deployments as any).cachedPublisher(manifest, envA, 'StackA');
+    const publisherB = (deployments as any).cachedPublisher(manifest, envB, 'StackB');
+
+    expect(publisherA).not.toBe(publisherB);
+  });
+
+  test('reuses the cached publisher for repeat calls with the same environment', () => {
+    const manifest = new AssetManifest('/tmp/assets', { version: '1.0.0', files: {}, dockerImages: {} } as any);
+    const env = { name: 'aws://111111111111/us-east-1', account: '111111111111', region: 'us-east-1' };
+
+    const first = (deployments as any).cachedPublisher(manifest, env, 'StackA');
+    const second = (deployments as any).cachedPublisher(manifest, env, 'StackA');
+
+    expect(second).toBe(first);
+  });
+});
+
+describe('allowCrossAccountAssetPublishingForEnv', () => {
+  // Regression test: the cross-account-asset-publishing answer used to be cached in a
+  // single un-keyed instance field, so the first stack's environment's answer was
+  // silently reused for every other stack's environment on the same Deployments
+  // instance (which is reused for every stack in one `cdk deploy` invocation).
+  test('does not reuse the answer across different environments', async () => {
+    sdkProvider.forEnvironment = jest.fn().mockImplementation(() => ({ sdk: new MockSdk() }));
+    const mockDetermine = determineAllowCrossAccountAssetPublishing as jest.Mock;
+    mockDetermine.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+    const stackA = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
+    const stackB = testStack({ stackName: 'StackB', env: 'aws://222222222222/eu-west-1' });
+
+    const allowedForA = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackA);
+    const allowedForB = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackB);
+
+    expect(allowedForA).toBe(false);
+    expect(allowedForB).toBe(true);
+    expect(mockDetermine).toHaveBeenCalledTimes(2);
+  });
+
+  test('reuses the cached answer for repeat calls with the same environment', async () => {
+    sdkProvider.forEnvironment = jest.fn().mockImplementation(() => ({ sdk: new MockSdk() }));
+    const mockDetermine = determineAllowCrossAccountAssetPublishing as jest.Mock;
+    mockDetermine.mockResolvedValueOnce(true);
+
+    const stackA = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
+    const stackAAgain = testStack({ stackName: 'StackA', env: 'aws://111111111111/us-east-1' });
+
+    const first = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackA);
+    const second = await (deployments as any).allowCrossAccountAssetPublishingForEnv(stackAAgain);
+
+    expect(first).toBe(true);
+    expect(second).toBe(true);
+    expect(mockDetermine).toHaveBeenCalledTimes(1);
   });
 });
 

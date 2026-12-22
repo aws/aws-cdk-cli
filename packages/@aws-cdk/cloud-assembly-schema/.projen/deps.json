@@ -15,7 +15,7 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
@@ -33,8 +33,12 @@
       "type": "build"
     },
     {
+      "name": "cdk-generate-synthetic-examples",
+      "type": "build"
+    },
+    {
       "name": "commit-and-tag-version",
-      "version": "^12",
+      "version": "^13",
       "type": "build"
     },
     {
@@ -99,11 +103,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
-      "type": "build"
-    },
-    {
-      "name": "mock-fs",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {

@@ -15,20 +15,36 @@ export interface DiagnoseOptions {
    * Toolkit stack name
    */
   readonly toolkitStackName?: string;
+
+  /**
+   * Cancel the synth operation
+   *
+   * @default - No ability to abort
+   */
+  readonly abort?: AbortSignal;
 }
 
 export interface DiagnoseResult {
   readonly stacks: DiagnosedStack[];
 }
 
-export type StackDiagnosis =
+export type StackDiagnosis = {
+  /**
+   * Findings that did not cause the operation failed.
+   *
+   * @default - no warnings
+   */
+  readonly warnings?: TracedResourceError[];
+} & (
   | { type: 'no-problem' }
   | { type: 'problem'; detectedBy: StackProblemSource; problems: TracedResourceError[] }
-  | { type: 'error-diagnosing'; message: string };
+  | { type: 'error-diagnosing'; message: string }
+);
 
 export type StackProblemSource =
   | { type: 'deployment'; stackStatus: string; statusReason: string }
   | { type: 'change-set'; changeSetName: string; changeSetStatus: string; statusReason: string }
+  | { type: 'change-set-not-ready'; changeSetName: string; changeSetStatus: string; statusReason: string }
   | { type: 'early-validation'; changeSetName: string };
 
 export interface DiagnosedStack {
@@ -86,4 +102,37 @@ export interface TracedResourceError {
    * (Not optional on purpose so we are not allowed to forget to call the code that should fill it)
    */
   readonly sourceTrace: SourceTrace | undefined;
+
+  /**
+   * Additional context gathered from AWS service APIs to help diagnose the root cause.
+   *
+   * For example, CloudWatch Logs from an ECS service whose tasks failed to start.
+   */
+  readonly additionalContext?: AdditionalDiagnosticContext[];
+}
+
+export interface AdditionalDiagnosticContext {
+  /**
+   * A short structured identifier of where this context came from.
+   *
+   * @example "CloudWatch Logs (log-group-name)"
+   */
+  readonly source: string;
+
+  /**
+   * The log lines or messages retrieved
+   */
+  readonly messages: string[];
+
+  /**
+   * An optional console deep link for further investigation
+   */
+  readonly link?: string;
+
+  /**
+   * An optional short leader word rendered before the link, e.g. "Tasks" or "Logs".
+   *
+   * Helps distinguish multiple links on a single resource.
+   */
+  readonly linkLabel?: string;
 }

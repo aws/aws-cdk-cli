@@ -27,6 +27,10 @@ import {
   setEnvironment,
   parseSourceOptions,
   generateTemplate,
+  printBar,
+  printDots,
+  resetRewriteLine,
+  rewriteLine,
   TemplateSourceOptions,
   FromScan,
 } from '../../lib/commands/migrate';
@@ -47,6 +51,38 @@ function cliTestSkip(name: string, _handler: (dir: string) => void | Promise<any
   });
 }
 cliTest.skip = cliTestSkip;
+
+const realStdout = {
+  isTTY: process.stdout.isTTY,
+  clearLine: process.stdout.clearLine,
+  cursorTo: process.stdout.cursorTo,
+};
+
+/**
+ * Stub `process.stdout` as a terminal, or as an output that is not a terminal like in CI.
+ * Only a terminal has the functions to rewrite a line.
+ *
+ * Returns what is written to the output. Undo with `restoreStdout()`.
+ */
+function stubStdout(isTTY: boolean): string[] {
+  // Other tests also write progress output, so start without a previous line.
+  resetRewriteLine();
+  const written: string[] = [];
+  jest.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
+    written.push(chunk.toString());
+    return true;
+  });
+  process.stdout.isTTY = isTTY;
+  process.stdout.clearLine = (isTTY ? jest.fn() : undefined) as any;
+  process.stdout.cursorTo = (isTTY ? jest.fn() : undefined) as any;
+  return written;
+}
+
+function restoreStdout() {
+  jest.restoreAllMocks();
+  Object.assign(process.stdout, realStdout);
+  resetRewriteLine();
+}
 
 describe('Migrate Function Tests', () => {
   let sdkProvider: MockSdkProvider;
@@ -219,7 +255,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generateCdkApp generates the expected cdk app when called for typescript', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript', 'lib', 'good_type_script-stack.ts'));
 
     // Packages exist in the correct spot
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeTruthy();
@@ -366,7 +403,8 @@ describe('Migrate Function Tests', () => {
 
   cliTest('generatedCdkApp generates a zip file when --compress is used', async (workDir) => {
     const stack = generateStack(validTemplate, 'GoodTypeScript', 'typescript');
-    await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    const generatedCodePath = await generateCdkApp(ioHelper, 'GoodTypeScript', stack, 'typescript', workDir, true);
+    expect(generatedCodePath).toEqual(path.join(workDir, 'GoodTypeScript.zip'));
 
     // Packages not in outDir
     expect(fs.pathExistsSync(path.join(workDir, 'GoodTypeScript', 'package.json'))).toBeFalsy();
@@ -471,7 +509,7 @@ describe('generateTemplate', () => {
       })
       .on(ListResourceScanResourcesCommand)
       .resolves({
-        Resources: [sampleResource2],
+        Resources: [{ ...sampleResource2, ManagedByStack: false }],
       })
       .on(CreateGeneratedTemplateCommand)
       .resolves({
@@ -565,6 +603,29 @@ describe('generateTemplate', () => {
     await expect(generateTemplate(opts)).rejects.toThrow('Invalid filter: invalid-key');
   });
 
+  test('generateTemplate keeps filter values that contain "="', async () => {
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: ['tag-key=team,tag-value=data=eng', 'identifier=my-bucket?x=1'],
+      fromScan: FromScan.NEW,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await generateTemplate(opts);
+
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(ListResourceScanResourcesCommand, {
+      ResourceScanId: scanId,
+      TagKey: 'team',
+      TagValue: 'data=eng',
+    });
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(ListResourceScanResourcesCommand, {
+      ResourceScanId: scanId,
+      ResourceIdentifier: 'my-bucket?x=1',
+    });
+  });
+
   test('generateTemplate defaults to starting a new scan when no options are provided and no scans are found', async () => {
     mockCloudFormationClient.on(ListResourceScansCommand)
       // First call: list current scans, there aren't any.
@@ -595,5 +656,180 @@ describe('generateTemplate', () => {
     };
     const template = await generateTemplate(opts);
     expect(template).toEqual(defaultExpectedResult);
+  });
+
+  test('generateTemplate does not drop distinct resources that share the first key of a compound ResourceIdentifier', async () => {
+    // AWS::Route53::KeySigningKey (among other resource types) is uniquely identified by a *pair*
+    // of keys: HostedZoneId + Name. Two distinct resources sharing the same HostedZoneId but a
+    // different Name must both be retained by deduplication.
+    const compoundResourceA = {
+      ResourceType: 'AWS::Route53::KeySigningKey',
+      ManagedByStack: false,
+      ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-one' },
+      LogicalResourceId: 'ksk-one',
+    };
+    const compoundResourceB = {
+      ResourceType: 'AWS::Route53::KeySigningKey',
+      ManagedByStack: false,
+      ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-two' },
+      LogicalResourceId: 'ksk-two',
+    };
+
+    mockCloudFormationClient
+      .on(ListResourceScanResourcesCommand)
+      .resolves({
+        Resources: [compoundResourceA, compoundResourceB],
+      });
+
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: [],
+      fromScan: FromScan.NEW,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await generateTemplate(opts);
+
+    // Both resources must survive deduplication -- they only share the leading identifier key
+    // (HostedZoneId), not the full compound identifier (HostedZoneId + Name) -- and so both
+    // must be sent along to CreateGeneratedTemplate.
+    const createCalls = mockCloudFormationClient.commandCalls(CreateGeneratedTemplateCommand);
+    expect(createCalls).toHaveLength(1);
+    const sentResources = createCalls[0].args[0].input.Resources;
+    expect(sentResources).toContainEqual(
+      expect.objectContaining({ ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-one' } }),
+    );
+    expect(sentResources).toContainEqual(
+      expect.objectContaining({ ResourceIdentifier: { HostedZoneId: 'Z1', Name: 'ksk-two' } }),
+    );
+  });
+
+  test('generateTemplate throws a clear error when every resource matching the filters is already managed by a stack', async () => {
+    mockCloudFormationClient
+      .on(ListResourceScanResourcesCommand)
+      .resolves({
+        Resources: [sampleResource, sampleResource2],
+      });
+
+    const opts: GenerateTemplateOptions = {
+      ioHelper,
+      stackName: stackName,
+      filters: ['tag-key=user:Application,tag-value=my-app'],
+      fromScan: FromScan.MOST_RECENT,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    };
+
+    await expect(generateTemplate(opts)).rejects.toThrow(
+      'All 2 resources matching filters tag-key=user:Application,tag-value=my-app are already managed by a CloudFormation stack. Use --from-stack to migrate an existing stack.',
+    );
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(CreateGeneratedTemplateCommand);
+  });
+
+  test('generateTemplate shows the progress of a scan and a template when the output is not a terminal', async () => {
+    // GIVEN a scan and a template that are still in progress
+    mockCloudFormationClient
+      .on(DescribeResourceScanCommand)
+      .resolvesOnce({ Status: 'IN_PROGRESS' })
+      .resolvesOnce({ Status: 'IN_PROGRESS', PercentageCompleted: 50 })
+      .resolves({ Status: 'COMPLETE', PercentageCompleted: 100 })
+      .on(DescribeGeneratedTemplateCommand)
+      .resolvesOnce({ Status: 'CREATE_IN_PROGRESS' })
+      .resolvesOnce({ Status: 'CREATE_IN_PROGRESS' })
+      .resolves({ Status: 'COMPLETE', Resources: [sampleResource, sampleResource2] });
+    const written = stubStdout(false);
+    jest.useFakeTimers();
+
+    try {
+      // WHEN
+      const template = generateTemplate({
+        ioHelper,
+        stackName: stackName,
+        filters: [],
+        fromScan: FromScan.NEW,
+        sdkProvider: sdkProvider,
+        environment: environment,
+      });
+      let finished = false;
+      template.then(() => finished = true, () => finished = true);
+      while (!finished) {
+        await jest.advanceTimersByTimeAsync(2000);
+      }
+
+      // THEN
+      expect(await template).toEqual(defaultExpectedResult);
+      expect(written).toEqual([
+        expect.stringContaining('(50%)\n'),
+        expect.stringContaining('(100%)\n'),
+        '[CREATE_IN_PROGRESS] Template Creation in Progress\n',
+      ]);
+    } finally {
+      jest.useRealTimers();
+      restoreStdout();
+    }
+  });
+});
+
+describe('progress output', () => {
+  let written: string[];
+
+  afterEach(() => {
+    restoreStdout();
+  });
+
+  describe('when the output is not a terminal', () => {
+    beforeEach(() => {
+      written = stubStdout(false);
+    });
+
+    test('rewriteLine writes every new message on a line of its own', () => {
+      rewriteLine('scanning');
+      rewriteLine('scanning');
+      rewriteLine('generating');
+
+      expect(written).toEqual(['scanning\n', 'generating\n']);
+    });
+
+    test('printBar writes the progress bar', () => {
+      printBar(30, 25);
+
+      expect(written).toEqual([expect.stringMatching(/^\[.+\] \(25%\)\n$/)]);
+    });
+
+    test('printDots writes the message without animating the dots', async () => {
+      await printDots('Template Creation in Progress', 1);
+
+      expect(written).toEqual(['Template Creation in Progress\n']);
+    });
+  });
+
+  describe('when the output is a terminal', () => {
+    beforeEach(() => {
+      written = stubStdout(true);
+    });
+
+    test('rewriteLine replaces the current line', () => {
+      rewriteLine('scanning');
+      rewriteLine('scanning');
+
+      expect(process.stdout.clearLine).toHaveBeenCalledTimes(2);
+      expect(process.stdout.clearLine).toHaveBeenCalledWith(0);
+      expect(process.stdout.cursorTo).toHaveBeenCalledTimes(2);
+      expect(process.stdout.cursorTo).toHaveBeenCalledWith(0);
+      expect(written).toEqual(['scanning', 'scanning']);
+    });
+
+    test('printDots animates the dots on the current line', async () => {
+      await printDots('Template Creation in Progress', 1);
+
+      expect(written).toEqual([
+        'Template Creation in Progress .',
+        'Template Creation in Progress ..',
+        'Template Creation in Progress ...',
+        'Template Creation in Progress',
+      ]);
+    });
   });
 });

@@ -1,43 +1,49 @@
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import { format } from 'node:util';
+import type { IManifestEntry } from '@aws-cdk/cdk-assets-lib';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
-import type { ConfirmationRequest, DeploymentMethod, DiagnoseOptions, PublishAssetsOptions, ToolkitAction, ToolkitOptions, UnstableFeature } from '@aws-cdk/toolkit-lib';
-import { PermissionChangeType, Toolkit, ToolkitError } from '@aws-cdk/toolkit-lib';
-import * as chalk from 'chalk';
+import type { AllowedChange, AllowedChanges, ChangeCheckResults, ConfirmationRequest, DeploymentMethod, DestructiveChange, DiagnoseOptions, PublishAssetsOptions, RollbackConfiguration, StackDiff, StackSelector, SynthOptions as ToolkitSynthOptions, ToolkitAction, ToolkitOptions, UnstableFeature, ValidateOptions } from '@aws-cdk/toolkit-lib';
+import { AnyChangeApprovalReason, DiffMethod, PermissionChangeType, Toolkit, ToolkitError, AbortError } from '@aws-cdk/toolkit-lib';
+import chalk from 'chalk';
 import * as chokidar from 'chokidar';
 import { type EventName, EVENTS } from 'chokidar/handler.js';
 import * as fs from 'fs-extra';
-import { CliIoHost } from './io-host';
+import { CliIoHost, suppressMessages } from './io-host';
 import type { Configuration } from './user-configuration';
 import { PROJECT_CONFIG } from './user-configuration';
-import type { ActionLessRequest, IoHelper } from '../../lib/api-private';
-import { asIoHelper, cfnApi, createIgnoreMatcher, IO, tagsForStack } from '../../lib/api-private';
-import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode, WorkGraph } from '../api';
+import type { ActionLessRequest, IMessageSpan, IoHelper } from '../../lib/api-private';
+import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration } from '../../lib/api-private';
+import type { AssetBuildNode, AssetPublishNode, ChangeCheck, Concurrency, MarkerNode, StackNode, Template, WorkGraph, WorkGraphActions } from '../api';
 import {
-  buildDestroyWorkGraph,
+  ChangeAllowance,
   CloudWatchLogEventMonitor,
   DEFAULT_TOOLKIT_STACK_NAME,
   DiffFormatter,
   findCloudWatchLogGroups,
+  findDestructiveChanges,
+  formatAllowedChange,
+  formatDestructiveChange,
   GarbageCollector,
+  parseAllowChange,
   removeNonImportResources,
   ResourceImporter,
   ResourceMigrator,
   StackSelectionStrategy,
   WorkGraphBuilder,
 } from '../api';
-import type { SdkProvider } from '../api/aws-auth';
+import type { SdkProvider, UserAgentMetadata } from '../api/aws-auth';
 import type { BootstrapEnvironmentOptions } from '../api/bootstrap';
 import { Bootstrapper } from '../api/bootstrap';
-import { ExpandStackSelection, ExtendedStackSelection, StackCollection } from '../api/cloud-assembly';
+import type { StackAssembly } from '../api/cloud-assembly';
+import { ALL_STACKS, ExpandStackSelection, mustMatch, selectAllTopLevel, selectExact, selectWithUpstream, StackCollection } from '../api/cloud-assembly';
 import { isChangeSetDeployment, isExecutingChangeSetDeployment, isNonExecutingChangeSetDeployment, toExecuteChangeSetDeployment } from '../api/deploy-private';
 import type { Deployments, SuccessfulDeployStackResult } from '../api/deployments';
 import { mappingsByEnvironment, parseMappingGroups } from '../api/refactor';
 import { type Tag } from '../api/tags';
 import { StackActivityProgress } from '../commands/deploy';
-import { listStacks } from '../commands/list-stacks';
+import { formatStackList } from '../commands/list-stacks';
 import type { FromScan, GenerateTemplateOutput } from '../commands/migrate';
 import {
   appendWarningsToReadme,
@@ -55,8 +61,8 @@ import {
   TemplateSourceOptions,
   writeMigrateJsonFile,
 } from '../commands/migrate';
-import type { CloudAssembly, CloudExecutable, StackSelector } from '../cxapp';
-import { DefaultSelection, environmentsFromDescriptors, globEnvironmentsFromStacks, looksLikeGlob } from '../cxapp';
+import type { CloudExecutable } from '../cxapp';
+import { environmentsFromDescriptors, globEnvironmentsFromStacks, looksLikeGlob } from '../cxapp';
 import {
   deserializeStructure,
   formatErrorMessage,
@@ -68,6 +74,7 @@ import {
 } from '../util';
 import { canCollectTelemetry } from './telemetry/collect-telemetry';
 import { cdkCliErrorName } from './telemetry/error';
+import type { EventResult } from './telemetry/messages';
 import { CLI_PRIVATE_SPAN } from './telemetry/messages';
 import type { ErrorDetails } from './telemetry/schema';
 import { FlagOperations } from '../commands/flags/operations';
@@ -211,6 +218,7 @@ export class CdkToolkit {
       'flags': true,
       'orphan': true,
       'refactor': true,
+      'validate': true,
     };
 
     this.toolkit = new InternalToolkit(props.sdkProvider, {
@@ -223,14 +231,41 @@ export class CdkToolkit {
     });
   }
 
+  @suppressMessages(
+    IO.CDK_TOOLKIT_I1001, // Starting Synthesis (trace)
+    IO.CDK_TOOLKIT_I1000, // ✨ Synthesis time (info)
+  )
   public async metadata(stackName: string, json: boolean) {
-    const stacks = await this.selectSingleStackByName(stackName);
-    await printSerializedObject(this.ioHost.asIoHelper(), stacks.firstStack.metadata ?? {}, json);
+    using _formatter = this.ioHost.once(
+      IO.CDK_TOOLKIT_I2901,
+      (msg) => ({
+        action: 'metadata',
+        message: serializeStructure(msg.data.stacks[0]?.metadata ?? {}, json),
+      }),
+    );
+
+    await this.toolkit.list(this.props.cloudExecutable, {
+      stacks: {
+        patterns: [stackName],
+        strategy: StackSelectionStrategy.PATTERN_MUST_MATCH_SINGLE,
+        expand: ExpandStackSelection.NONE,
+      },
+    });
   }
 
   public async acknowledge(noticeId: string) {
+    const issueNumber = Number(noticeId);
+    if (!Number.isInteger(issueNumber)) {
+      throw new ToolkitError(
+        'InvalidAcknowledgementId',
+        `Invalid notice ID '${noticeId}': 'cdk acknowledge' only accepts numeric notice IDs (e.g. 'cdk acknowledge 12345'). ` +
+        'Scoped construct warnings such as \'@aws-cdk/aws-ecs:minHealthyPercent\' are acknowledged in code with ' +
+        'Annotations.of(scope).acknowledgeWarning(\'<id>\').',
+      );
+    }
+
     const acks = new Set(this.props.configuration.context.get('acknowledged-issue-numbers') ?? []);
-    acks.add(Number(noticeId));
+    acks.add(issueNumber);
     this.props.configuration.context.set('acknowledged-issue-numbers', Array.from(acks));
     await this.props.configuration.saveContext();
   }
@@ -251,13 +286,22 @@ export class CdkToolkit {
   }
 
   public async diff(options: DiffOptions): Promise<number> {
-    const stacks = await this.selectStacksForDiff(options.stackNames, options.exclusively);
+    if (allowsChangesFor(options.allowChange, options.failOn)) {
+      return this.diffAllowingChanges(options);
+    }
+
+    const assembly = await this.assembly();
+    const stacks = await this.selectTopLevelOrMatchingStacks(assembly, options.stackNames, options.exclusively);
+    await this.validateStacks(stacks);
 
     const strict = !!options.strict;
     const contextLines = options.contextLines || 3;
     const quiet = options.quiet || false;
 
+    const failOn = options.failOn ?? RequireApproval.NEVER;
     let diffs = 0;
+    let hasBroadeningChanges = false;
+    const destructiveChanges: DestructiveChange[] = [];
     const parameterMap = buildParameterMap(options.parameters);
 
     if (options.templatePath !== undefined) {
@@ -292,6 +336,7 @@ export class CdkToolkit {
         const securityDiff = formatter.formatSecurityDiff({ quiet });
         // Warn, count, and display the diff only if the reported changes are broadening permissions
         if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
+          hasBroadeningChanges = true;
           await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
           await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
           diffs += securityDiff.numStacksWithChanges;
@@ -304,6 +349,13 @@ export class CdkToolkit {
         });
         diffs = diff.numStacksWithChanges;
         await this.ioHost.asIoHelper().defaults.info(diff.formattedDiff);
+        if (failOn === RequireApproval.BROADENING) {
+          hasBroadeningChanges = formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING;
+        }
+      }
+
+      if (failOn === RequireApproval.DESTRUCTIVE) {
+        destructiveChanges.push(...findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths));
       }
     } else {
       const allMappings = options.includeMoves
@@ -319,17 +371,19 @@ export class CdkToolkit {
         const currentTemplate = templateWithNestedStacks.deployedRootTemplate;
         const nestedStacks = templateWithNestedStacks.nestedStacks;
 
+        const environment = await this.props.deployments.resolveEnvironment(stack);
+
         const migrator = new ResourceMigrator({
           deployments: this.props.deployments,
           ioHelper: asIoHelper(this.ioHost, 'diff'),
         });
-        const resourcesToImport = await migrator.tryGetResources(await this.props.deployments.resolveEnvironment(stack));
+        const resourcesToImport = await migrator.tryGetResources(environment);
         if (resourcesToImport) {
           removeNonImportResources(stack);
         }
 
         const changeSet = (options.method !== 'template')
-          ? await this.tryCreateDiffChangeSet(stack, options, parameterMap, resourcesToImport, quiet)
+          ? (await this.tryCreateDiffChangeSet(stack, options, parameterMap, resourcesToImport, quiet, currentTemplate))?.changeSet
           : undefined;
 
         const mappings = allMappings.find(m =>
@@ -344,6 +398,8 @@ export class CdkToolkit {
             isImport: !!resourcesToImport,
             nestedStacks,
             mappings,
+            environment,
+            deployedStackProperties: templateWithNestedStacks.deployedStackProperties,
           },
         });
 
@@ -351,6 +407,7 @@ export class CdkToolkit {
           const securityDiff = formatter.formatSecurityDiff({ quiet });
           // Warn, count, and display the diff only if the reported changes are broadening permissions
           if (securityDiff.permissionChangeType === PermissionChangeType.BROADENING) {
+            hasBroadeningChanges = true;
             await this.ioHost.asIoHelper().defaults.warn('This deployment will make potentially sensitive changes according to your current security approval level.\nPlease confirm you intend to make the following modifications:\n');
             await this.ioHost.asIoHelper().defaults.info(securityDiff.formattedDiff);
             diffs += securityDiff.numStacksWithChanges;
@@ -363,13 +420,28 @@ export class CdkToolkit {
           });
           await this.ioHost.asIoHelper().defaults.info(diff.formattedDiff);
           diffs += diff.numStacksWithChanges;
+          if (failOn === RequireApproval.BROADENING
+            && formatter.formatSecurityDiff().permissionChangeType === PermissionChangeType.BROADENING) {
+            hasBroadeningChanges = true;
+          }
+        }
+
+        if (failOn === RequireApproval.DESTRUCTIVE) {
+          destructiveChanges.push(...findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths));
         }
       }
     }
 
     await this.ioHost.asIoHelper().defaults.info(format('\n✨  Number of stacks with differences: %s\n', diffs));
 
-    return diffs && options.fail ? 1 : 0;
+    if (destructiveChanges.length > 0) {
+      const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
+      await this.ioHost.asIoHelper().defaults.error(
+        `❌  Found ${destructiveChanges.length} destructive change(s) (--fail-on=destructive):\n${lines.join('\n')}\n`,
+      );
+    }
+
+    return diffFails(failOn, diffs, hasBroadeningChanges, destructiveChanges.length > 0) ? 1 : 0;
   }
 
   /**
@@ -382,6 +454,7 @@ export class CdkToolkit {
     parameterMap: { [name: string]: { [name: string]: string | undefined } },
     resourcesToImport: Awaited<ReturnType<ResourceMigrator['tryGetResources']>>,
     quiet: boolean,
+    deployedTemplate: Template,
   ) {
     try {
       // we don't actually need to know if the stack exists here
@@ -408,12 +481,13 @@ export class CdkToolkit {
       stack,
       uuid: randomUUID(),
       deployments: this.props.deployments,
-      willExecute: false,
       sdkProvider: this.props.sdkProvider,
       parameters: Object.assign({}, parameterMap['*'], parameterMap[stack.stackName]),
       resourcesToImport,
       importExistingResources: options.importExistingResources,
+      changeSetName: options.changeSetName,
       failOnError: options.method === 'change-set',
+      deployedTemplate,
     });
   }
 
@@ -432,6 +506,36 @@ export class CdkToolkit {
     const requireApproval = options.requireApproval ?? RequireApproval.BROADENING;
     this.ioHost.requireDeployApproval = requireApproval;
 
+    // toolkit-lib emits the approval request (I5060) without mentioning
+    // `--require-approval`. The CLI owns that flag, so it adds the framing here.
+    // Both deploy paths resolve through this host, so one listener covers both.
+    // Method-scoped (`using`): `deploy()` can run repeatedly (watch mode), and
+    // each run must register a rewrite for its own `requireApproval` value.
+    using _approvalFraming = this.ioHost.rewrite(IO.CDK_TOOLKIT_I5060, (msg) => {
+      const updateTypeText = requireApproval === RequireApproval.DESTRUCTIVE
+        ? 'destructive updates'
+        : msg.data.permissionChangeType !== PermissionChangeType.NONE
+          ? 'security-sensitive updates'
+          : 'updates';
+      // With `--method=execute-change-set`, toolkit-lib puts the diff in front of the question, so keep it
+      const motivationIndex = msg.data.motivation ? msg.message.lastIndexOf(msg.data.motivation) : -1;
+      const diff = motivationIndex > 0 ? msg.message.slice(0, motivationIndex) : '';
+      return `${diff}Stack includes ${updateTypeText} and "--require-approval" is set to '${requireApproval}'.\nDo you wish to deploy these changes?`;
+    });
+    // List the changes that `--allow-change` leaves out of the approval, before the host decides whether to ask
+    using _allowedChanges = this.ioHost.on(IO.CDK_TOOLKIT_I5060, async (msg) => {
+      const report = msg.data.checks ? allowedChangesReport(msg.data.checks, requireApproval) : undefined;
+      if (report) {
+        await this.ioHost.asIoHelper().defaults.info(report);
+      }
+      // List the destructive changes that need approval, the same as without `--allow-change`
+      const destructiveChanges = requireApproval === RequireApproval.DESTRUCTIVE ? msg.data.checks?.destructiveChanges ?? [] : [];
+      if (destructiveChanges.length > 0) {
+        const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
+        await this.ioHost.asIoHelper().defaults.warn(`Destructive changes:\n${lines.join('\n')}\n`);
+      }
+    });
+
     // execute-change-set is a new flow that we can just delegate to toolkit-lib
     if (options.deploymentMethod?.method === 'execute-change-set') {
       await this.toolkit.deploy(this.props.cloudExecutable, {
@@ -448,23 +552,22 @@ export class CdkToolkit {
         concurrency: options.concurrency,
         traceLogs: options.traceLogs,
         notificationArns: options.notificationArns,
+        rollbackConfiguration: options.rollbackConfiguration,
         tags: options.tags,
         outputsFile: options.outputsFile,
         assetParallelism: options.assetParallelism,
         assetBuildConcurrency: options.assetBuildConcurrency,
         assetBuildTime: options.assetBuildTime,
         parameters: undefined, // parameters are only set during change set creation, so this is explicitly unset because change set already exists
+        allowChange: allowsChangesFor(options.allowChange, requireApproval) ? options.allowChange : undefined,
       });
       return;
     }
 
     const startSynthTime = new Date().getTime();
-    const stackCollection = await this.selectStacksForDeploy(
-      options.selector,
-      options.exclusively,
-      options.cacheCloudAssembly,
-      options.ignoreNoStacks,
-    );
+    const assembly = await this.assembly(options.cacheCloudAssembly);
+    const stackCollection = await assembly.selectStacks(options.selector);
+    await this.validateStacks(stackCollection);
     const elapsedSynthTime = new Date().getTime() - startSynthTime;
     await this.ioHost.asIoHelper().defaults.info(`\n✨  Synthesis time: ${formatTime(elapsedSynthTime)}s\n`);
 
@@ -482,8 +585,6 @@ export class CdkToolkit {
       ...options,
     });
 
-    const parameterMap = buildParameterMap(options.parameters);
-
     if (options.deploymentMethod?.method === 'hotswap') {
       await this.ioHost.asIoHelper().defaults.warn(
         '⚠️ The --hotswap and --hotswap-fallback flags deliberately introduce CloudFormation drift to speed up deployments',
@@ -493,312 +594,18 @@ export class CdkToolkit {
 
     const stacks = stackCollection.stackArtifacts;
 
-    const stackOutputs: { [key: string]: any } = {};
-    const outputsFile = options.outputsFile;
-
-    const buildAsset = async (assetNode: AssetBuildNode) => {
-      await this.props.deployments.buildSingleAsset(
-        assetNode.assetManifestArtifact,
-        assetNode.assetManifest,
-        assetNode.asset,
-        {
-          stack: assetNode.parentStack,
-          roleArn: options.roleArn,
-          stackName: assetNode.parentStack.stackName,
-        },
-      );
-    };
-
-    const publishAsset = async (assetNode: AssetPublishNode) => {
-      await this.props.deployments.publishSingleAsset(assetNode.assetManifest, assetNode.asset, {
-        stack: assetNode.parentStack,
-        roleArn: options.roleArn,
-        stackName: assetNode.parentStack.stackName,
-        forcePublish: options.force,
-      });
-    };
-
-    const deployStack = async (stackNode: StackNode) => {
-      const stack = stackNode.stack;
-      if (stackCollection.stackCount !== 1) {
-        await this.ioHost.asIoHelper().defaults.info(chalk.bold(stack.displayName));
-      }
-
-      if (!stack.environment) {
-        // eslint-disable-next-line @stylistic/max-len
-        throw new ToolkitError(
-          'MissingEnvironment',
-          `Stack ${stack.displayName} does not define an environment, and AWS credentials could not be obtained from standard locations or no region was configured.`,
-        );
-      }
-
-      const resourceCount = Object.keys(stack.template.Resources || {}).length;
-      if (resourceCount === 0) {
-        // The generated stack has no resources
-        if (!(await this.props.deployments.stackExists({ stack }))) {
-          await this.ioHost.asIoHelper().defaults.warn('%s: stack has no resources, skipping deployment.', chalk.bold(stack.displayName));
-        } else {
-          await this.ioHost.asIoHelper().defaults.warn('%s: stack has no resources, deleting existing stack.', chalk.bold(stack.displayName));
-          await this.destroy({
-            selector: { patterns: [stack.hierarchicalId] },
-            exclusively: true,
-            force: true,
-            roleArn: options.roleArn,
-            fromDeploy: true,
-          });
-        }
-        return;
-      }
-
-      // Following are the same semantics we apply with respect to Notification ARNs (dictated by the SDK)
-      //
-      //  - undefined  =>  cdk ignores it, as if it wasn't supported (allows external management).
-      //  - []:        =>  cdk manages it, and the user wants to wipe it out.
-      //  - ['arn-1']  =>  cdk manages it, and the user wants to set it to ['arn-1'].
-      const notificationArns = (!!options.notificationArns || !!stack.notificationArns)
-        ? (options.notificationArns ?? []).concat(stack.notificationArns ?? [])
-        : undefined;
-
-      for (const notificationArn of notificationArns ?? []) {
-        if (!validateSnsTopicArn(notificationArn)) {
-          throw new ToolkitError('InvalidSnsTopicArn', `Notification arn ${notificationArn} is not a valid arn for an SNS topic`);
-        }
-      }
-
-      // Deploy options that are shared between change set creation and execution
-      const sharedDeployOptions = {
-        stack,
-        deployName: stack.stackName,
-        roleArn: options.roleArn,
-        toolkitStackName: options.toolkitStackName,
-        reuseAssets: options.reuseAssets,
-        tags: (options.tags?.length ? options.tags : tagsForStack(stack)),
-        forceDeployment: options.force,
-        parameters: Object.assign({}, parameterMap['*'], parameterMap[stack.stackName]),
-        usePreviousParameters: options.usePreviousParameters,
-        rollback: options.rollback,
-        notificationArns,
-        extraUserAgent: options.extraUserAgent,
-        assetParallelism: options.assetParallelism,
-      };
-
-      // When using change-set method, always create the change set upfront.
-      // This gives us an accurate diff for approval and avoids creating it twice.
-      // For non-executing deployments (prepare-change-set), this is the final result.
-      const prepareResult = isChangeSetDeployment(options.deploymentMethod)
-        ? await this.props.deployments.prepareStack({
-          ...sharedDeployOptions,
-          deploymentMethod: options.deploymentMethod,
-          cleanupOnNoOp: isExecutingChangeSetDeployment(options.deploymentMethod),
-        })
-        : undefined;
-
-      // Also skip the approval flow when the prepared change set is a no-op —
-      // there is nothing for the user to approve. Outputs, stack ARN, and
-      // timings are still emitted via the normal no-op deploy path below.
-      if (requireApproval !== RequireApproval.NEVER && !prepareResult?.noOp) {
-        const currentTemplate = await this.props.deployments.readCurrentTemplate(stack);
-        const formatter = new DiffFormatter({
-          templateInfo: {
-            oldTemplate: currentTemplate,
-            newTemplate: stack,
-            changeSet: prepareResult?.changeSet,
-          },
-        });
-        const securityDiff = formatter.formatSecurityDiff();
-        if (requiresApproval(requireApproval, securityDiff.permissionChangeType)) {
-          const hasSecurityChanges = securityDiff.permissionChangeType !== PermissionChangeType.NONE;
-          const motivation = hasSecurityChanges
-            ? '"--require-approval" is enabled and stack includes security-sensitive updates'
-            : `"--require-approval" is set to '${RequireApproval.ANYCHANGE}'`;
-          const diffOutput = hasSecurityChanges ? securityDiff.formattedDiff : formatter.formatStackDiff().formattedDiff;
-          await this.ioHost.asIoHelper().defaults.info(diffOutput);
-
-          try {
-            await askUserConfirmation(
-              this.ioHost,
-              IO.CDK_TOOLKIT_I5060.req(`${motivation}: Do you wish to deploy these changes?`, {
-                motivation,
-                concurrency,
-                permissionChangeType: securityDiff.permissionChangeType,
-                templateDiffs: formatter.diffs,
-              }),
-            );
-          } catch (e) {
-            if (prepareResult?.changeSet?.ChangeSetName) {
-              await this.props.deployments.cleanupChangeSet(stack, prepareResult.changeSet.ChangeSetName);
-            }
-            throw e;
-          }
-        }
-      }
-
-      const stackIndex = stacks.indexOf(stack) + 1;
-      await this.ioHost.asIoHelper().defaults.info(`${chalk.bold(stack.displayName)}: deploying... [${stackIndex}/${stackCollection.stackCount}]`);
-      const startDeployTime = new Date().getTime();
-
-      // There is already a startDeployTime constant, but that does not work with telemetry.
-      // We should integrate the two in the future
-      const deploySpan = await this.ioHost.asIoHelper().span(CLI_PRIVATE_SPAN.DEPLOY).begin({});
-      deploySpan.incCounter('resources', resourceCount);
-      let error: ErrorDetails | undefined;
-      let elapsedDeployTime = 0;
-      try {
-        // The prepare result is final if the change set was empty (noOp) or
-        // the deployment method is non-executing (prepare-change-set).
-        const prepareIsFinal = prepareResult && (prepareResult.noOp || isNonExecutingChangeSetDeployment(options.deploymentMethod));
-        let deployResult: SuccessfulDeployStackResult | undefined = prepareIsFinal ? prepareResult : undefined;
-
-        // Start with user config for rollback,
-        // but it might change if we encounter a failed state.
-        let rollback = options.rollback;
-
-        // We limit the loop to 2 iterations max as defensive programming.
-        // Should not be possible to happen.
-        let iteration = 0;
-        while (!deployResult) {
-          if (++iteration > 2) {
-            throw new ToolkitError('DeployLoopUnstable', 'This loop should have stabilized in 2 iterations, but didn\'t. If you are seeing this error, please report it at https://github.com/aws/aws-cdk/issues/new/choose');
-          }
-
-          const r = await this.props.deployments.deployStack({
-            ...sharedDeployOptions,
-            // On the first iteration, execute the prepared change set.
-            // On retries (after rollback), create a new change set since the old one is gone.
-            deploymentMethod: iteration === 1 && isExecutingChangeSetDeployment(options.deploymentMethod)
-              ? toExecuteChangeSetDeployment(options.deploymentMethod)
-              : options.deploymentMethod,
-            rollback,
-          });
-
-          switch (r.type) {
-            case 'did-deploy-stack':
-              deployResult = r;
-              break;
-
-            case 'failpaused-need-rollback-first': {
-              const motivation = r.reason === 'replacement'
-                ? `Stack is in a paused fail state (${r.status}) and change includes a replacement which cannot be deployed with "--no-rollback"`
-                : `Stack is in a paused fail state (${r.status}) and command line arguments do not include "--no-rollback"`;
-
-              if (options.force) {
-                await this.ioHost.asIoHelper().defaults.warn(`${motivation}. Rolling back first (--force).`);
-              } else {
-                await askUserConfirmation(
-                  this.ioHost,
-                  IO.CDK_TOOLKIT_I5050.req(`${motivation}. Roll back first and then proceed with deployment`, {
-                    motivation,
-                    concurrency,
-                  }),
-                );
-              }
-
-              // Perform a rollback
-              await this.rollback({
-                selector: { patterns: [stack.hierarchicalId] },
-                toolkitStackName: options.toolkitStackName,
-                force: options.force,
-              });
-
-              // Go around through the 'while' loop again but switch rollback to true.
-              rollback = true;
-              break;
-            }
-
-            case 'replacement-requires-rollback': {
-              const motivation = 'Change includes a replacement which cannot be deployed with "--no-rollback"';
-
-              if (options.force) {
-                await this.ioHost.asIoHelper().defaults.warn(`${motivation}. Proceeding with regular deployment (--force).`);
-              } else {
-                await askUserConfirmation(
-                  this.ioHost,
-                  IO.CDK_TOOLKIT_I5050.req(`${motivation}. Perform a regular deployment`, {
-                    concurrency,
-                    motivation,
-                  }),
-                );
-              }
-
-              // Go around through the 'while' loop again but switch rollback to true.
-              rollback = true;
-              break;
-            }
-
-            default:
-              throw new ToolkitError('UnexpectedDeployResult', `Unexpected result type from deployStack: ${JSON.stringify(r)}. If you are seeing this error, please report it at https://github.com/aws/aws-cdk/issues/new/choose`);
-          }
-        }
-
-        const message = deployResult.noOp
-          ? ' ✅  %s (no changes)'
-          : ' ✅  %s';
-
-        await this.ioHost.asIoHelper().defaults.info(chalk.green('\n' + message), stack.displayName);
-        elapsedDeployTime = new Date().getTime() - startDeployTime;
-        await this.ioHost.asIoHelper().defaults.info(`\n✨  Deployment time: ${formatTime(elapsedDeployTime)}s\n`);
-
-        if (Object.keys(deployResult.outputs).length > 0) {
-          await this.ioHost.asIoHelper().defaults.info('Outputs:');
-
-          stackOutputs[stack.stackName] = deployResult.outputs;
-        }
-
-        for (const name of Object.keys(deployResult.outputs).sort()) {
-          const value = deployResult.outputs[name];
-          await this.ioHost.asIoHelper().defaults.info(`${chalk.cyan(stack.id)}.${chalk.cyan(name)} = ${chalk.underline(chalk.cyan(value))}`);
-        }
-
-        await this.ioHost.asIoHelper().defaults.info('Stack ARN:');
-
-        await this.ioHost.asIoHelper().defaults.result(deployResult.stackArn);
-      } catch (e: any) {
-        // It has to be exactly this string because an integration test tests for
-        // "bold(stackname) failed: ResourceNotReady: <error>"
-        const code = ToolkitError.isToolkitError(e) ? e.name : 'DeployStackFailed'; // Formerly 'DeployFailed'
-        const newMessage = [`❌  ${chalk.bold(stack.stackName)} failed:`, ...(e.name ? [`${e.name}:`] : []), e.message].join(' ');
-        const wrappedError = new ToolkitError(code, newMessage);
-
-        error = {
-          name: cdkCliErrorName(wrappedError),
-        };
-
-        throw wrappedError;
-      } finally {
-        await deploySpan.end({ error });
-
-        if (options.cloudWatchLogMonitor) {
-          const foundLogGroupsResult = await findCloudWatchLogGroups(this.props.sdkProvider, asIoHelper(this.ioHost, 'deploy'), stack);
-          options.cloudWatchLogMonitor.addLogGroups(
-            foundLogGroupsResult.env,
-            foundLogGroupsResult.sdk,
-            foundLogGroupsResult.logGroupNames,
-          );
-        }
-        // If an outputs file has been specified, create the file path and write stack outputs to it once.
-        // Outputs are written after all stacks have been deployed. If a stack deployment fails,
-        // all of the outputs from successfully deployed stacks before the failure will still be written.
-        if (outputsFile) {
-          fs.ensureFileSync(outputsFile);
-          await fs.writeJson(outputsFile, stackOutputs, {
-            spaces: 2,
-            encoding: 'utf8',
-          });
-        }
-      }
-      await this.ioHost.asIoHelper().defaults.info(`\n✨  Total time: ${formatTime(elapsedSynthTime + elapsedDeployTime)}s\n`);
-    };
-
     const assetBuildTime = options.assetBuildTime ?? AssetBuildTime.ALL_BEFORE_DEPLOY;
     const prebuildAssets = assetBuildTime === AssetBuildTime.ALL_BEFORE_DEPLOY;
     const concurrency = options.concurrency || 1;
     if (concurrency > 1) {
-      // always force "events" progress output when we have concurrency
-      this.ioHost.stackProgress = StackActivityProgress.EVENTS;
+      // the "bar" progress output doesn't support concurrency, fall back to "events"
+      if (this.ioHost.stackProgress === StackActivityProgress.BAR) {
+        this.ioHost.stackProgress = StackActivityProgress.EVENTS;
+      }
 
       // ...but only warn if the user explicitly requested "bar" progress
-      if (options.progress && options.progress != StackActivityProgress.EVENTS) {
-        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag only supports --progress "events". Switching to "events".');
+      if (options.progress === StackActivityProgress.BAR) {
+        await this.ioHost.asIoHelper().defaults.warn('⚠️ The --concurrency flag does not support --progress "bar". Switching to "events".');
       }
     }
 
@@ -820,13 +627,162 @@ export class CdkToolkit {
       'stack': concurrency,
       'asset-build': (options.assetParallelism ?? true) ? options.assetBuildConcurrency ?? 1 : 1, // This will be CPU-bound/memory bound, mostly matters for Docker builds
       'asset-publish': (options.assetParallelism ?? true) ? 8 : 1, // This will be I/O-bound, 8 in parallel seems reasonable
+      'marker': 1,
     };
 
-    await workGraph.doParallel(graphConcurrency, {
-      deployStack,
-      buildAsset,
-      publishAsset,
+    const deploymentActions = new WorkGraphDeploymentActions(this.props.deployments, this.ioHost, this, {
+      roleArn: options.roleArn,
+      force: options.force,
+      stackCount: stackCollection.stackCount,
+      notificationArns: options.notificationArns,
+      rollbackConfiguration: options.rollbackConfiguration,
+      deploymentMethod: options.deploymentMethod,
+      toolkitStackName: this.toolkitStackName,
+      reuseAssets: options.reuseAssets,
+      tags: options.tags,
+      parameters: options.parameters,
+      usePreviousParameters: options.usePreviousParameters,
+      rollback: options.rollback,
+      concurrency,
+      requireApproval,
+      allowChange: allowsChangesFor(options.allowChange, requireApproval) ? new ChangeAllowance(options.allowChange!) : undefined,
+      assetParallelism: options.assetParallelism,
+      userAgentMetadata: options.userAgentMetadata,
+      cloudWatchLogMonitor: options.cloudWatchLogMonitor,
+      sdkProvider: this.props.sdkProvider,
+      express: options.express,
     });
+
+    const startDeployTime = Date.now();
+
+    await workGraph.doParallel(graphConcurrency, deploymentActions);
+
+    if (options.outputsFile) {
+      // If an outputs file has been specified, create the file path and write stack outputs to it once.
+      // Outputs are written after all stacks have been deployed. If a stack deployment fails,
+      // all of the outputs from successfully deployed stacks before the failure will still be written.
+      await deploymentActions.writeOutputs(options.outputsFile);
+    }
+
+    // Add a timer on the COMMAND span for the full deployment wait time (not the same as the sum of all DEPLOY
+    // spans because of parallelism).
+    this.ioHost.telemetry?.commandSpan?.addTimer('totalDeployTime', Date.now() - startDeployTime);
+
+    await this.ioHost.asIoHelper().defaults.info(`\n✨  Total time: ${formatTime(Date.now() - startSynthTime)}s\n`);
+  }
+
+  /**
+   * Diff with toolkit-lib, which leaves the changes that `--allow-change` allows out of the `--fail-on` check
+   */
+  @suppressMessages(
+    IO.CDK_TOOLKIT_I1001, // Starting Synthesis (trace)
+    IO.CDK_TOOLKIT_I1000, // ✨ Synthesis time (info)
+  )
+  private async diffAllowingChanges(options: DiffOptions): Promise<number> {
+    const failOn = options.failOn ?? RequireApproval.NEVER;
+    const check = changeCheckFor(failOn)!;
+    const unsupported = [
+      options.securityOnly && '--security-only',
+      options.quiet && '--quiet',
+      Object.keys(options.parameters ?? {}).some(name => name.includes(':')) && 'stack-specific --parameters',
+    ].filter(Boolean);
+    if (unsupported.length > 0 && (options.allowChangeFromCommandLine ?? []).length === 0) {
+      // Values in cdk.json are mostly meant for other commands, so do not fail the diff because of them
+      await this.ioHost.asIoHelper().defaults.warn(`"allowChange" in cdk.json is not applied to the diff with ${unsupported.join(' or ')} yet.`);
+      return this.diff({ ...options, allowChange: undefined });
+    }
+    if (unsupported.length > 0) {
+      throw new ToolkitError(
+        'AllowChangeUnsupportedOption',
+        `--allow-change cannot be used with ${unsupported.join(' or ')} yet: remove the values for the ${check} check from --allow-change (and "allowChange" in cdk.json), or do not use ${unsupported.join(' or ')}`,
+      );
+    }
+    if (options.templatePath !== undefined && options.importExistingResources) {
+      throw new ToolkitError(
+        'ImportWithTemplatePath',
+        'Can only use --import-existing-resources flag when comparing against deployed stacks.',
+      );
+    }
+
+    // Select and validate the stacks the same way as without `--allow-change`: toolkit-lib does not validate them for diffs
+    const assembly = await this.assembly();
+    const stacks = await this.selectTopLevelOrMatchingStacks(assembly, options.stackNames, options.exclusively);
+    await this.validateStacks(stacks);
+    if (stacks.stackCount === 0) {
+      await this.ioHost.asIoHelper().defaults.info(format('\n✨  Number of stacks with differences: %s\n', 0));
+      return 0;
+    }
+
+    const stackDiffs: StackDiff[] = [];
+    let unmatchedAllowChange: string[] = [];
+    // The CLI prints the diff at the info level, so keep that for the output of toolkit-lib
+    using _stackDiffs = this.ioHost.on(IO.CDK_TOOLKIT_I4002, (msg) => {
+      stackDiffs.push(msg.data);
+      // The message has its trailing whitespace trimmed, which the CLI keeps
+      return { level: 'info', message: msg.data.formattedDiff.diff };
+    });
+    using _result = this.ioHost.on(IO.CDK_TOOLKIT_I4001, (msg) => {
+      unmatchedAllowChange = msg.data.unmatchedAllowChange ?? [];
+      return { level: 'info', message: format('\n✨  Number of stacks with differences: %s\n', msg.data.numStacksWithChanges) };
+    });
+    // The CLI only shows broadening security changes on their own with `--security-only`. They are also in the diff.
+    using _broadeningWarning = this.ioHost.on(IO.CDK_TOOLKIT_W4003, () => ({ preventDefault: true }));
+    using _broadeningSecurityDiff = this.ioHost.on(IO.CDK_TOOLKIT_I4004, () => ({ preventDefault: true }));
+
+    const methodOptions = {
+      compareAgainstProcessedTemplate: options.compareAgainstProcessedTemplate,
+    };
+    await this.toolkit.diff(this.props.cloudExecutable, {
+      stacks: {
+        strategy: StackSelectionStrategy.PATTERN_MUST_MATCH,
+        patterns: stacks.stackArtifacts.map(stack => stack.hierarchicalId),
+        expand: ExpandStackSelection.NONE,
+      },
+      method: options.templatePath !== undefined
+        ? DiffMethod.LocalFile(options.templatePath)
+        : options.method === 'template'
+          ? DiffMethod.TemplateOnly(methodOptions)
+          : DiffMethod.ChangeSet({
+            ...methodOptions,
+            fallbackToTemplate: options.method !== 'change-set',
+            parameters: options.parameters,
+            changeSetName: options.changeSetName,
+            importExistingResources: options.importExistingResources,
+          }),
+      strict: options.strict,
+      contextLines: options.contextLines,
+      includeMoves: options.includeMoves,
+      allowChange: options.allowChange,
+    });
+
+    const checks = stackDiffs.flatMap(stackDiff => stackDiff.checks ? [stackDiff.checks] : []);
+    const allowed = checks.flatMap(c => allowedChangesFor(c.allowedChanges, check));
+    if (allowed.length > 0) {
+      await this.ioHost.asIoHelper().defaults.info(
+        `${allowed.length} change(s) allowed by --allow-change (--fail-on=${failOn}):\n${formatAllowedChanges(allowed)}\n`,
+      );
+    }
+    // Only warn about the values given on the command line: values in cdk.json can be meant for other stacks
+    const fromCommandLine = new Set(options.allowChangeFromCommandLine ?? []);
+    for (const value of unmatchedAllowChange.filter(v => fromCommandLine.has(v))) {
+      const hint = parseAllowChange(value).matchesType ? '' : " Construct paths start with the stack, as in 'MyStack/MyBucket'.";
+      await this.ioHost.asIoHelper().defaults.warn(`--allow-change '${value}' does not select any resource of the selected stacks.${hint}`);
+    }
+
+    const destructiveChanges = checks.flatMap(c => c.destructiveChanges);
+    if (failOn === RequireApproval.DESTRUCTIVE && destructiveChanges.length > 0) {
+      const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
+      await this.ioHost.asIoHelper().defaults.error(
+        `❌  Found ${destructiveChanges.length} destructive change(s) (--fail-on=destructive):\n${lines.join('\n')}\n`,
+      );
+    }
+
+    return diffFails(
+      failOn,
+      checks.filter(c => c.hasChanges).length,
+      checks.some(c => c.permissionChanges === PermissionChangeType.BROADENING),
+      destructiveChanges.length > 0,
+    ) ? 1 : 0;
   }
 
   /**
@@ -834,10 +790,7 @@ export class CdkToolkit {
    */
   public async drift(options: DriftOptions): Promise<number> {
     const driftResults = await this.toolkit.drift(this.props.cloudExecutable, {
-      stacks: {
-        patterns: options.selector.patterns,
-        strategy: options.selector.patterns.length > 0 ? StackSelectionStrategy.PATTERN_MATCH : StackSelectionStrategy.ALL_STACKS,
-      },
+      stacks: options.selector,
     });
 
     const totalDrifts = Object.values(driftResults).reduce((total, current) => total + (current.numResourcesWithDrift ?? 0), 0);
@@ -845,9 +798,71 @@ export class CdkToolkit {
   }
 
   /**
+   * Validate synthesized templates against policy rules
+   */
+  public async validate(options: CliValidateOptions): Promise<number | void> {
+    // Implicitly switch 'debug' mode to true; more stack traces = more useful.
+    this.props.cloudExecutable.switchOnDebugging();
+
+    // `watch` is a CLI-only flag; strip it before crossing into toolkit-lib so
+    // it does not leak into the library's validate action.
+    const { watch, ...validateOptions } = options;
+
+    if (watch) {
+      return this.validateWatch(validateOptions);
+    }
+
+    const result = await this.toolkit.validate(this.props.cloudExecutable, validateOptions);
+    return result.conclusion === 'failure' ? 1 : 0;
+  }
+
+  /**
+   * Continuously validate the project, re-synthesizing and re-validating on
+   * every file change. Never deploys.
+   *
+   * The files to observe are configured with the "watch" key of `cdk.json`,
+   * exactly like `cdk deploy --watch`.
+   */
+  private async validateWatch(options: ValidateOptions): Promise<void> {
+    const rootDir = path.dirname(path.resolve(PROJECT_CONFIG));
+
+    const watchSettings: { include?: string | string[]; exclude?: string | string[] } | undefined =
+      this.props.configuration.settings.get(['watch']);
+    if (!watchSettings) {
+      throw new ToolkitError(
+        'WatchConfigMissing',
+        "Cannot use '--watch' without specifying at least one directory to monitor. " +
+        'Make sure to add a "watch" key to your cdk.json',
+      );
+    }
+
+    const include = this.patternsArrayForWatch(watchSettings.include, {
+      defaultPattern: '**',
+      returnDefaultIfEmpty: true,
+    });
+    // Pass the user's excludes explicitly; toolkit-lib always appends the
+    // outdir, dot-file, and node_modules excludes on top of these.
+    const exclude = this.patternsArrayForWatch(watchSettings.exclude, {
+      defaultPattern: '',
+      returnDefaultIfEmpty: false,
+    });
+
+    const watcher = await this.toolkit.watchValidate(this.props.cloudExecutable.uncachedSource(), {
+      ...options,
+      watchDir: rootDir,
+      include,
+      exclude,
+    });
+    return watcher.waitForEnd();
+  }
+
+  /**
    * Diagnose errors
    */
   public async diagnose(options: DiagnoseOptions): Promise<number> {
+    // Implicitly switch 'debug' mode to true; more stack traces = more useful.
+    this.props.cloudExecutable.switchOnDebugging();
+
     const results = await this.toolkit.diagnose(this.props.cloudExecutable, options);
 
     if (results.stacks.some(s => s.result.type !== 'no-problem')) {
@@ -861,7 +876,9 @@ export class CdkToolkit {
    */
   public async rollback(options: RollbackOptions) {
     const startSynthTime = new Date().getTime();
-    const stackCollection = await this.selectStacksForDeploy(options.selector, true);
+    const assembly = await this.assembly();
+    const stackCollection = await assembly.selectStacks(options.selector);
+    await this.validateStacks(stackCollection);
     const elapsedSynthTime = new Date().getTime() - startSynthTime;
     await this.ioHost.asIoHelper().defaults.info(`\n✨  Synthesis time: ${formatTime(elapsedSynthTime)}s\n`);
 
@@ -988,10 +1005,13 @@ export class CdkToolkit {
       exclude: watchExcludes,
       rootDir,
     });
+    const outputsFile = options.outputsFile ? path.resolve(options.outputsFile) : undefined;
 
     chokidar
       .watch('.', {
-        ignored: shouldIgnore,
+        ignored: (filePath, stats) =>
+          path.resolve(rootDir, filePath) === outputsFile ||
+          shouldIgnore(filePath, stats),
         cwd: rootDir,
       })
       .on('ready', async () => {
@@ -1031,7 +1051,9 @@ export class CdkToolkit {
   }
 
   public async import(options: ImportOptions) {
-    const stacks = await this.selectStacksForDeploy(options.selector, true, true, false);
+    const assembly = await this.assembly();
+    const stacks = await assembly.selectStacks(options.selector);
+    await this.validateStacks(stacks);
 
     // set progress from options, this includes user and app config
     if (options.progress) {
@@ -1070,8 +1092,7 @@ export class CdkToolkit {
       await ioHelper.defaults.info(formattedDiff);
       const confirmed = await ioHelper.requestResponse(IO.CDK_TOOLKIT_I7010.req('Perform import?', { motivation: 'Confirm import with pending drift' }));
       if (!confirmed) {
-        await ioHelper.defaults.info('Import cancelled.');
-        return;
+        throw new AbortError('ImportAborted', 'Import cancelled');
       }
     }
 
@@ -1110,15 +1131,29 @@ export class CdkToolkit {
       return;
     }
 
+    // Following are the same semantics we apply with respect to Notification ARNs (dictated by the SDK)
+    //
+    //  - undefined  =>  cdk ignores it, as if it wasn't supported (allows external management).
+    //  - []:        =>  cdk manages it, and the user wants to wipe it out.
+    //  - ['arn-1']  =>  cdk manages it, and the user wants to set it to ['arn-1'].
+    const notificationArns = (!!options.notificationArns || !!stack.notificationArns)
+      ? (options.notificationArns ?? []).concat(stack.notificationArns ?? [])
+      : undefined;
+
+    for (const notificationArn of notificationArns ?? []) {
+      if (!validateSnsTopicArn(notificationArn)) {
+        throw new ToolkitError('InvalidSnsTopicArn', `Notification arn ${notificationArn} is not a valid arn for an SNS topic`);
+      }
+    }
+
     // Import the resources according to the given mapping
     await this.ioHost.asIoHelper().defaults.info('%s: importing resources into stack...', chalk.bold(stack.displayName));
-    const tags = tagsForStack(stack);
     await resourceImporter.importResourcesFromMap(actualImport, {
       roleArn: options.roleArn,
-      tags,
       deploymentMethod: options.deploymentMethod,
       usePreviousParameters: true,
       rollback: options.rollback,
+      notificationArns,
     });
 
     // Notify user of next steps
@@ -1139,7 +1174,9 @@ export class CdkToolkit {
         );
         if (deployNow) {
           await this.deploy({
-            selector: options.selector,
+            // The import selector is exact (no expansion); the follow-up deploy
+            // historically expands to upstream dependencies like a plain deploy.
+            selector: { ...options.selector, expand: ExpandStackSelection.UPSTREAM },
             toolkitStackName: options.toolkitStackName,
             roleArn: options.roleArn,
             deploymentMethod: options.deploymentMethod,
@@ -1161,90 +1198,61 @@ export class CdkToolkit {
     }
   }
 
+  // The destroy action runs through toolkit-lib.
+  // Suppress its new status messages to keep the output as it was before.
+  @suppressMessages(
+    IO.CDK_TOOLKIT_I1001, // Starting Synthesis (trace)
+    IO.CDK_TOOLKIT_I1000, // ✨ Synthesis time (info)
+    IO.CDK_TOOLKIT_I7101, // Starting Destroy (trace)
+    IO.CDK_TOOLKIT_I7001, // per-stack Destroy time (trace)
+    IO.CDK_TOOLKIT_I7000, // ✨ Destroy time (info)
+  )
   public async destroy(options: DestroyOptions) {
-    const ioHelper = this.ioHost.asIoHelper();
-
-    const stacks = await this.selectStacksForDestroy(options.selector, options.exclusively);
-
-    if (!options.force) {
-      const motivation = 'Destroying stacks is an irreversible action';
-      const question = `Are you sure you want to delete: ${chalk.blue(stacks.stackArtifacts.map((s) => s.hierarchicalId).join(', '))}`;
-      try {
-        await ioHelper.requestResponse(IO.CDK_TOOLKIT_I7010.req(question, { motivation }));
-      } catch (err: unknown) {
-        if (!ToolkitError.isToolkitError(err) || err.message != 'Aborted by user') {
-          throw err; // unexpected error
-        }
-        await ioHelper.notify(IO.CDK_TOOLKIT_E7010.msg(err.message));
-        return;
-      }
-    }
-
-    const concurrency = options.concurrency || 1;
+    // Keep the "deployed" wording when a destroy runs as part of a deploy.
     const action = options.fromDeploy ? 'deploy' : 'destroy';
-    let destroyCount = 0;
 
-    if (concurrency > 1) {
+    if ((options.concurrency || 1) > 1 && this.ioHost.stackProgress === StackActivityProgress.BAR) {
       this.ioHost.stackProgress = StackActivityProgress.EVENTS;
     }
 
-    const destroyStack = async (stackNode: StackNode) => {
-      const stack = stackNode.stack;
-      destroyCount++;
-      await ioHelper.defaults.info(chalk.green('%s: destroying... [%s/%s]'), chalk.blue(stack.displayName), destroyCount, stacks.stackCount);
-      try {
-        await this.props.deployments.destroyStack({
-          stack,
-          deployName: stack.stackName,
-          roleArn: options.roleArn,
-        });
-        await ioHelper.defaults.info(chalk.green(`\n ✅  %s: ${action}ed`), chalk.blue(stack.displayName));
-      } catch (e) {
-        await ioHelper.defaults.error(`\n ❌  %s: ${action} failed`, chalk.blue(stack.displayName), e);
-        throw e;
-      }
-    };
+    // The success line was `info` in the historical `cdk destroy`, not `result`.
+    using _successLevel = this.ioHost.on(IO.CDK_TOOLKIT_I7900, () => ({ level: 'info' })); // ✅ <stack>: destroyed
 
-    const workGraph = buildDestroyWorkGraph(stacks.stackArtifacts, ioHelper);
-    await workGraph.processStacks(concurrency, destroyStack);
+    // toolkit-lib logs a declined confirmation (E7010) and returns gracefully.
+    // The CLI surfaces a decline as a non-zero, soft exit instead: throwing from
+    // the listener both suppresses the log and aborts the command (the top-level
+    // renders `AbortError` as "Deletion cancelled").
+    using _declineAborts = this.ioHost.on(IO.CDK_TOOLKIT_E7010, () => {
+      throw new AbortError('DestroyAborted', 'Deletion cancelled');
+    });
+
+    using _forceConfirms = options.force ? this.ioHost.respondOnce(IO.CDK_TOOLKIT_I7010, true) : undefined;
+
+    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+    // @ts-ignore - `_destroyWithAction` is private; the CLI sets the action label.
+    await this.toolkit._destroyWithAction(this.props.cloudExecutable, action, {
+      stacks: options.selector,
+      roleArn: options.roleArn,
+      concurrency: options.concurrency,
+      express: options.express,
+    });
   }
 
+  // cdk ls stdout is the stack listing only. Suppress the info status lines synthesis emits next
+  // to it: the synth-time line (I1000) and the dependency-expansion note (I1002).
+  @suppressMessages(IO.CDK_TOOLKIT_I1000, IO.CDK_TOOLKIT_I1002)
   public async list(
     selectors: string[],
     options: { long?: boolean; json?: boolean; showDeps?: boolean } = {},
   ): Promise<number> {
-    const stacks = await listStacks(this, {
-      selectors: selectors,
+    // One-shot: disposes itself when the listing (I2901) is emitted; the
+    // `using` covers the case where `list` throws before that happens.
+    using _formatter = this.ioHost.rewriteOnce(IO.CDK_TOOLKIT_I2901, (msg) => formatStackList(msg.data.stacks, options));
+
+    await this.toolkit.list(this.props.cloudExecutable, {
+      stacks: selectors.length > 0 ? selectWithUpstream(...selectors) : undefined,
     });
 
-    if (options.long && options.showDeps) {
-      await printSerializedObject(this.ioHost.asIoHelper(), stacks, options.json ?? false);
-      return 0;
-    }
-
-    if (options.showDeps) {
-      const stackDeps = stacks.map(stack => ({
-        id: stack.id,
-        dependencies: stack.dependencies,
-      }));
-      await printSerializedObject(this.ioHost.asIoHelper(), stackDeps, options.json ?? false);
-      return 0;
-    }
-
-    if (options.long) {
-      const long = stacks.map(stack => ({
-        id: stack.id,
-        name: stack.name,
-        environment: stack.environment,
-      }));
-      await printSerializedObject(this.ioHost.asIoHelper(), long, options.json ?? false);
-      return 0;
-    }
-
-    // just print stack IDs
-    for (const stack of stacks) {
-      await this.ioHost.asIoHelper().defaults.result(stack.id);
-    }
     return 0; // exit-code
   }
 
@@ -1257,19 +1265,26 @@ export class CdkToolkit {
    * OUTPUT: If more than one stack ends up being selected, an output directory
    * should be supplied, where the templates will be written.
    */
-  public async synth(
-    stackNames: string[],
-    exclusively: boolean,
-    quiet: boolean,
-    autoValidate?: boolean,
-    json?: boolean,
-  ): Promise<any> {
-    const stacks = await this.selectStacksForDiff(stackNames, exclusively, autoValidate);
+  public async synth(options: SynthOptions): Promise<any> {
+    const stackNames = options.stackNames;
+    const exclusively = options.exclusively ?? false;
+    const quiet = options.quiet ?? false;
+    const autoValidate = options.autoValidate ?? false;
+    const json = options.json ?? false;
+
+    const assembly = await this.assembly();
+    const stacks = await this.selectTopLevelOrMatchingStacks(assembly, stackNames, exclusively);
+
+    const autoValidateStacks = autoValidate
+      ? assembly.selectStacksForValidation()
+      : new StackCollection(assembly, []);
+
+    await this.validateStacks(stacks.concat(autoValidateStacks));
 
     // if we have a single stack, print it to STDOUT
     if (stacks.stackCount === 1) {
       if (!quiet) {
-        await printSerializedObject(this.ioHost.asIoHelper(), obscureTemplate(stacks.firstStack.template), json ?? false);
+        await printSerializedObject(this.ioHost.asIoHelper(), obscureTemplate(stacks.firstStack.template), json);
       }
 
       // In CI mode, non-error messages go to stdout. When we just printed the
@@ -1290,6 +1305,46 @@ export class CdkToolkit {
 
     await displayFlagsMessage(this.ioHost.asIoHelper(), this.toolkit, this.props.cloudExecutable);
     return undefined;
+  }
+
+  /**
+   * Continuously synthesize the project, re-synthesizing on every file change.
+   * Never deploys, and never prints templates to stdout.
+   *
+   * The files to observe are configured with the "watch" key of `cdk.json`,
+   * exactly like `cdk deploy --watch`.
+   */
+  public async synthWatch(options: ToolkitSynthOptions): Promise<void> {
+    const rootDir = path.dirname(path.resolve(PROJECT_CONFIG));
+
+    const watchSettings: { include?: string | string[]; exclude?: string | string[] } | undefined =
+      this.props.configuration.settings.get(['watch']);
+    if (!watchSettings) {
+      throw new ToolkitError(
+        'WatchConfigMissing',
+        "Cannot use '--watch' without specifying at least one directory to monitor. " +
+        'Make sure to add a "watch" key to your cdk.json',
+      );
+    }
+
+    const include = this.patternsArrayForWatch(watchSettings.include, {
+      defaultPattern: '**',
+      returnDefaultIfEmpty: true,
+    });
+    // Pass the user's excludes explicitly; toolkit-lib always appends the
+    // outdir, dot-file, and node_modules excludes on top of these.
+    const exclude = this.patternsArrayForWatch(watchSettings.exclude, {
+      defaultPattern: '',
+      returnDefaultIfEmpty: false,
+    });
+
+    const watcher = await this.toolkit.watchSynth(this.props.cloudExecutable.uncachedSource(), {
+      ...options,
+      watchDir: rootDir,
+      include,
+      exclude,
+    });
+    return watcher.waitForEnd();
   }
 
   /**
@@ -1317,9 +1372,16 @@ export class CdkToolkit {
       try {
         const result = await bootstrapper.bootstrapEnvironment(environment, this.props.sdkProvider, options);
         const message = result.noOp
-          ? ' ✅  Environment %s bootstrapped (no changes).'
-          : ' ✅  Environment %s bootstrapped.';
+          ? '✅  Environment %s bootstrapped (no changes).'
+          : '✅  Environment %s bootstrapped.';
         await this.ioHost.asIoHelper().defaults.info(chalk.green(message), chalk.blue(environment.name));
+
+        if (options.express) {
+          const warning = formatExpressStabilizationWarning(result.stabilizingResources, 'bootstrap');
+          if (warning) {
+            await this.ioHost.asIoHelper().notify(IO.CDK_TOOLKIT_W9902.msg(warning));
+          }
+        }
       } catch (e) {
         await this.ioHost.asIoHelper().defaults.error(' ❌  Environment %s failed bootstrapping: %s', chalk.blue(environment.name), e);
         throw e;
@@ -1377,8 +1439,10 @@ export class CdkToolkit {
 
     // If there is an '--app' argument, select the environments from the app.
     if (this.props.cloudExecutable.hasApp) {
+      const assembly = await this.assembly();
+      const allStacks = await assembly.selectStacks(ALL_STACKS);
       environments.push(
-        ...(await globEnvironmentsFromStacks(await this.selectStacksForList([]), globSpecs, this.props.sdkProvider)),
+        ...(await globEnvironmentsFromStacks(allStacks, globSpecs, this.props.sdkProvider)),
       );
     }
 
@@ -1400,6 +1464,13 @@ export class CdkToolkit {
     try {
       // if neither fromPath nor fromStack is provided, generate a template using cloudformation
       const scanType = parseSourceOptions(options.fromPath, options.fromStack, options.stackName).source;
+      if (options.filter?.length && scanType !== TemplateSourceOptions.SCAN) {
+        const sourceOption = scanType === TemplateSourceOptions.STACK ? '--from-stack' : '--from-path';
+        throw new ToolkitError(
+          'MigrateFilterRequiresScan',
+          `--filter cannot be used with ${sourceOption}; remove --filter to migrate this source`,
+        );
+      }
       if (scanType == TemplateSourceOptions.SCAN) {
         generateTemplateOutput = await generateTemplate({
           stackName: options.stackName,
@@ -1450,7 +1521,14 @@ export class CdkToolkit {
       }
       const stack = generateStack(generateTemplateOutput.migrateJson.templateBody, options.stackName, language);
       await this.ioHost.asIoHelper().defaults.info(chalk.green(' ⏳  Generating CDK app for %s...'), chalk.blue(options.stackName));
-      await generateCdkApp(this.ioHost.asIoHelper(), options.stackName, stack!, language, options.outputPath, options.compress);
+      const generatedCodePath = await generateCdkApp(
+        this.ioHost.asIoHelper(),
+        options.stackName,
+        stack!,
+        language,
+        options.outputPath,
+        options.compress,
+      );
       if (generateTemplateOutput) {
         writeMigrateJsonFile(options.outputPath, options.stackName, generateTemplateOutput.migrateJson);
       }
@@ -1463,6 +1541,10 @@ export class CdkToolkit {
           generateTemplateOutput.resources!,
         );
       }
+      await this.ioHost.asIoHelper().defaults.warn(
+        ` ⚠️  The generated CDK code is based on the CloudFormation template or AWS resources you migrated. Review %s before running ${chalk.blueBright('cdk synth')} or ${chalk.blueBright('cdk deploy')}.`,
+        generatedCodePath,
+      );
     } catch (e) {
       await this.ioHost.asIoHelper().defaults.error(' ❌  Migrate failed for `%s`: %s', options.stackName, (e as Error).message);
       throw e;
@@ -1484,13 +1566,9 @@ export class CdkToolkit {
     }
 
     try {
-      const patterns = options.stacks?.patterns ?? [];
       await this.toolkit.refactor(this.props.cloudExecutable, {
         dryRun: options.dryRun,
-        stacks: {
-          patterns: patterns,
-          strategy: patterns.length > 0 ? StackSelectionStrategy.PATTERN_MATCH : StackSelectionStrategy.ALL_STACKS,
-        },
+        stacks: options.stacks ?? ALL_STACKS,
         force: options.force,
         additionalStackNames: options.additionalStackNames,
         overrides: readOverrides(options.overrideFile, options.revert),
@@ -1521,70 +1599,39 @@ export class CdkToolkit {
     }
   }
 
-  private async selectStacksForList(patterns: string[]) {
-    const assembly = await this.assembly();
-    const stacks = await assembly.selectStacks({ patterns }, { defaultBehavior: DefaultSelection.AllStacks });
-
-    // No validation
-
-    return stacks;
-  }
-
-  private async selectStacksForDeploy(
-    selector: StackSelector,
+  /**
+   * Select the stacks that `synth` and `diff` operate on
+   *
+   * With patterns: match them (failing if nothing matches), expanding to
+   * upstream dependencies unless `exclusively` is set. Without patterns: all
+   * top-level stacks, exactly — the historic default selection never expands
+   * to dependencies, regardless of `exclusively`. A stage-only app has no
+   * top-level stacks, which selects nothing and is not an error — but an app
+   * without any stacks at all still is. No single selection strategy covers
+   * this combination: `MAIN_ASSEMBLY` rejects stage-only apps (as
+   * `deploy --all` must keep doing) and `ALL_STACKS` would wrongly include
+   * the stacks inside stages.
+   */
+  private async selectTopLevelOrMatchingStacks(
+    assembly: StackAssembly,
+    patterns: string[],
     exclusively?: boolean,
-    cacheCloudAssembly?: boolean,
-    ignoreNoStacks?: boolean,
   ): Promise<StackCollection> {
-    const assembly = await this.assembly(cacheCloudAssembly);
-    const stacks = await assembly.selectStacks(selector, {
-      extend: exclusively ? ExtendedStackSelection.None : ExtendedStackSelection.Upstream,
-      defaultBehavior: DefaultSelection.OnlySingle,
-      ignoreNoStacks,
-    });
+    if (patterns.length > 0) {
+      return assembly.selectStacks(
+        mustMatch(exclusively ? selectExact(...patterns) : selectWithUpstream(...patterns)),
+      );
+    }
 
-    this.validateStacksSelected(stacks, selector.patterns);
-    await this.validateStacks(stacks);
+    if (assembly.cloudAssembly.stacks.length > 0) {
+      return assembly.selectStacks(selectAllTopLevel(ExpandStackSelection.NONE));
+    }
 
-    return stacks;
-  }
-
-  private async selectStacksForDiff(
-    stackNames: string[],
-    exclusively?: boolean,
-    autoValidate?: boolean,
-  ): Promise<StackCollection> {
-    const assembly = await this.assembly();
-
-    const selectedForDiff = await assembly.selectStacks(
-      { patterns: stackNames },
-      {
-        extend: exclusively ? ExtendedStackSelection.None : ExtendedStackSelection.Upstream,
-        defaultBehavior: DefaultSelection.MainAssembly,
-      },
-    );
-
-    const allStacks = await this.selectStacksForList([]);
-    const autoValidateStacks = autoValidate
-      ? allStacks.filter((art) => art.validateOnSynth ?? false)
-      : new StackCollection(assembly, []);
-
-    this.validateStacksSelected(selectedForDiff.concat(autoValidateStacks), stackNames);
-    await this.validateStacks(selectedForDiff.concat(autoValidateStacks));
-
-    return selectedForDiff;
-  }
-
-  private async selectStacksForDestroy(selector: StackSelector, exclusively?: boolean) {
-    const assembly = await this.assembly();
-    const stacks = await assembly.selectStacks(selector, {
-      extend: exclusively ? ExtendedStackSelection.None : ExtendedStackSelection.Downstream,
-      defaultBehavior: DefaultSelection.OnlySingle,
-    });
-
-    // No validation
-
-    return stacks;
+    // Stage-only app: nothing to select, which is not an error. An app
+    // without any stacks at all still is: this selection throws
+    // 'This app contains no stacks' in that case.
+    await assembly.selectStacks(ALL_STACKS);
+    return new StackCollection(assembly, []);
   }
 
   /**
@@ -1592,7 +1639,7 @@ export class CdkToolkit {
    */
   private async validateStacks(stacks: StackCollection) {
     const failAt = this.validateMetadataFailAt();
-    await stacks.validateMetadata(failAt, stackMetadataLogger(this.ioHost.asIoHelper(), this.props.verbose));
+    await stacks.reportValidationFailuresAndThrow(failAt, this.ioHost.asIoHelper());
   }
 
   private validateMetadataFailAt(): 'warn' | 'error' | 'none' {
@@ -1608,37 +1655,12 @@ export class CdkToolkit {
   }
 
   /**
-   * Validate that if a user specified a stack name there exists at least 1 stack selected
+   * Converts the toolkit's `CloudExecutable` into `StackAssembly`.
+   *
+   * @param cacheCloudAssembly - to cache the assembly, defaults to `true`
+   * @returns the converted `StackAssembly`
    */
-  private validateStacksSelected(stacks: StackCollection, stackNames: string[]) {
-    if (stackNames.length != 0 && stacks.stackCount == 0) {
-      throw new ToolkitError('NoStacksMatched', `No stacks match the name(s) ${stackNames}`);
-    }
-  }
-
-  /**
-   * Select a single stack by its name
-   */
-  private async selectSingleStackByName(stackName: string) {
-    const assembly = await this.assembly();
-
-    const stacks = await assembly.selectStacks(
-      { patterns: [stackName] },
-      {
-        extend: ExtendedStackSelection.None,
-        defaultBehavior: DefaultSelection.None,
-      },
-    );
-
-    // Could have been a glob so check that we evaluated to exactly one
-    if (stacks.stackCount > 1) {
-      throw new ToolkitError('MultipleStacksMatched', `This command requires exactly one stack and we matched more than one: ${stacks.stackIds}`);
-    }
-
-    return assembly.stackById(stacks.firstStack.id);
-  }
-
-  public assembly(cacheCloudAssembly?: boolean): Promise<CloudAssembly> {
+  public assembly(cacheCloudAssembly: boolean = true): Promise<StackAssembly> {
     return this.props.cloudExecutable.synthesize(cacheCloudAssembly);
   }
 
@@ -1663,14 +1685,14 @@ export class CdkToolkit {
       watch: false,
       cloudWatchLogMonitor,
       cacheCloudAssembly: false,
-      extraUserAgent: `cdk-watch/hotswap-${options.deploymentMethod?.method === 'hotswap' ? 'on' : 'off'}`,
+      userAgentMetadata: [{ key: 'watch', value: `hotswap-${options.deploymentMethod?.method === 'hotswap' ? 'on' : 'off'}` }],
       concurrency: options.concurrency,
     };
 
     try {
       await this.deploy(deployOptions);
-    } catch {
-      // just continue - deploy will show the error
+    } catch (e) {
+      await this.ioHost.asIoHelper().defaults.error(formatErrorMessage(e));
     }
   }
 
@@ -1691,6 +1713,44 @@ export class CdkToolkit {
  */
 async function printSerializedObject(ioHelper: IoHelper, obj: any, json: boolean) {
   await ioHelper.defaults.result(serializeStructure(obj, json));
+}
+
+/**
+ * Options for the synth command
+ */
+export interface SynthOptions {
+  /**
+   * Stack names to synthesize
+   */
+  readonly stackNames: string[];
+
+  /**
+   * Only select the given stacks, without expanding to their upstream dependencies
+   *
+   * @default false
+   */
+  readonly exclusively?: boolean;
+
+  /**
+   * Do not print the template to stdout
+   *
+   * @default false
+   */
+  readonly quiet?: boolean;
+
+  /**
+   * Additionally validate stacks that have the `validateOnSynth` flag set
+   *
+   * @default false
+   */
+  readonly autoValidate?: boolean;
+
+  /**
+   * Print the template as JSON instead of YAML
+   *
+   * @default false
+   */
+  readonly json?: boolean;
 }
 
 /**
@@ -1738,11 +1798,30 @@ export interface DiffOptions {
   readonly contextLines?: number;
 
   /**
-   * Whether to fail with exit code 1 in case of diff
+   * Which kind of change makes the diff fail with exit code 1
    *
-   * @default false
+   * - `any-change`: any difference
+   * - `broadening`: a change that broadens security permissions
+   * - `destructive`: a change that replaces, deletes or orphans an existing resource
+   * - `never`: the diff never fails
+   *
+   * @default RequireApproval.NEVER
    */
-  readonly fail?: boolean;
+  readonly failOn?: RequireApproval;
+
+  /**
+   * Changes to leave out of the `--fail-on` check, as `[CHECKS=]RESOURCE[#PROPERTY]` values
+   *
+   * @default - no changes are allowed
+   */
+  readonly allowChange?: string[];
+
+  /**
+   * The values of `allowChange` that were given on the command line, to warn about if they do not select any resource
+   *
+   * @default - no warnings
+   */
+  readonly allowChangeFromCommandLine?: string[];
 
   /**
    * Only run diff on broadened security changes
@@ -1781,6 +1860,15 @@ export interface DiffOptions {
    * @default 'auto'
    */
   readonly method?: 'auto' | 'change-set' | 'template';
+
+  /**
+   * Name of the CloudFormation change set to create when computing the diff
+   *
+   * Only used if the method is not 'template'.
+   *
+   * @default 'cdk-diff-change-set-<uuid>'
+   */
+  readonly changeSetName?: string;
 
   /**
    * Whether or not the change set imports resources that already exist.
@@ -1836,13 +1924,24 @@ interface CfnDeployOptions {
   readonly rollback?: boolean;
 }
 
-interface WatchOptions extends Omit<CfnDeployOptions, 'execute'> {
+/**
+ * Options for the validate command
+ */
+export interface CliValidateOptions extends ValidateOptions {
   /**
-   * Only select the given stack
+   * Continuously observe the project files, and re-validate automatically when changes are detected
    *
    * @default false
    */
-  exclusively?: boolean;
+  readonly watch?: boolean;
+}
+
+interface WatchOptions extends Omit<CfnDeployOptions, 'execute'> {
+  /**
+   * Path to file where stack outputs will be written after a successful deploy as JSON
+   * @default - Outputs are not written to any file
+   */
+  outputsFile?: string;
 
   /**
    * Reuse the assets with the given asset IDs
@@ -1856,11 +1955,11 @@ interface WatchOptions extends Omit<CfnDeployOptions, 'execute'> {
   force?: boolean;
 
   /**
-   * The extra string to append to the User-Agent header when performing AWS SDK calls.
+   * Additional User-Agent tokens to send when performing AWS SDK calls.
    *
-   * @default - nothing extra is appended to the User-Agent header
+   * @default - no additional tokens
    */
-  readonly extraUserAgent?: string;
+  readonly userAgentMetadata?: UserAgentMetadata[];
 
   /**
    * Whether to show CloudWatch logs for hotswapped resources
@@ -1886,11 +1985,25 @@ export interface DeployOptions extends CfnDeployOptions, WatchOptions {
   notificationArns?: string[];
 
   /**
+   * CloudFormation rollback triggers to monitor during the deployment
+   *
+   * @default - Rollback configuration is not managed by CDK
+   */
+  rollbackConfiguration?: RollbackConfiguration;
+
+  /**
    * What kind of security changes require approval
    *
    * @default RequireApproval.Broadening
    */
   requireApproval?: RequireApproval;
+
+  /**
+   * Changes to leave out of the `--require-approval` check, as `[CHECKS=]RESOURCE[#PROPERTY]` values
+   *
+   * @default - no changes are allowed
+   */
+  readonly allowChange?: string[];
 
   /**
    * Tags to pass to CloudFormation for deployment
@@ -1911,12 +2024,6 @@ export interface DeployOptions extends CfnDeployOptions, WatchOptions {
    * @default true
    */
   usePreviousParameters?: boolean;
-
-  /**
-   * Path to file where stack outputs will be written after a successful deploy as JSON
-   * @default - Outputs are not written to any file
-   */
-  outputsFile?: string;
 
   /**
    * Whether we are on a CI system
@@ -1985,11 +2092,9 @@ export interface DeployOptions extends CfnDeployOptions, WatchOptions {
   readonly assetBuildTime?: AssetBuildTime;
 
   /**
-   * Whether to deploy if the app contains no stacks.
-   *
-   * @default false
+   * Whether to use CloudFormation express mode for the current deployment
    */
-  readonly ignoreNoStacks?: boolean;
+  readonly express?: boolean;
 }
 
 export interface RollbackOptions {
@@ -2042,6 +2147,19 @@ export interface OrphanOptions {
 
 export interface ImportOptions extends CfnDeployOptions {
   /**
+   * ARNs of SNS topics that CloudFormation will notify with stack related events.
+   *
+   * The following semantics apply (dictated by the SDK):
+   *
+   *  - undefined  =>  cdk ignores it, as if it wasn't supported (allows external management).
+   *  - []:        =>  cdk manages it, and the user wants to wipe it out.
+   *  - ['arn-1']  =>  cdk manages it, and the user wants to set it to ['arn-1'].
+   *
+   * @default - No notifications
+   */
+  readonly notificationArns?: string[];
+
+  /**
    * Build a physical resource mapping and write it to the given file, without performing the actual import operation
    *
    * @default - No file
@@ -2078,11 +2196,6 @@ export interface DestroyOptions {
   selector: StackSelector;
 
   /**
-   * Whether to exclude stacks that depend on the stacks to be deleted
-   */
-  exclusively: boolean;
-
-  /**
    * Whether to skip prompting for confirmation
    */
   force: boolean;
@@ -2101,6 +2214,11 @@ export interface DestroyOptions {
    * Maximum number of simultaneous destroys (dependency permitting) to execute.
    */
   concurrency?: number;
+
+  /**
+   * Whether to use CloudFormation express mode to delete the stack(s)
+   */
+  express?: boolean;
 }
 
 /**
@@ -2332,9 +2450,15 @@ function buildParameterMap(
 async function askUserConfirmation(
   ioHost: CliIoHost,
   req: ActionLessRequest<ConfirmationRequest, boolean>,
+  abortErrorCode: string,
+  abortMessage: string,
 ) {
   await ioHost.withCorkedLogging(async () => {
-    await ioHost.asIoHelper().requestResponse(req);
+    // The IoHost returns the answer rather than aborting; abort here on decline.
+    const confirmed = await ioHost.asIoHelper().requestResponse(req);
+    if (!confirmed) {
+      throw new AbortError(abortErrorCode, abortMessage);
+    }
   });
 }
 
@@ -2363,38 +2487,553 @@ export async function displayFlagsMessage(ioHost: IoHelper, toolkit: InternalToo
   }
 }
 
+interface WorkGraphDeploymentActionsOptions {
+  readonly roleArn?: string;
+  readonly force?: boolean;
+  readonly stackCount?: number;
+  readonly notificationArns?: string[];
+  readonly rollbackConfiguration?: RollbackConfiguration;
+  readonly deploymentMethod?: DeploymentMethod;
+  readonly toolkitStackName?: string;
+  readonly reuseAssets?: string[];
+  readonly tags?: Tag[];
+  readonly parameters?: { [name: string]: string | undefined };
+  readonly usePreviousParameters?: boolean;
+  readonly rollback?: boolean;
+  readonly userAgentMetadata?: UserAgentMetadata[];
+  readonly assetParallelism?: boolean;
+  readonly requireApproval: RequireApproval;
+  /**
+   * The `--allow-change` values, when they apply to the check of `requireApproval`
+   */
+  readonly allowChange?: ChangeAllowance;
+  readonly concurrency: number;
+  readonly cloudWatchLogMonitor?: CloudWatchLogEventMonitor;
+  readonly sdkProvider: SdkProvider;
+  readonly express?: boolean;
+}
+
 /**
- * Logger for processing stack metadata
+ * This class implements the callbacks for the parallel work graph executions.
+ *
+ * All this code used to be inlined into CdkToolkit#deploy(), but it was getting
+ * too much to live in there.
  */
-function stackMetadataLogger(ioHelper: IoHelper, verbose?: boolean): (level: 'info' | 'error' | 'warn', msg: cxapi.SynthesisMessage) => Promise<void> {
-  const makeLogger = (level: string): [logger: (m: string) => void, prefix: string] => {
-    switch (level) {
-      case 'error':
-        return [(m) => ioHelper.defaults.error(m), 'Error'];
-      case 'warn':
-        return [(m) => ioHelper.defaults.warn(m), 'Warning'];
-      default:
-        return [(m) => ioHelper.defaults.info(m), 'Info'];
-    }
-  };
+class WorkGraphDeploymentActions implements WorkGraphActions {
+  private readonly stackOutputs: { [key: string]: any } = {};
+  private readonly assetSpans: Record<string, IMessageSpan<EventResult>> = {};
+  private stackCounter = 1;
 
-  return async (level, msg) => {
-    const [logFn, prefix] = makeLogger(level);
-    await logFn(`[${prefix} at ${msg.id}] ${msg.entry.data}`);
+  constructor(
+    private readonly deployments: Deployments,
+    private readonly ioHost: CliIoHost,
+    private readonly stackOperations: Pick<CdkToolkit, 'destroy' | 'rollback'>,
+    private readonly options: WorkGraphDeploymentActionsOptions,
+  ) {
+  }
 
-    if (verbose && msg.entry.trace) {
-      logFn(`  ${msg.entry.trace.join('\n  ')}`);
+  public async marker(markerNode: MarkerNode) {
+    // For assets, emit IoHost messages that have been defined to start and end asset spans, which will lead to events in telemetry.
+    switch (markerNode.marker.type) {
+      case 'start-asset': {
+        const assetSpan = await this.obtainSpan(markerNode.marker.asset);
+
+        // Count the asset type, both on the asset-specific span and on the global COMMAND span.
+        if (markerNode.marker.asset.type === 'file') {
+          this.ioHost.telemetry?.commandSpan?.incCounter('fileAsset');
+          assetSpan.incCounter('fileAsset');
+        } else if (markerNode.marker.asset.type === 'docker') {
+          this.ioHost.telemetry?.commandSpan?.incCounter('dockerAsset');
+          assetSpan.incCounter('dockerAsset');
+        }
+
+        break;
+      }
+      case 'end-asset': {
+        const assetSpan = await this.obtainSpan(markerNode.marker.asset);
+        await assetSpan.end({});
+        break;
+      }
     }
-  };
+  }
+
+  private async obtainSpan(assetEntry: IManifestEntry): Promise<IMessageSpan<EventResult>> {
+    const span = this.assetSpans[assetEntry.id.assetId];
+    if (span) {
+      return span;
+    }
+    const assetSpan = await this.ioHost.asIoHelper().span(CLI_PRIVATE_SPAN.ASSET).begin({});
+    this.assetSpans[assetEntry.id.assetId] = assetSpan;
+    return assetSpan;
+  }
+
+  public async buildAsset(assetNode: AssetBuildNode) {
+    // Measure asset build time. Both on the global COMMAND span as well as on the asset-specific span.
+    // (parallelism may cause SUM(buildAssetST) >= totalDeployTime) on the COMMAND span, indicate with [S]ub[T]ask suffix).
+    using _invokeTimer = this.ioHost.telemetry?.commandSpan?.startTimer('buildAssetST');
+    using _assetTimer = (await this.obtainSpan(assetNode.asset)).startTimer('buildAsset');
+
+    await this.deployments.buildSingleAsset(
+      assetNode.assetManifestArtifact,
+      assetNode.assetManifest,
+      assetNode.asset,
+      {
+        stack: assetNode.parentStack,
+        roleArn: this.options.roleArn,
+        stackName: assetNode.parentStack.stackName,
+      },
+    );
+  }
+
+  public async publishAsset(assetNode: AssetPublishNode) {
+    // Measure asset publish time. Both on the global COMMAND span as well as on the asset-specific span.
+    // (parallelism may cause SUM(publishAssetST) >= totalDeployTime) on the COMMAND span, indicate with [S]ub[T]ask suffix).
+    using _invokeTimer = this.ioHost.telemetry?.commandSpan?.startTimer('publishAssetST');
+    using _assetTimer = (await this.obtainSpan(assetNode.asset)).startTimer('publishAsset');
+
+    await this.deployments.publishSingleAsset(assetNode.assetManifest, assetNode.asset, {
+      stack: assetNode.parentStack,
+      roleArn: this.options.roleArn,
+      stackName: assetNode.parentStack.stackName,
+      forcePublish: this.options.force,
+    });
+  }
+
+  public async deployStack(stackNode: StackNode) {
+    // Counter for totalDeployedStacks, to match 'totalDeployTime' timer on the COMMAND span.
+    this.ioHost.telemetry?.commandSpan?.incCounter('totalDeployedStacks');
+
+    const stack = stackNode.stack;
+    if (this.options.stackCount !== 1) {
+      await this.ioHost.asIoHelper().defaults.info(chalk.bold(stack.displayName));
+    }
+
+    if (!stack.environment) {
+      // eslint-disable-next-line @stylistic/max-len
+      throw new ToolkitError(
+        'MissingEnvironment',
+        `Stack ${stack.displayName} does not define an environment, and AWS credentials could not be obtained from standard locations or no region was configured.`,
+      );
+    }
+
+    const resourceCount = Object.keys(stack.template.Resources || {}).length;
+    if (resourceCount === 0) {
+      // The generated stack has no resources
+      if (!(await this.deployments.stackExists({ stack }))) {
+        await this.ioHost.asIoHelper().defaults.warn('%s: stack has no resources, skipping deployment.', chalk.bold(stack.displayName));
+      } else {
+        await this.ioHost.asIoHelper().defaults.warn('%s: stack has no resources, deleting existing stack.', chalk.bold(stack.displayName));
+        await this.stackOperations.destroy({
+          selector: selectExact(stack.hierarchicalId),
+          force: true,
+          roleArn: this.options.roleArn,
+          fromDeploy: true,
+        });
+      }
+      return;
+    }
+
+    // Following are the same semantics we apply with respect to Notification ARNs (dictated by the SDK)
+    //
+    //  - undefined  =>  cdk ignores it, as if it wasn't supported (allows external management).
+    //  - []:        =>  cdk manages it, and the user wants to wipe it out.
+    //  - ['arn-1']  =>  cdk manages it, and the user wants to set it to ['arn-1'].
+    const notificationArns = (!!this.options.notificationArns || !!stack.notificationArns)
+      ? (this.options.notificationArns ?? []).concat(stack.notificationArns ?? [])
+      : undefined;
+
+    for (const notificationArn of notificationArns ?? []) {
+      if (!validateSnsTopicArn(notificationArn)) {
+        throw new ToolkitError('InvalidSnsTopicArn', `Notification arn ${notificationArn} is not a valid arn for an SNS topic`);
+      }
+    }
+
+    // Validate and convert the rollback configuration to the shape CloudFormation expects.
+    // Undefined leaves any existing rollback triggers on the stack untouched.
+    const rollbackConfiguration = toCloudFormationRollbackConfiguration(this.options.rollbackConfiguration);
+
+    const parameterMap = buildParameterMap(this.options.parameters);
+
+    // Deploy options that are shared between change set creation and execution
+    const sharedDeployOptions = {
+      stack,
+      deployName: stack.stackName,
+      roleArn: this.options.roleArn,
+      toolkitStackName: this.options.toolkitStackName,
+      reuseAssets: this.options.reuseAssets,
+      tags: (this.options.tags?.length ? this.options.tags : tagsForStack(stack)),
+      forceDeployment: this.options.force,
+      parameters: Object.assign({}, parameterMap['*'], parameterMap[stack.stackName]),
+      usePreviousParameters: this.options.usePreviousParameters,
+      rollback: this.options.rollback,
+      notificationArns,
+      rollbackConfiguration,
+      userAgentMetadata: this.options.userAgentMetadata,
+      assetParallelism: this.options.assetParallelism,
+      express: this.options.express,
+    };
+
+    // When using change-set method, always create the change set upfront.
+    // This gives us an accurate diff for approval and avoids creating it twice.
+    // For non-executing deployments (prepare-change-set), this is the final result.
+    const prepareResult = isChangeSetDeployment(this.options.deploymentMethod)
+      ? await this.deployments.prepareStack({
+        ...sharedDeployOptions,
+        deploymentMethod: this.options.deploymentMethod,
+        willExecuteChangeSet: isExecutingChangeSetDeployment(this.options.deploymentMethod),
+      })
+      : undefined;
+
+    // Also skip the approval flow when the prepared change set is a no-op —
+    // there is nothing for the user to approve. Outputs, stack ARN, and
+    // timings are still emitted via the normal no-op deploy path below.
+    if (this.options.requireApproval !== RequireApproval.NEVER && !prepareResult?.noOp) {
+      const isDestructiveApproval = this.options.requireApproval === RequireApproval.DESTRUCTIVE;
+      const allowChange = this.options.allowChange;
+      // Destructive changes can be in nested stacks too, so read their templates when they decide the approval.
+      // With `--allow-change` for any-change, a stack with nested stacks needs approval, so read them to find out.
+      const readNestedStacks = isDestructiveApproval || this.options.requireApproval === RequireApproval.ANYCHANGE && allowChange !== undefined;
+      const { deployedRootTemplate, nestedStacks } = readNestedStacks
+        ? await this.deployments.readCurrentTemplateWithNestedStacks(stack)
+        : { deployedRootTemplate: await this.deployments.readCurrentTemplate(stack), nestedStacks: undefined };
+      const formatter = new DiffFormatter({
+        templateInfo: {
+          oldTemplate: deployedRootTemplate,
+          newTemplate: stack,
+          changeSet: prepareResult?.changeSet,
+          nestedStacks,
+        },
+        allowChange,
+      });
+      const securityDiff = formatter.formatSecurityDiff();
+      // Formatting the stack diff leaves out changes that are likely mangled non-ASCII characters,
+      // so do that before looking for destructive changes when they decide the approval
+      const stackDiff = isDestructiveApproval || allowChange ? formatter.formatStackDiff() : undefined;
+      // toolkit-lib leaves the changes allowed by `--allow-change` out of the checks
+      const checks = allowChange ? formatter.checkDeployResults(stackDiff!) : undefined;
+      const destructiveChanges = findDestructiveChanges(formatter.displayedDiffs, formatter.constructPaths);
+      const needsApproval = requiresApproval(
+        this.options.requireApproval,
+        checks?.permissionChanges ?? securityDiff.permissionChangeType,
+        (checks?.destructiveChanges ?? destructiveChanges).length > 0,
+        checks?.hasChanges ?? true,
+      );
+      // When approval is needed, the I5060 listener registered in `deploy()` lists the allowed changes from the request
+      const report = checks && !needsApproval ? allowedChangesReport(checks, this.options.requireApproval) : undefined;
+      if (report) {
+        await this.ioHost.asIoHelper().defaults.info(`${chalk.bold(stack.displayName)}: ${report}`);
+      }
+      if (needsApproval) {
+        const hasSecurityChanges = securityDiff.permissionChangeType !== PermissionChangeType.NONE;
+        // Bare-fact motivation. The I5060 listener registered in `deploy()` adds
+        // the `--require-approval` framing for terminal users.
+        const motivation = isDestructiveApproval
+          ? 'Stack includes destructive updates'
+          : hasSecurityChanges
+            ? 'Stack includes security-sensitive updates'
+            : 'Stack includes updates';
+        const diffOutput = hasSecurityChanges && !isDestructiveApproval
+          ? securityDiff.formattedDiff
+          : (stackDiff ?? formatter.formatStackDiff()).formattedDiff;
+        await this.ioHost.asIoHelper().defaults.info(diffOutput);
+        // With `--allow-change`, the I5060 listener lists the destructive changes that are not allowed
+        if (isDestructiveApproval && !checks) {
+          const lines = destructiveChanges.map(c => `  ${formatDestructiveChange(c)}`);
+          await this.ioHost.asIoHelper().defaults.warn(`Destructive changes:\n${lines.join('\n')}\n`);
+        }
+
+        try {
+          await askUserConfirmation(
+            this.ioHost,
+            IO.CDK_TOOLKIT_I5060.req(`${motivation}. Do you wish to deploy these changes?`, {
+              motivation,
+              concurrency: this.options.concurrency,
+              permissionChangeType: securityDiff.permissionChangeType,
+              templateDiffs: formatter.diffs,
+              destructiveChanges,
+              checks,
+            }),
+            'DeployAborted',
+            'Deployment cancelled',
+          );
+        } catch (e) {
+          if (prepareResult?.changeSet?.ChangeSetName) {
+            await this.deployments.cleanupChangeSet(stack, prepareResult.changeSet.ChangeSetName);
+          }
+          throw e;
+        }
+      }
+    }
+
+    const stackIndex = this.stackCounter++;
+    await this.ioHost.asIoHelper().defaults.info(`${chalk.bold(stack.displayName)}: deploying... [${stackIndex}/${this.options.stackCount}]`);
+    const startDeployTime = new Date().getTime();
+
+    // There is already a startDeployTime constant, but that does not work with telemetry.
+    // We should integrate the two in the future
+    const deploySpan = await this.ioHost.asIoHelper().span(CLI_PRIVATE_SPAN.DEPLOY).begin({});
+    deploySpan.incCounter('resources', resourceCount);
+    this.ioHost.telemetry?.commandSpan?.incCounter('totalDeployedResources', resourceCount);
+    let error: ErrorDetails | undefined;
+    let elapsedDeployTime = 0;
+    try {
+      // The prepare result is final if the change set was empty (noOp) or
+      // the deployment method is non-executing (prepare-change-set).
+      const prepareIsFinal = prepareResult && (prepareResult.noOp || isNonExecutingChangeSetDeployment(this.options.deploymentMethod));
+      let deployResult: SuccessfulDeployStackResult | undefined = prepareIsFinal ? prepareResult : undefined;
+
+      // Start with user config for rollback,
+      // but it might change if we encounter a failed state.
+      let rollback = this.options.rollback;
+
+      // We limit the loop to 2 iterations max as defensive programming.
+      // Should not be possible to happen.
+      let iteration = 0;
+      while (!deployResult) {
+        if (++iteration > 2) {
+          throw new ToolkitError('DeployLoopUnstable', 'This loop should have stabilized in 2 iterations, but didn\'t. If you are seeing this error, please report it at https://github.com/aws/aws-cdk/issues/new/choose');
+        }
+
+        const r = await this.deployments.deployStack({
+          ...sharedDeployOptions,
+          // On the first iteration, execute the prepared change set.
+          // On retries (after rollback), create a new change set since the old one is gone.
+          deploymentMethod: iteration === 1 && isExecutingChangeSetDeployment(this.options.deploymentMethod)
+            ? toExecuteChangeSetDeployment(this.options.deploymentMethod)
+            : this.options.deploymentMethod,
+          rollback,
+        });
+
+        switch (r.type) {
+          case 'did-deploy-stack':
+            deployResult = r;
+            break;
+
+          case 'failpaused-need-rollback-first': {
+            const motivation = r.reason === 'replacement'
+              ? `Stack is in a paused fail state (${r.status}) and change includes a replacement which cannot be deployed with "--no-rollback"`
+              : `Stack is in a paused fail state (${r.status}) and command line arguments do not include "--no-rollback"`;
+
+            if (this.options.force) {
+              await this.ioHost.asIoHelper().defaults.warn(`${motivation}. Rolling back first (--force).`);
+            } else {
+              await askUserConfirmation(
+                this.ioHost,
+                IO.CDK_TOOLKIT_I5050.req(`${motivation}. Roll back first and then proceed with deployment`, {
+                  motivation,
+                  concurrency: this.options.concurrency,
+                }),
+                'RollbackAborted',
+                'Rollback cancelled',
+              );
+            }
+
+            // Perform a rollback
+            await this.stackOperations.rollback({
+              selector: selectExact(stack.hierarchicalId),
+              toolkitStackName: this.options.toolkitStackName,
+              force: this.options.force,
+            });
+
+            // Go around through the 'while' loop again but switch rollback to true.
+            rollback = true;
+            break;
+          }
+
+          case 'replacement-requires-rollback': {
+            const motivation = 'Change includes a replacement which cannot be deployed while rollback is disabled';
+
+            if (this.options.force) {
+              await this.ioHost.asIoHelper().defaults.warn(`${motivation}. Proceeding with deployment with rollback enabled (--force).`);
+            } else {
+              await askUserConfirmation(
+                this.ioHost,
+                IO.CDK_TOOLKIT_I5050.req(`${motivation}. Perform a deployment with rollback enabled`, {
+                  concurrency: this.options.concurrency,
+                  motivation,
+                }),
+                'ReplacementRollbackAborted',
+                'Rollback cancelled',
+              );
+            }
+
+            // Go around through the 'while' loop again but switch rollback to true.
+            rollback = true;
+            break;
+          }
+
+          default:
+            throw new ToolkitError('UnexpectedDeployResult', `Unexpected result type from deployStack: ${JSON.stringify(r)}. If you are seeing this error, please report it at https://github.com/aws/aws-cdk/issues/new/choose`);
+        }
+      }
+
+      const message = deployResult.noOp
+        ? '✅  %s (no changes)'
+        : '✅  %s';
+
+      await this.ioHost.asIoHelper().defaults.info(chalk.green('\n' + message), stack.displayName);
+      elapsedDeployTime = new Date().getTime() - startDeployTime;
+      await this.ioHost.asIoHelper().defaults.info(`\n✨  Deployment time: ${formatTime(elapsedDeployTime)}s\n`);
+
+      if (this.options.express) {
+        const warning = formatExpressStabilizationWarning(deployResult.stabilizingResources, 'deploy');
+        if (warning) {
+          await this.ioHost.asIoHelper().notify(IO.CDK_TOOLKIT_W5902.msg(warning));
+        }
+      }
+
+      if (Object.keys(deployResult.outputs).length > 0) {
+        await this.ioHost.asIoHelper().defaults.info('Outputs:');
+
+        this.stackOutputs[stack.stackName] = deployResult.outputs;
+      }
+
+      for (const name of Object.keys(deployResult.outputs).sort()) {
+        const value = deployResult.outputs[name];
+        await this.ioHost.asIoHelper().defaults.info(`${chalk.cyan(stack.id)}.${chalk.cyan(name)} = ${chalk.underline(chalk.cyan(value))}`);
+      }
+
+      await this.ioHost.asIoHelper().defaults.info('Stack ARN:');
+
+      await this.ioHost.asIoHelper().defaults.result(deployResult.stackArn);
+    } catch (e: any) {
+      // It has to be exactly this string because an integration test tests for
+      // "bold(stackname) failed: ResourceNotReady: <error>"
+      const code = ToolkitError.isToolkitError(e) ? e.name : 'DeployStackFailed'; // Formerly 'DeployFailed'
+      const newMessage = `❌  ${chalk.bold(stack.stackName)} failed to deploy`;
+      const wrappedError = ToolkitError.withCause(code, newMessage, e);
+
+      error = {
+        name: cdkCliErrorName(wrappedError),
+      };
+
+      throw wrappedError;
+    } finally {
+      await deploySpan.end({ error });
+
+      if (this.options.cloudWatchLogMonitor) {
+        const foundLogGroupsResult = await findCloudWatchLogGroups(this.options.sdkProvider, asIoHelper(this.ioHost, 'deploy'), stack);
+        this.options.cloudWatchLogMonitor.addLogGroups(
+          foundLogGroupsResult.env,
+          foundLogGroupsResult.sdk,
+          foundLogGroupsResult.logGroupNames,
+        );
+      }
+    }
+  }
+
+  public async writeOutputs(outputsFile: string) {
+    fs.ensureFileSync(outputsFile);
+    await fs.writeJson(outputsFile, this.stackOutputs, {
+      spaces: 2,
+      encoding: 'utf8',
+    });
+  }
+}
+
+/**
+ * Whether a diff with the given changes fails, according to `--fail-on`
+ */
+function diffFails(failOn: RequireApproval, numStacksWithChanges: number, hasBroadeningChanges: boolean, hasDestructiveChanges: boolean): boolean {
+  switch (failOn) {
+    case RequireApproval.ANYCHANGE:
+      return numStacksWithChanges > 0;
+    case RequireApproval.BROADENING:
+      return hasBroadeningChanges;
+    case RequireApproval.DESTRUCTIVE:
+      return hasDestructiveChanges;
+    case RequireApproval.NEVER:
+      return false;
+  }
+}
+
+/**
+ * Whether `--allow-change` values apply to the check that a `--fail-on` or `--require-approval` value runs
+ *
+ * Only then do the changes have to be checked by toolkit-lib.
+ */
+function allowsChangesFor(allowChange: string[] | undefined, requireApproval: RequireApproval | undefined): boolean {
+  const check = changeCheckFor(requireApproval ?? RequireApproval.NEVER);
+  return check !== undefined && (allowChange ?? []).length > 0 && new ChangeAllowance(allowChange!).appliesTo(check);
+}
+
+/**
+ * The check of `--allow-change` that a `--fail-on` or `--require-approval` value runs
+ */
+function changeCheckFor(requireApproval: RequireApproval): ChangeCheck | undefined {
+  switch (requireApproval) {
+    case RequireApproval.ANYCHANGE:
+      return 'any-change';
+    case RequireApproval.BROADENING:
+      return 'broadening';
+    case RequireApproval.DESTRUCTIVE:
+      return 'destructive';
+    case RequireApproval.NEVER:
+      return undefined;
+  }
+}
+
+/**
+ * The changes that are left out of a check
+ */
+function allowedChangesFor(allowedChanges: AllowedChanges, check: ChangeCheck): AllowedChange[] {
+  switch (check) {
+    case 'any-change':
+      return allowedChanges.anyChange;
+    case 'broadening':
+      return allowedChanges.broadening;
+    case 'destructive':
+      return allowedChanges.destructive;
+  }
+}
+
+function formatAllowedChanges(allowed: AllowedChange[]): string {
+  return allowed.map(c => `  ${formatAllowedChange(c)}`).join('\n');
+}
+
+function describeAnyChangeApprovalReason(reason: AnyChangeApprovalReason): string {
+  switch (reason) {
+    case AnyChangeApprovalReason.NO_CHANGE_SET:
+      return 'the deployment does not use a change set, which is needed to check every change';
+    case AnyChangeApprovalReason.NESTED_STACKS:
+      return 'the stack has nested stacks, whose change sets are not checked';
+    case AnyChangeApprovalReason.OTHER_CHANGES:
+      return 'the stack has other changes that are not allowed';
+    case AnyChangeApprovalReason.CHANGE_SET_CHANGES:
+      return 'the change set has changes that are not allowed';
+  }
+}
+
+/**
+ * The changes that `--allow-change` left out of the `--require-approval` check, and why approval is still required
+ * if it is, for the user
+ */
+function allowedChangesReport(checks: ChangeCheckResults, requireApproval: RequireApproval): string | undefined {
+  const check = changeCheckFor(requireApproval);
+  const allowed = check ? allowedChangesFor(checks.allowedChanges, check) : [];
+  if (allowed.length === 0) {
+    return undefined;
+  }
+  const reason = check === 'any-change' && checks.hasChangesReason
+    ? `Approval is still required because ${describeAnyChangeApprovalReason(checks.hasChangesReason)}.\n`
+    : '';
+  return `${allowed.length} change(s) allowed by --allow-change (--require-approval=${requireApproval}):\n${formatAllowedChanges(allowed)}\n${reason}`;
 }
 
 /**
  * Determine if manual approval is required or not. Requires approval for
- * - RequireApproval.ANYCHANGE
+ * - RequireApproval.ANYCHANGE, unless `--allow-change` allows every change
  * - RequireApproval.BROADENING and the changes are indeed broadening permissions
+ * - RequireApproval.DESTRUCTIVE and the changes replace, delete or orphan an existing resource
  */
-function requiresApproval(requireApproval: RequireApproval, permissionChangeType: PermissionChangeType) {
-  return requireApproval === RequireApproval.ANYCHANGE ||
-    requireApproval === RequireApproval.BROADENING && permissionChangeType === PermissionChangeType.BROADENING;
+function requiresApproval(
+  requireApproval: RequireApproval,
+  permissionChangeType: PermissionChangeType,
+  hasDestructiveChanges: boolean,
+  hasChanges: boolean,
+) {
+  return requireApproval === RequireApproval.ANYCHANGE && hasChanges ||
+    requireApproval === RequireApproval.BROADENING && permissionChangeType === PermissionChangeType.BROADENING ||
+    requireApproval === RequireApproval.DESTRUCTIVE && hasDestructiveChanges;
 }
 

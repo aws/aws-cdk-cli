@@ -1,12 +1,14 @@
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import type { ImageIdentifier } from '@aws-sdk/client-ecr';
 import type { Tag } from '@aws-sdk/client-s3';
-import * as chalk from 'chalk';
+import chalk from 'chalk';
 import type { IECRClient, IS3Client, SDK, SdkProvider } from '../aws-auth/private';
+import { isAccessDeniedError } from '../aws-auth/util';
 import { DEFAULT_TOOLKIT_STACK_NAME, ToolkitInfo } from '../toolkit-info';
 import { ProgressPrinter } from './progress-printer';
 import { ActiveAssetCache, BackgroundStackRefresh, refreshStacks } from './stack-refresh';
-import { ToolkitError } from '../../toolkit/toolkit-error';
+import { ToolkitError, AbortError } from '../../toolkit/toolkit-error';
+import { parallelPromises } from '../../util';
 import { IO, type IoHelper } from '../io/private';
 import { Mode } from '../plugin';
 
@@ -20,6 +22,11 @@ const P_LIMIT = 50;
 const DAY = 24 * 60 * 60 * 1000; // Number of milliseconds in a day
 
 export type GcAsset = ImageAsset | ObjectAsset;
+
+/**
+ * The set of actions that garbage collection can perform.
+ */
+export type GcAction = 'print' | 'tag' | 'delete-tagged' | 'full';
 
 /**
  * An image asset that lives in the bootstrapped ECR Repository
@@ -128,7 +135,7 @@ interface GarbageCollectorProps {
    * The action to perform. Specify this if you want to perform a truncated set
    * of actions available.
    */
-  readonly action: 'print' | 'tag' | 'delete-tagged' | 'full';
+  readonly action: GcAction;
 
   /**
    * The type of asset to garbage collect.
@@ -256,7 +263,7 @@ export class GarbageCollector {
     const ecr = sdk.ecr();
     const repo = await this.bootstrapRepositoryName(sdk, this.bootstrapStackName);
     const numImages = await this.numImagesInRepo(ecr, repo);
-    const printer = new ProgressPrinter(this.ioHelper, numImages, 1000);
+    const printer = new ProgressPrinter(this.ioHelper, numImages, 1000, this.props.action);
 
     await this.ioHelper.defaults.debug(`Found bootstrap repo ${repo} with ${numImages} images`);
 
@@ -314,6 +321,13 @@ export class GarbageCollector {
           await this.parallelUntagEcr(ecr, repo, untaggables);
         }
 
+        // The 'print' action does not tag or delete anything, so report the assets that
+        // are eligible for garbage collection. Otherwise the output reads as "0 assets"
+        // and looks like gc found nothing to do (see #625).
+        if (this.props.action === 'print') {
+          printer.reportEligibleAsset(isolated);
+        }
+
         printer.reportScannedAsset(batch.length);
       }
     } catch (err: any) {
@@ -330,7 +344,7 @@ export class GarbageCollector {
     const s3 = sdk.s3();
     const bucket = await this.bootstrapBucketName(sdk, this.bootstrapStackName);
     const numObjects = await this.numObjectsInBucket(s3, bucket);
-    const printer = new ProgressPrinter(this.ioHelper, numObjects, 1000);
+    const printer = new ProgressPrinter(this.ioHelper, numObjects, 1000, this.props.action);
 
     await this.ioHelper.defaults.debug(`Found bootstrap bucket ${bucket} with ${numObjects} objects`);
 
@@ -391,6 +405,13 @@ export class GarbageCollector {
           await this.parallelUntagS3(s3, bucket, untaggables);
         }
 
+        // The 'print' action does not tag or delete anything, so report the assets that
+        // are eligible for garbage collection. Otherwise the output reads as "0 assets"
+        // and looks like gc found nothing to do (see #625).
+        if (this.props.action === 'print') {
+          printer.reportEligibleAsset(isolated);
+        }
+
         printer.reportScannedAsset(batch.length);
       }
     } catch (err: any) {
@@ -401,11 +422,7 @@ export class GarbageCollector {
   }
 
   private async parallelReadAllTags(s3: IS3Client, objects: ObjectAsset[]) {
-    const limit = pLimit(P_LIMIT);
-
-    for (const obj of objects) {
-      await limit(() => obj.allTags(s3));
-    }
+    await parallelPromises(P_LIMIT, objects.map((obj) => () => obj.allTags(s3)));
   }
 
   /**
@@ -435,28 +452,21 @@ export class GarbageCollector {
    * Since this is treated as an implementation detail, we do not print the results in the printer.
    */
   private async parallelUntagS3(s3: IS3Client, bucket: string, untaggables: ObjectAsset[]) {
-    const limit = pLimit(P_LIMIT);
-
-    for (const obj of untaggables) {
+    await parallelPromises(P_LIMIT, untaggables.map((obj) => async () => {
       const tags = await obj.allTags(s3) ?? [];
       const updatedTags = tags.filter((tag: Tag) => tag.Key !== S3_ISOLATED_TAG);
-      await limit(() =>
-        s3.deleteObjectTagging({
-          Bucket: bucket,
-          Key: obj.key,
-
-        }),
-      );
-      await limit(() =>
-        s3.putObjectTagging({
-          Bucket: bucket,
-          Key: obj.key,
-          Tagging: {
-            TagSet: updatedTags,
-          },
-        }),
-      );
-    }
+      await s3.deleteObjectTagging({
+        Bucket: bucket,
+        Key: obj.key,
+      });
+      await s3.putObjectTagging({
+        Bucket: bucket,
+        Key: obj.key,
+        Tagging: {
+          TagSet: updatedTags,
+        },
+      });
+    }));
 
     await this.ioHelper.defaults.debug(`Untagged ${untaggables.length} assets`);
   }
@@ -478,7 +488,12 @@ export class GarbageCollector {
             imageTag: img.buildImageTag(i),
           });
         } catch (error) {
-          // This is a false negative -- an isolated asset is untagged
+          // A permission error (e.g. a missing ecr:PutImage) would otherwise be
+          // swallowed here and make gc silently no-op, so surface it instead.
+          if (isAccessDeniedError(error)) {
+            throw error;
+          }
+          // Otherwise this is a false negative -- an isolated asset is untagged
           // likely due to an imageTag collision. We can safely ignore,
           // and the isolated asset will be tagged next time.
           await this.ioHelper.defaults.debug(`Warning: unable to tag image ${JSON.stringify(img.tags)} with ${img.buildImageTag(i)} due to the following error: ${error}`);
@@ -492,28 +507,24 @@ export class GarbageCollector {
   }
 
   /**
-   * Tag objects in parallel using p-limit. The putObjectTagging API does not
+   * Tag objects in parallel. The putObjectTagging API does not
    * support batch tagging so we must handle the parallelism client-side.
    */
   private async parallelTagS3(s3: IS3Client, bucket: string, taggables: ObjectAsset[], date: number, printer: ProgressPrinter) {
-    const limit = pLimit(P_LIMIT);
-
-    for (const obj of taggables) {
-      await limit(() =>
-        s3.putObjectTagging({
-          Bucket: bucket,
-          Key: obj.key,
-          Tagging: {
-            TagSet: [
-              {
-                Key: S3_ISOLATED_TAG,
-                Value: String(date),
-              },
-            ],
-          },
-        }),
-      );
-    }
+    await parallelPromises(P_LIMIT, taggables.map((obj) => async () =>
+      s3.putObjectTagging({
+        Bucket: bucket,
+        Key: obj.key,
+        Tagging: {
+          TagSet: [
+            {
+              Key: S3_ISOLATED_TAG,
+              Value: String(date),
+            },
+          ],
+        },
+      }),
+    ));
 
     printer.reportTaggedAsset(taggables);
     await this.ioHelper.defaults.debug(`Tagged ${taggables.length} assets`);
@@ -655,6 +666,15 @@ export class GarbageCollector {
           imageDigest: key,
         }));
 
+        // imageMap() leaves out untagged images, so a page can end up with no image IDs
+        // (for example one holding only the child manifests of image indexes). ECR rejects
+        // an empty imageIds list, so move on to the next page.
+        if (imageIds.length === 0) {
+          continuationToken = response.nextToken;
+          if (!continuationToken) break;
+          continue;
+        }
+
         const describeImageInfo = await ecr.describeImages({
           repositoryName: repo,
           imageIds: imageIds,
@@ -760,7 +780,7 @@ export class GarbageCollector {
       const yes = ['y', 'yes'];
       const all = ['a', 'all', 'delete-all'];
       if (!response || ![...yes, ...all].includes(response.toLowerCase())) {
-        throw new ToolkitError('DeletionAborted', 'Deletion aborted by user');
+        throw new AbortError('DeletionAborted', 'Garbage collection cancelled');
       } else if (all.includes(response.toLowerCase())) {
         this.confirm = false;
       }

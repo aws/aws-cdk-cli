@@ -1,7 +1,9 @@
 import type { StackEvent } from '@aws-sdk/client-cloudformation';
+import { ResourceStatus } from '@aws-sdk/client-cloudformation';
 import type { ResourceError } from './resource-errors';
 import { ResourceErrors } from './resource-errors';
-import { formatErrorMessage, isRootStackEvent } from '../../util';
+import type { ResourceDeleteFailure, StabilizingResource } from '../../toolkit/types';
+import { formatErrorMessage, isRootStackEvent, isStabilizingResourceEvent } from '../../util';
 import type { ICloudFormationClient } from '../aws-auth/private';
 
 export interface StackEventPollerProps {
@@ -82,6 +84,47 @@ export abstract class PollRange {
   }
 
   /**
+   * Include the most recent deployment attempt, spanning a rollback and the operation that
+   * triggered it.
+   *
+   * A failed deployment that rolls back is recorded under two CloudFormation operation IDs:
+   * the failed create/update and the rollback that follows. Scanning newest-first, the
+   * rollback is seen first — but its events are mostly successful deletes; the actual resource
+   * failures (e.g. `CREATE_FAILED`) belong to the *preceding* operation. So when the newest
+   * operation is a rollback (any of its events carry a ROLLBACK status), we continue into the
+   * one operation that precedes it.
+   *
+   * When the newest operation is NOT a rollback (e.g. a `--no-rollback` failure), it *is* the
+   * whole deployment attempt, and anything older belongs to a previous, unrelated deployment —
+   * so we stop at the first operation boundary, exactly like {@link mostRecentOperation}.
+   */
+  public static mostRecentDeploymentAttempt(): IPollRange {
+    // Track distinct operation IDs seen so far, treating a missing OperationId as its own
+    // value (the empty string) so events without one still count toward the boundary —
+    // otherwise an event stream lacking OperationId would never stop and we'd scan the whole
+    // stack history.
+    const operationIds = new Set<string>();
+    let newestOperationIsRollback = false;
+    return {
+      shouldStop(event) {
+        const id = event.event.OperationId ?? '';
+        if (!operationIds.has(id)) {
+          // An operation boundary (scanning newest-first, so this is an OLDER operation).
+          // Cross it only once, and only when the newest operation was a rollback.
+          if (operationIds.size >= 2 || (operationIds.size === 1 && !newestOperationIsRollback)) {
+            return 'stop-exclude';
+          }
+          operationIds.add(id);
+        }
+        if (operationIds.size === 1 && (event.event.ResourceStatus ?? '').includes('ROLLBACK')) {
+          newestOperationIsRollback = true;
+        }
+        return 'continue';
+      },
+    };
+  }
+
+  /**
    * A poll range decider that always returns 'continue', consuming the entire CFN event stream.
    */
   public static consumeAll(): IPollRange {
@@ -111,6 +154,34 @@ export interface ResourceEvent {
    */
   readonly isRootStackEvent?: boolean;
 }
+
+/**
+ * A resource CloudFormation skipped while continuing an update rollback
+ */
+export interface SkippedResource {
+  /**
+   * The logical ID of the skipped resource
+   */
+  readonly logicalResourceId: string;
+
+  /**
+   * The type of the skipped resource
+   */
+  readonly resourceType: string;
+
+  /**
+   * IDs of parent stacks of the resource, in case of resources in nested stacks
+   */
+  readonly parentStackLogicalIds: string[];
+}
+
+/**
+ * The status reason CloudFormation puts on resources it skipped during an update rollback
+ *
+ * `ContinueUpdateRollback` reports nothing in its response, so the event log is
+ * the only place that tells us which resources were actually skipped.
+ */
+const SKIPPED_DURING_UPDATE_ROLLBACK_REASON = 'Resource skipped during UpdateRollback';
 
 /**
  * Poll for stack events, potentially multiple times as new events come in over time
@@ -151,6 +222,28 @@ export class StackEventPoller {
    * A record of the errors we've seen
    */
   public readonly errors = new ResourceErrors();
+
+  /**
+   * Resources that received DELETE_FAILED during a stack update.
+   * CloudFormation skips these and completes the update anyway.
+   */
+  public readonly deleteFailures: ResourceDeleteFailure[] = [];
+
+  /**
+   * Resources that reached a `*_COMPLETE` status with a stabilization reason.
+   * Populated for Express Mode deployments, where CloudFormation reports a
+   * resource as complete while it is still stabilizing asynchronously.
+   */
+  public readonly stabilizingResources: StabilizingResource[] = [];
+
+  /**
+   * Resources that CloudFormation skipped while continuing an update rollback.
+   *
+   * These are reported by CloudFormation itself, so this covers both resources
+   * we asked to skip by logical ID and resources CloudFormation picked itself
+   * when the rollback was forced. Includes resources in nested stacks.
+   */
+  public readonly skippedResources: SkippedResource[] = [];
 
   private readonly eventIds = new Set<string>();
   private readonly nestedStackPollers: Record<string, StackEventPoller> = {};
@@ -194,8 +287,51 @@ export class StackEventPoller {
     this.events.push(...events);
 
     this.errors.update(...events);
+    this.updateDeleteFailures(events);
+    this.updateStabilizingResources(events);
+    this.updateSkippedResources(events);
 
     return events;
+  }
+
+  private updateDeleteFailures(events: ResourceEvent[]) {
+    for (const { event } of events) {
+      if (event.ResourceStatus === ResourceStatus.DELETE_FAILED && event.ResourceType !== 'AWS::CloudFormation::Stack') {
+        this.deleteFailures.push({
+          logicalResourceId: event.LogicalResourceId ?? '',
+          physicalResourceId: event.PhysicalResourceId,
+          resourceType: event.ResourceType ?? '',
+          reason: event.ResourceStatusReason ?? '',
+        });
+      }
+    }
+  }
+
+  private updateSkippedResources(events: ResourceEvent[]) {
+    for (const { event, parentStackLogicalIds } of events) {
+      if (
+        event.ResourceStatus === ResourceStatus.UPDATE_COMPLETE &&
+        event.ResourceStatusReason === SKIPPED_DURING_UPDATE_ROLLBACK_REASON
+      ) {
+        this.skippedResources.push({
+          logicalResourceId: event.LogicalResourceId ?? '',
+          resourceType: event.ResourceType ?? '',
+          parentStackLogicalIds,
+        });
+      }
+    }
+  }
+
+  private updateStabilizingResources(events: ResourceEvent[]) {
+    for (const { event } of events) {
+      if (isStabilizingResourceEvent(event)) {
+        this.stabilizingResources.push({
+          logicalResourceId: event.LogicalResourceId!,
+          resourceType: event.ResourceType ?? '',
+          reason: event.ResourceStatusReason!,
+        });
+      }
+    }
   }
 
   private async doPoll(): Promise<ResourceEvent[]> {

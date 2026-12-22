@@ -5,6 +5,10 @@
       "type": "build"
     },
     {
+      "name": "@aws-cdk/private-tools",
+      "type": "build"
+    },
+    {
       "name": "@cdklabs/eslint-plugin",
       "type": "build"
     },
@@ -48,15 +52,11 @@
     },
     {
       "name": "@types/node",
-      "version": "^20",
+      "version": "^22",
       "type": "build"
     },
     {
       "name": "@types/picomatch",
-      "type": "build"
-    },
-    {
-      "name": "@types/split2",
       "type": "build"
     },
     {
@@ -83,12 +83,16 @@
     },
     {
       "name": "commit-and-tag-version",
-      "version": "^12",
+      "version": "^13",
       "type": "build"
     },
     {
       "name": "constructs",
       "version": "^10.0.0",
+      "type": "build"
+    },
+    {
+      "name": "esbuild",
       "type": "build"
     },
     {
@@ -142,7 +146,8 @@
       "type": "build"
     },
     {
-      "name": "license-checker",
+      "name": "license-checker-rseidelsohn",
+      "version": "^4",
       "type": "build"
     },
     {
@@ -218,6 +223,11 @@
     },
     {
       "name": "@aws-sdk/client-cloudformation",
+      "version": "^3",
+      "type": "runtime"
+    },
+    {
+      "name": "@aws-sdk/client-cloudtrail",
       "version": "^3",
       "type": "runtime"
     },
@@ -312,32 +322,33 @@
       "type": "runtime"
     },
     {
+      "name": "@smithy/core",
+      "version": "^3.24.0",
+      "type": "runtime"
+    },
+    {
       "name": "@smithy/middleware-endpoint",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/property-provider",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/shared-ini-file-loader",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/util-retry",
-      "version": "^4",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
       "name": "@smithy/util-waiter",
-      "version": "^4",
-      "type": "runtime"
-    },
-    {
-      "name": "archiver",
+      "version": "^4.3.0",
       "type": "runtime"
     },
     {
@@ -355,11 +366,16 @@
       "type": "runtime"
     },
     {
+      "name": "cross-spawn",
+      "type": "runtime"
+    },
+    {
       "name": "fast-deep-equal",
       "type": "runtime"
     },
     {
       "name": "fast-glob",
+      "version": "^3.3.3",
       "type": "runtime"
     },
     {
@@ -381,17 +397,18 @@
       "type": "runtime"
     },
     {
-      "name": "split2",
-      "type": "runtime"
-    },
-    {
       "name": "wrap-ansi",
       "version": "^7",
       "type": "runtime"
     },
     {
       "name": "yaml",
-      "version": "^1",
+      "version": "^2",
+      "type": "runtime"
+    },
+    {
+      "name": "yazl",
+      "version": "^3.3.1",
       "type": "runtime"
     }
   ],
