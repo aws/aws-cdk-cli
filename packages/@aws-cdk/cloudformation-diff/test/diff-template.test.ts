@@ -679,3 +679,89 @@ describe('propertiesHiddenByChangeSet (https://github.com/aws/aws-cdk-cli/issues
     expect(propertiesHiddenByChangeSet(before, after, change('Description'))).toEqual([]);
   });
 });
+
+describe('short form of Fn::GetAtt', () => {
+  test('is equal to the array form when the attribute name contains a dot', () => {
+    // GIVEN
+    const currentTemplate = {
+      Resources: {
+        Param: {
+          Type: 'AWS::SSM::Parameter',
+          Properties: {
+            Type: 'String',
+            Value: { 'Fn::GetAtt': 'Database.Endpoint.Address' },
+          },
+        },
+      },
+    };
+    const newTemplate = {
+      Resources: {
+        Param: {
+          Type: 'AWS::SSM::Parameter',
+          Properties: {
+            Type: 'String',
+            Value: { 'Fn::GetAtt': ['Database', 'Endpoint.Address'] },
+          },
+        },
+      },
+    };
+
+    // WHEN
+    const differences = fullDiff(currentTemplate, newTemplate);
+
+    // THEN
+    expect(differences.differenceCount).toBe(0);
+  });
+
+  test('a different attribute is still a change', () => {
+    // GIVEN
+    const currentTemplate = {
+      Resources: {
+        Param: {
+          Type: 'AWS::SSM::Parameter',
+          Properties: {
+            Type: 'String',
+            Value: { 'Fn::GetAtt': 'Database.Endpoint.Address' },
+          },
+        },
+      },
+    };
+    const newTemplate = {
+      Resources: {
+        Param: {
+          Type: 'AWS::SSM::Parameter',
+          Properties: {
+            Type: 'String',
+            Value: { 'Fn::GetAtt': ['Database', 'Endpoint.Port'] },
+          },
+        },
+      },
+    };
+
+    // WHEN
+    const differences = fullDiff(currentTemplate, newTemplate);
+
+    // THEN
+    expect(differences.resources.differenceCount).toBe(1);
+  });
+
+  test('is equal to the array form for a nested stack output', () => {
+    // GIVEN
+    const currentTemplate = {
+      Outputs: {
+        Url: { Value: { 'Fn::GetAtt': 'Nested.Outputs.ApiUrl' } },
+      },
+    };
+    const newTemplate = {
+      Outputs: {
+        Url: { Value: { 'Fn::GetAtt': ['Nested', 'Outputs.ApiUrl'] } },
+      },
+    };
+
+    // WHEN
+    const differences = fullDiff(currentTemplate, newTemplate);
+
+    // THEN
+    expect(differences.differenceCount).toBe(0);
+  });
+});
