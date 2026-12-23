@@ -538,6 +538,9 @@ function ignore(_x: any) {
  * Turn the given optional output directory into a fixed output directory
  */
 function determineOutputDirectory(outdir?: string) {
+  if (outdir === '') {
+    throw new CloudAssemblyError('outdir cannot be an empty string. Leave it undefined to use a temporary directory.');
+  }
   if (outdir) {
     return outdir;
   }
@@ -545,7 +548,7 @@ function determineOutputDirectory(outdir?: string) {
   // Make a temporary directory; clean it up automatically if this is done for testing.
   const tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'cdk.out'));
   TEMPORARY_ASSEMBLY_DIRS.push(tmpDir);
-  return outdir ?? tmpDir;
+  return tmpDir;
 }
 
 function ensureDirSync(dir: string) {
