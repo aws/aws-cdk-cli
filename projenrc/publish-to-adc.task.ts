@@ -82,14 +82,10 @@ async function main() {
           Key: key,
           Body: body,
           ChecksumAlgorithm: 'SHA256',
+          Tagging: `Signature=${encodeURIComponent(targetBucketsSignature)}`,
         },
       });
       await upload.done();
-      await s3.putObjectTagging({
-        Bucket: bucket,
-        Key: key,
-        Tagging: { TagSet: [{ Key: 'Signature', Value: targetBucketsSignature }] },
-      });
     }
 
     const signature = await sign(kms, signingKey.arn, digest, file);
