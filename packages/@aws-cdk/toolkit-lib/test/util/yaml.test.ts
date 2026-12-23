@@ -190,6 +190,11 @@ describe('YAML templates', () => {
       ['A:', '  B: !Join ["", ["#!/bin/sh', '', 'echo ", !Ref X, \'', '', 'exit\']]', '  C: c'],
       { A: { B: { 'Fn::Join': ['', ['#!/bin/sh\necho ', { Ref: 'X' }, '\nexit']] }, C: 'c' } },
     ],
+    [
+      'quotes in a block scalar are left alone',
+      ['A:', "  B: '{", "  }'", '  ZipFile: |', "    // it's code", "    // that doesn't change", '  C: c'],
+      { A: { B: '{ }', ZipFile: "// it's code\n// that doesn't change\n", C: 'c' } },
+    ],
   ])('quoted strings with lines that are not indented: %s', (_, lines, expected) => {
     expect(deserializeStructure(lines.join('\n'))).toEqual(expected);
     expect(deserializeStructure(lines.join('\r\n'))).toEqual(expected);
