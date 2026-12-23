@@ -182,7 +182,8 @@ async function printReadonly(ioHelper: IoHelper, readonly: string[]) {
 }
 
 function keysByExpression(context: Context, expression: string) {
-  const matchesExpression = picomatch(expression);
+  // Context keys are not paths, so '*' has to match the '/' in keys like 'ssm:account=1234:parameterName=/my/param:region=us-east-1' as well
+  const matchesExpression = picomatch(expression, { bash: true, dot: true });
   return context.keys.filter(key => matchesExpression(key));
 }
 
