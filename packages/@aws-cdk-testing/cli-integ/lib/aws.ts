@@ -121,7 +121,13 @@ export class AwsClients {
     this.cloudWatch = new CloudWatchClient(this.config);
     this.s3 = new S3Client(this.config);
     this.ecr = new ECRClient(this.config);
-    this.ecrPublic = new ECRPUBLICClient({ ...this.config, region: 'us-east-1' /* public gallery is only available in us-east-1 */ });
+    // Not on the custom endpoint: this client only issues tokens for `docker login public.ecr.aws`,
+    // which always goes to the real registry, so the token has to come from real AWS too.
+    this.ecrPublic = new ECRPUBLICClient({
+      credentials: this.config.credentials,
+      retryStrategy: this.config.retryStrategy,
+      region: 'us-east-1', // public gallery is only available in us-east-1
+    });
     this.ecs = new ECSClient(this.config);
     this.sso = new SSOClient(this.config);
     this.ssm = new SSMClient(this.config);
