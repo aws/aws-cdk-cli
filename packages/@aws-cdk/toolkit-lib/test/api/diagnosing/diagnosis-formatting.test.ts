@@ -122,8 +122,10 @@ describe('hostMessageFromDiagnosis', () => {
     const diagnosis = {
       type: 'problem',
       detectedBy: {
-        type: 'early-validation',
+        type: 'change-set',
         changeSetName: 'my-cs',
+        changeSetStatus: 'FAILED',
+        statusReason: 'Template error',
       },
       problems: [
         {
@@ -168,15 +170,21 @@ describe('hostMessageFromDiagnosis', () => {
     expect(redactTime(msg)).toMatchSnapshot();
   });
 
-  test('early validation failure with resource errors', () => {
+  test('early validation failure renders the caption only', () => {
+    // GIVEN - early validation findings go out separately as a validation report, so repeating
+    // them here would print every one of them twice
     const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
       problems: [
         tracedError({ logicalId: 'MyBucket', message: 'Resource already exists (at /Resources/MyBucket)', resourceType: 'AWS::S3::Bucket' }),
       ],
+      warnings: [tracedError({ message: 'Bucket name may already be taken' })],
     }));
+
     expect(redactTime(msg)).toMatchSnapshot();
+    expect(msg.message).not.toContain('Resource already exists');
+    expect(msg.message).not.toContain('Bucket name may already be taken');
   });
 
   test('resource error with source trace', () => {
@@ -226,7 +234,7 @@ describe('hostMessageFromDiagnosis', () => {
   test('warnings are not rendered among the problems of a failed stack', () => {
     const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
-      detectedBy: { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
+      detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
       problems: [tracedError({ message: 'Required property [PolicyDocument] not found' })],
       warnings: [tracedError({ message: 'Bucket name may already be taken' })],
     }));
@@ -284,6 +292,26 @@ describe('StackDiagnosis warnings', () => {
   });
 });
 
+describe('StackDiagnosis.hasIssuesToReport', () => {
+  const warning = tracedError({ message: 'Bucket name may already be taken' });
+  const problem = tracedError({ message: 'Required property [PolicyDocument] not found' });
+  const earlyValidation = { type: 'early-validation', changeSetName: 'my-cs' } as const;
+
+  test.each([
+    ['a clean diagnosis', false, () => Diagnosis.noProblem()],
+    ['a clean diagnosis with warnings', true, () => Diagnosis.noProblem([warning])],
+    ['a problem', true, () => Diagnosis.problem(earlyValidation, [problem])],
+    ['a problem with warnings', true, () => Diagnosis.problem(earlyValidation, [problem], [warning])],
+    // A change set can fail without us finding a single resource to blame it on; there is
+    // nothing to put in a report then.
+    ['a problem without findings', false, () => Diagnosis.problem(earlyValidation, [])],
+    ['a problem whose only findings are warnings', true, () => Diagnosis.problem(earlyValidation, [], [warning])],
+    ['a failed diagnosis', false, () => Diagnosis.errorDiagnosing('could not look')],
+  ])('%s -> %s', (_what, expected, make) => {
+    expect(make().hasIssuesToReport).toBe(expected);
+  });
+});
+
 describe('StackDiagnosis.throwOnError', () => {
   test('does not throw for no-problem', () => {
     expect(() => toDiagnosis({ type: 'no-problem' }).throwOnError()).not.toThrow();
@@ -334,7 +362,7 @@ describe('StackDiagnosis.throwOnError', () => {
 
   test('throws for a problem with warnings, and keeps the warnings out of the error message', () => {
     const diagnosis = Diagnosis.problem(
-      { type: 'early-validation', changeSetName: 'cs' },
+      { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
       [tracedError({ message: 'Required property [PolicyDocument] not found' })],
       [tracedError({ message: 'Bucket name may already be taken' })],
     );

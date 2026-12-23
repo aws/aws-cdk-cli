@@ -2,7 +2,7 @@ import '../private/dispose-polyfill';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
-import type { FeatureFlagReportProperties, PluginReportJson, PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
+import type { FeatureFlagReportProperties, PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
 import { ArtifactType } from '@aws-cdk/cloud-assembly-schema';
 import type { TemplateDiff } from '@aws-cdk/cloudformation-diff';
 import chalk from 'chalk';
@@ -48,7 +48,7 @@ import {
   toExecuteChangeSetDeployment,
 } from '../actions/deploy/private';
 import { type DestroyOptions } from '../actions/destroy';
-import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult, TracedResourceError } from '../actions/diagnose';
+import type { DiagnosedStack, DiagnoseOptions, DiagnoseResult } from '../actions/diagnose';
 import type { DiffOptions } from '../actions/diff';
 import { appendObject, prepareDiff } from '../actions/diff/private';
 import type { DriftOptions, DriftResult } from '../actions/drift';
@@ -72,6 +72,7 @@ import {
 import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
 import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
 import { Bootstrapper } from '../api/bootstrap';
+import { createAndPrintValidationReport } from '../api/change-sets';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
 import type { StackAssembly } from '../api/cloud-assembly/private';
@@ -81,7 +82,7 @@ import { CloudAssemblySourceBuilder } from '../api/cloud-assembly/source-builder
 import { combineConclusions, type StackCollection } from '../api/cloud-assembly/stack-collection';
 import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
-import { hostMessageFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
+import { hostMessageFromDiagnosis, policyViolationFromEarlyValidation } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
 import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
@@ -677,6 +678,14 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         result: diagnosis.result,
       };
 
+      // FIXME: Non-early validation problems are reported below in `hostMessageFromDiagnosis`.
+      // For early validation, that will only print a summarized error, and not the details,
+      // which we print here.
+      // TODO: Combine those two, because this is silly.
+      if (ret.result.type === 'problem' && ret.result.detectedBy.type === 'early-validation') {
+        await createAndPrintValidationReport(ret.result, stack, ioHelper, false);
+      }
+
       await this.ioHost.notify({
         action: 'diagnose',
         ...hostMessageFromDiagnosis(ret),
@@ -758,28 +767,12 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           failOnError: true,
         });
 
-        const mkViolation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
-          ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
-          description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
-          severity,
-          violatingConstructs: [{
-            constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : `${stack.hierarchicalId}`),
-            cloudFormationResource: finding.logicalId ? {
-              templatePath: `${stack.stackName}.template.json`,
-              logicalId: finding.logicalId,
-            } : undefined,
-            stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
-          }],
-        });
-
         const diagnosis = report.diagnosis.result;
         if (diagnosis.type === 'problem') {
           fatalViolations = true;
-          violations.push(...diagnosis.problems.map((p) => mkViolation(p, 'fatal')));
         }
-        if (validateOptions.onlineWarnings == undefined || validateOptions.onlineWarnings) {
-          violations.push(...report.diagnosis.warnings.map((w) => mkViolation(w, 'warning')));
-        }
+
+        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { displayOnlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }

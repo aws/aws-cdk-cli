@@ -1,3 +1,5 @@
+import type * as cxapi from '@aws-cdk/cloud-assembly-api';
+import type { PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
 import { ChangeSetStatus } from '@aws-sdk/client-cloudformation';
 import { sideBySide, wrapText } from './format-utils';
 import type { DiagnosedStack, StackDiagnosis, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
@@ -37,11 +39,43 @@ export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'pr
       return formatChangeSetNotReady(diag.detectedBy);
 
     case 'early-validation':
-      return formatEarlyValidationProblems(diag.problems, diag.detectedBy);
+      return earlyValidationCaption(diag.detectedBy);
 
     case 'deployment':
       return formatDeploymentProblems(diag.problems, diag.detectedBy);
   }
+}
+
+interface EarlyValidationOptions {
+  displayOnlineWarnings?: boolean;
+}
+
+export function policyViolationFromEarlyValidation(
+  diagnosis: StackDiagnosis,
+  stack: cxapi.CloudFormationStackArtifact,
+  options?: EarlyValidationOptions): PolicyViolationJson[] {
+  const violations: PolicyViolationJson[] = [];
+  const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
+    ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
+    description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
+    severity,
+    violatingConstructs: [{
+      constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : `${stack.hierarchicalId}`),
+      cloudFormationResource: finding.logicalId ? {
+        templatePath: `${stack.stackName}.template.json`,
+        logicalId: finding.logicalId,
+      } : undefined,
+      stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
+    }],
+  });
+
+  if (diagnosis.type === 'problem') {
+    violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
+  }
+  if (diagnosis.warnings && (options?.displayOnlineWarnings ?? true)) {
+    violations.push(...diagnosis.warnings.map((w) => violation(w, 'warning')));
+  }
+  return violations;
 }
 
 function formatChangeSetProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'change-set' }>): string {
@@ -68,13 +102,8 @@ function formatChangeSetNotReady(detectedBy: Extract<StackProblemSource, { type:
   }
 }
 
-function formatEarlyValidationProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
-  const caption = `Early validation failed for change set ${detectedBy.changeSetName}`;
-  if (problems.length > 0) {
-    return `${caption}:\n${formatResourceErrors(problems)}`;
-  } else {
-    return caption;
-  }
+function earlyValidationCaption(detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
+  return `Early validation failed for change set ${detectedBy.changeSetName}`;
 }
 
 function formatDeploymentProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'deployment' }>): string {

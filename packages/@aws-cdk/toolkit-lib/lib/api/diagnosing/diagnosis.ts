@@ -55,6 +55,13 @@ export class Diagnosis {
   }
 
   /**
+   * Return true if the diagnosis has issues to report
+   */
+  public get hasIssuesToReport(): boolean {
+    return (this.result.warnings && this.result.warnings.length > 0) || (this.result.type == 'problem' && this.result.problems.length > 0);
+  }
+
+  /**
    * Throw a `DeploymentError` describing the diagnosis, unless there is no problem.
    */
   public throwOnError(): void {

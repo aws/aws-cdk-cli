@@ -653,8 +653,9 @@ class FullCloudFormationDeployment {
       stackNameOrArn: changeSet.StackId ?? this.stackName,
       changeSetNameOrArn: changeSet.Id ?? changeSetName,
       templates: await this.changeSetTemplates(),
-    }).waitAndThrowOnProblem({
+    }).reportAndPossiblyThrow({
       diagnoser: this.diagnoser,
+      stackArtifact: this.stackArtifact,
     });
   }
 

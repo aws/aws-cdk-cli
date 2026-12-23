@@ -557,7 +557,7 @@ export const IO = {
 
   CDK_TOOLKIT_E9600: make.error<ValidateResult>({
     code: 'CDK_TOOLKIT_E9600',
-    description: 'Policy validation failed',
+    description: 'Validation found problems (warnings or errors)',
     interface: 'ValidateResult',
   }),
 
