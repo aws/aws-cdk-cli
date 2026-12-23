@@ -140,14 +140,20 @@ export interface BackgroundStackRefreshProps {
   readonly qualifier?: string;
 }
 
+interface QueuedWaiter {
+  resolve: () => void;
+  reject: (err: unknown) => void;
+}
+
 /**
  * Class that controls scheduling of the background stack refresh
  */
 export class BackgroundStackRefresh {
   private timeout?: NodeJS.Timeout;
   private lastRefreshTime: number;
-  private queuedPromises: Array<(value: unknown) => void> = [];
+  private queuedPromises: QueuedWaiter[] = [];
   private stopped = false;
+  private failure?: unknown;
 
   constructor(private readonly props: BackgroundStackRefreshProps) {
     this.lastRefreshTime = Date.now();
@@ -162,12 +168,22 @@ export class BackgroundStackRefresh {
   private async refresh() {
     const startTime = Date.now();
 
-    await refreshStacks({
-      cfn: this.props.cfn,
-      ioHelper: this.props.ioHelper,
-      activeAssets: this.props.activeAssets,
-      qualifier: this.props.qualifier,
-    });
+    try {
+      await refreshStacks({
+        cfn: this.props.cfn,
+        ioHelper: this.props.ioHelper,
+        activeAssets: this.props.activeAssets,
+        qualifier: this.props.qualifier,
+      });
+    } catch (err) {
+      // This runs from a timer, so nobody awaits this promise: if we let the error escape,
+      // it becomes an unhandled rejection that terminates the process. Instead, remember it
+      // and hand it to everyone waiting for a fresh refresh. We do not schedule another
+      // refresh: the active asset list can no longer be kept up to date.
+      this.failure = err;
+      this.rejectQueued(err);
+      return;
+    }
     this.justRefreshedStacks();
 
     // If stop() was called while the awaited refreshStacks() above was in flight, do not
@@ -185,16 +201,25 @@ export class BackgroundStackRefresh {
   private justRefreshedStacks() {
     this.lastRefreshTime = Date.now();
     for (const p of this.queuedPromises.splice(0, this.queuedPromises.length)) {
-      p(undefined);
+      p.resolve();
+    }
+  }
+
+  private rejectQueued(err: unknown) {
+    for (const p of this.queuedPromises.splice(0, this.queuedPromises.length)) {
+      p.reject(err);
     }
   }
 
   /**
    * Checks if the last successful background refresh happened within the specified time frame.
    * If the last refresh is older than the specified time frame, it returns a Promise that resolves
-   * when the next background refresh completes or rejects if the refresh takes too long.
+   * when the next background refresh completes, or rejects if that refresh fails.
+   *
+   * There is no time limit on the wait: refreshing a few hundred stacks can legitimately take
+   * longer than any fixed timeout, and a failed refresh is reported directly.
    */
-  public noOlderThan(ms: number) {
+  public noOlderThan(ms: number): Promise<void> {
     const horizon = Date.now() - ms;
 
     // The last refresh happened within the time frame
@@ -202,34 +227,27 @@ export class BackgroundStackRefresh {
       return Promise.resolve();
     }
 
-    // The last refresh happened earlier than the time frame.
-    // We will wait for the latest refresh to land or reject if it takes too long.
-    //
-    // Whichever side wins, we must clean up after the loser: an uncleared timeout
-    // handle keeps the process event loop alive and its reject closure retained
-    // until it eventually fires, and a resolve callback left behind in
-    // queuedPromises after a timeout would sit there forever (justRefreshedStacks()
-    // only ever drains it, so on a `cdk gc` run with many concurrent timed-out
-    // callers this array would otherwise grow without bound).
-    return new Promise((resolve, reject) => {
-      const onRefresh = () => {
-        clearTimeout(timeoutHandle);
-        resolve(undefined);
-      };
-      this.queuedPromises.push(onRefresh);
+    // The background refresh failed earlier, so no newer refresh is coming.
+    if (this.failure !== undefined) {
+      return Promise.reject(this.failure);
+    }
 
-      const timeoutHandle = setTimeout(() => {
-        const index = this.queuedPromises.indexOf(onRefresh);
-        if (index !== -1) {
-          this.queuedPromises.splice(index, 1);
-        }
-        reject(new ToolkitError('StackRefreshTimeout', 'refreshStacks took too long; the background thread likely threw an error'));
-      }, ms);
+    // The background refresh has been stopped, so no newer refresh is coming.
+    if (this.stopped) {
+      return Promise.reject(new ToolkitError('StackRefreshStopped', 'Background stack refresh was stopped before stacks could be refreshed'));
+    }
+
+    // The last refresh happened earlier than the time frame.
+    // Wait for the next refresh to land, or for it to fail.
+    return new Promise((resolve, reject) => {
+      this.queuedPromises.push({ resolve, reject });
     });
   }
 
   public stop() {
     this.stopped = true;
     clearTimeout(this.timeout);
+    // No further refresh will be scheduled, so anyone still waiting would wait forever.
+    this.rejectQueued(new ToolkitError('StackRefreshStopped', 'Background stack refresh was stopped before stacks could be refreshed'));
   }
 }
