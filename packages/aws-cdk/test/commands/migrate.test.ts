@@ -706,6 +706,48 @@ describe('generateTemplate', () => {
     );
   });
 
+  test('generateTemplate requests every page of related resources for the same chunk of at most 100 resources', async () => {
+    // GIVEN 150 scanned resources, and two pages of related resources for each chunk
+    const bucket = (name: string) => ({ ResourceType: 'AWS::S3::Bucket', ResourceIdentifier: { BucketName: name } });
+    const scanned = Array.from({ length: 150 }, (_, i) => bucket(`scanned-${i}`));
+    mockCloudFormationClient
+      .on(ListResourceScanResourcesCommand)
+      .resolves({ Resources: scanned })
+      .on(ListResourceScanRelatedResourcesCommand)
+      .callsFake(({ Resources, NextToken }) => ({
+        RelatedResources: [bucket(`related-to-${Resources[0].ResourceIdentifier.BucketName}-${NextToken ?? 'page-1'}`)],
+        NextToken: NextToken ? undefined : 'page-2',
+      }));
+
+    // WHEN
+    await generateTemplate({
+      ioHelper,
+      stackName: stackName,
+      filters: [],
+      fromScan: FromScan.NEW,
+      sdkProvider: sdkProvider,
+      environment: environment,
+    });
+
+    // THEN
+    const relatedCalls = mockCloudFormationClient.commandCalls(ListResourceScanRelatedResourcesCommand);
+    expect(relatedCalls.map((call) => call.args[0].input)).toEqual([
+      { ResourceScanId: scanId, Resources: scanned.slice(0, 100) },
+      { ResourceScanId: scanId, Resources: scanned.slice(0, 100), NextToken: 'page-2' },
+      { ResourceScanId: scanId, Resources: scanned.slice(100) },
+      { ResourceScanId: scanId, Resources: scanned.slice(100), NextToken: 'page-2' },
+    ]);
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateGeneratedTemplateCommand, {
+      Resources: [
+        ...scanned,
+        bucket('related-to-scanned-0-page-1'),
+        bucket('related-to-scanned-0-page-2'),
+        bucket('related-to-scanned-100-page-1'),
+        bucket('related-to-scanned-100-page-2'),
+      ],
+    });
+  });
+
   test('generateTemplate throws a clear error when every resource matching the filters is already managed by a stack', async () => {
     mockCloudFormationClient
       .on(ListResourceScanResourcesCommand)
