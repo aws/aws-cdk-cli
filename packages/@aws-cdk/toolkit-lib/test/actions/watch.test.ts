@@ -342,7 +342,7 @@ describe('watch chokidar configuration', () => {
 
     // THEN
     expect(mockChokidarWatch).toHaveBeenCalledWith(
-      '.', // Should watch root directory, not glob patterns
+      ['.'], // Should watch root directory, not glob patterns
       expect.objectContaining({
         cwd: expect.any(String),
       }),
@@ -359,11 +359,29 @@ describe('watch chokidar configuration', () => {
 
     // THEN
     expect(mockChokidarWatch).toHaveBeenCalledWith(
-      '.',
+      ['.'],
       expect.objectContaining({
         ignored: expect.any(Function),
       }),
     );
+  });
+
+  test('watches files outside of the root directory, except for the outdir', async () => {
+    // WHEN
+    const cx = await builderFixture(toolkit, 'stack-with-role');
+    const assembly = await toolkit.synth(cx);
+    const outdir = (await assembly.produce()).cloudAssembly.directory;
+    const parentDir = path.dirname(outdir);
+    await toolkit.watch(assembly, {
+      watchDir: path.join(parentDir, 'infra'),
+      include: ['../**/*.json'],
+    });
+
+    // THEN
+    expect(mockChokidarWatch).toHaveBeenCalledWith(['.', '..'], expect.anything());
+    const ignoredFn = mockChokidarWatch.mock.calls[0][1].ignored as (path: string, stats?: Stats) => boolean;
+    expect(ignoredFn(path.join(parentDir, 'shared', 'config.json'), FILE)).toBe(false);
+    expect(ignoredFn(path.join(outdir, 'manifest.json'), FILE)).toBe(true);
   });
 
   test('ignored function filters files based on include patterns', async () => {

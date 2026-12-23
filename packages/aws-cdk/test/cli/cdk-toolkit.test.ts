@@ -36,9 +36,9 @@ jest.mock('chokidar', () => ({
   watch: mockChokidarWatch,
 }));
 const fakeChokidarWatch = {
-  get watchPath(): string {
+  get watchPaths(): string[] {
     expect(mockChokidarWatch.mock.calls.length).toBe(1);
-    // the watch path is the first parameter to the 'watch()' call
+    // the watch paths are the first parameter to the 'watch()' call
     return mockChokidarWatch.mock.calls[0][0];
   },
 
@@ -2135,7 +2135,7 @@ describe('watch', () => {
     });
 
     // With chokidar v4, we watch the root directory and use ignored function for filtering
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
   });
 
   test("allows providing a single string in 'watch.include'", async () => {
@@ -2150,7 +2150,7 @@ describe('watch', () => {
     });
 
     // Verify we watch root directory and filter via ignored function
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
     const ignoredFn = fakeChokidarWatch.ignoredFn;
     expect(ignoredFn('my-dir', DIR)).toBe(false); // included - not ignored
     expect(ignoredFn('my-dir/file.ts', FILE)).toBe(false); // included - not ignored
@@ -2169,11 +2169,31 @@ describe('watch', () => {
     });
 
     // Verify we watch root directory and filter via ignored function
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
     const ignoredFn = fakeChokidarWatch.ignoredFn;
     expect(ignoredFn('my-dir1', DIR)).toBe(false); // matches first pattern - not ignored
     expect(ignoredFn('nested/my-dir2/file.ts', FILE)).toBe(false); // matches second pattern - not ignored
     expect(ignoredFn('other-dir/file.ts', FILE)).toBe(true); // matches neither - ignored
+  });
+
+  test("watches files outside of the root directory if 'watch.include' refers to them", async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {
+      include: ['src/**', '../shared/**'],
+    });
+    const toolkit = defaultToolkitSetup();
+
+    await toolkit.watch({
+      selector: selectOnlySingle(),
+      deploymentMethod: { method: 'hotswap' },
+    });
+
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.', '..']);
+    const ignoredFn = fakeChokidarWatch.ignoredFn;
+    expect(ignoredFn(path.resolve('..', 'shared'), DIR)).toBe(false);
+    expect(ignoredFn(path.resolve('..', 'shared', 'index.ts'), FILE)).toBe(false);
+    expect(ignoredFn(path.resolve('..', 'shared', 'node_modules', 'package', 'index.js'), FILE)).toBe(true);
+    expect(ignoredFn(path.resolve('..', 'other'), DIR)).toBe(true);
+    expect(ignoredFn(path.resolve('src', 'index.ts'), FILE)).toBe(false);
   });
 
   test('ignores the output dir, dot files, dot directories, and node_modules by default', async () => {
@@ -2187,7 +2207,7 @@ describe('watch', () => {
     });
 
     // Verify we watch root directory and filter via ignored function
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
     const ignoredFn = fakeChokidarWatch.ignoredFn;
     expect(ignoredFn('cdk.out/stack.template.json', FILE)).toBe(true); // output dir - ignored
     expect(ignoredFn('.hidden', FILE)).toBe(true); // dot file - ignored
@@ -2208,7 +2228,7 @@ describe('watch', () => {
     });
 
     // Verify we watch root directory and filter via ignored function
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
     const ignoredFn = fakeChokidarWatch.ignoredFn;
     expect(ignoredFn('my-dir', DIR)).toBe(true); // excluded - ignored
     expect(ignoredFn('my-dir/file.ts', FILE)).toBe(true); // excluded - ignored
@@ -2227,7 +2247,7 @@ describe('watch', () => {
     });
 
     // Verify we watch root directory and filter via ignored function
-    expect(fakeChokidarWatch.watchPath).toBe('.');
+    expect(fakeChokidarWatch.watchPaths).toEqual(['.']);
     const ignoredFn = fakeChokidarWatch.ignoredFn;
     expect(ignoredFn('my-dir1', DIR)).toBe(true); // matches first exclude - ignored
     expect(ignoredFn('my-dir1/file.ts', FILE)).toBe(true); // matches first exclude - ignored
