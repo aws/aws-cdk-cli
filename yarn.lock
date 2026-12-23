@@ -5885,6 +5885,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "aws-cdk-cli@workspace:."
   dependencies:
+    "@aws-sdk/client-kms": "npm:^3"
     "@aws-sdk/client-s3": "npm:^3"
     "@aws-sdk/credential-providers": "npm:^3"
     "@aws-sdk/lib-storage": "npm:^3"
