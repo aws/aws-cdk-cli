@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { createReadStream, readFileSync } from 'fs';
+import { readFileSync } from 'fs';
 import { KMS } from '@aws-sdk/client-kms';
 import { S3 } from '@aws-sdk/client-s3';
 import { fromTemporaryCredentials, fromNodeProviderChain } from '@aws-sdk/credential-providers';
@@ -7,7 +7,8 @@ import { Upload } from '@aws-sdk/lib-storage';
 
 /**
  * Takes files from `dist/standalone` and moves them to specific ADC buckets,
- * and to a bucket that takes signed uploads tagged with their destination partitions
+ * and to a bucket that takes signed uploads tagged with their destination partitions.
+ * Every upload is signed, and the signature goes in the object's `Signature` tag.
  */
 async function main() {
   const PUBLISHING_ROLE_ARN = process.env.PUBLISHING_ROLE_ARN;
@@ -20,20 +21,13 @@ async function main() {
     throw new Error('Require $TARGET_BUCKETS');
   }
   const buckets = TARGET_BUCKETS.split(/\s+|,+/).filter(x => x);
+  const targetBucketsSigningKey = requireKmsKeyArn('TARGET_BUCKETS_SIGNING_KEY_ARN');
 
   const SIGNED_TARGET_BUCKET = process.env.SIGNED_TARGET_BUCKET;
   if (!SIGNED_TARGET_BUCKET) {
     throw new Error('Require $SIGNED_TARGET_BUCKET');
   }
-
-  const SIGNING_KEY_ARN = process.env.SIGNING_KEY_ARN;
-  if (!SIGNING_KEY_ARN) {
-    throw new Error('Require $SIGNING_KEY_ARN');
-  }
-  const [, , , signingKeyRegion, signingKeyAccount] = SIGNING_KEY_ARN.split(':');
-  if (!signingKeyRegion || !signingKeyAccount) {
-    throw new Error('$SIGNING_KEY_ARN must be a KMS key ARN or alias ARN');
-  }
+  const signingKey = requireKmsKeyArn('SIGNING_KEY_ARN');
 
   const DESTINATION_PARTITIONS = process.env.DESTINATION_PARTITIONS;
   if (!DESTINATION_PARTITIONS) {
@@ -55,54 +49,88 @@ async function main() {
     },
   });
 
-  const s3 = new S3({ region: 'us-east-1', credentials });
-  const kms = new KMS({ region: signingKeyRegion, credentials });
+  const s3 = new S3({ region: 'us-east-1', credentials, followRegionRedirects: true });
+  const targetBucketsKms = new KMS({ region: targetBucketsSigningKey.region, credentials });
+  const kms = new KMS({ region: signingKey.region, credentials });
 
   // These values are secret-ish, mask them out
-  for (const value of [...buckets, SIGNED_TARGET_BUCKET, SIGNING_KEY_ARN, signingKeyAccount]) {
+  const secrets = [
+    ...buckets,
+    targetBucketsSigningKey.arn,
+    targetBucketsSigningKey.account,
+    SIGNED_TARGET_BUCKET,
+    signingKey.arn,
+    signingKey.account,
+  ];
+  for (const value of secrets) {
     // this is a cli
     // eslint-disable-next-line no-console
     console.log(`::add-mask::${value}`);
   }
 
-  for (const bucket of buckets) {
-    for (const file of filesToPublish) {
+  for (const file of filesToPublish) {
+    const key = `aws-cdk-v2/${file}`;
+    const body = readFileSync(`${root}/${file}`);
+    const digest = createHash('sha384').update(body).digest();
+
+    const targetBucketsSignature = await sign(targetBucketsKms, targetBucketsSigningKey.arn, digest, file);
+    for (const bucket of buckets) {
       const upload = new Upload({
         client: s3,
         params: {
           Bucket: bucket,
-          Key: `aws-cdk-v2/${file}`,
-          Body: createReadStream(`${root}/${file}`),
+          Key: key,
+          Body: body,
           ChecksumAlgorithm: 'SHA256',
+          Tagging: `Signature=${encodeURIComponent(targetBucketsSignature)}`,
         },
       });
       await upload.done();
     }
-  }
 
-  for (const file of filesToPublish) {
-    const body = readFileSync(`${root}/${file}`);
-    const { Signature: signature } = await kms.sign({
-      KeyId: SIGNING_KEY_ARN,
-      Message: createHash('sha384').update(body).digest(),
-      MessageType: 'DIGEST',
-      SigningAlgorithm: 'ECDSA_SHA_384',
-    });
-    if (!signature) {
-      throw new Error(`KMS returned no signature for ${file}`);
-    }
-
+    const signature = await sign(kms, signingKey.arn, digest, file);
     await s3.putObject({
       Bucket: SIGNED_TARGET_BUCKET,
-      Key: `aws-cdk-v2/${file}`,
+      Key: key,
       Body: body,
       ChecksumAlgorithm: 'SHA256',
       Tagging: [
-        `Signature=${encodeURIComponent(Buffer.from(signature).toString('base64'))}`,
+        `Signature=${encodeURIComponent(signature)}`,
         `DestinationPartition=${encodeURIComponent(partitions.join(' '))}`,
       ].join('&'),
     });
   }
+}
+
+/**
+ * Reads a KMS key ARN or alias ARN from the environment, with the region and account it lives in
+ */
+function requireKmsKeyArn(name: string) {
+  const arn = process.env[name];
+  if (!arn) {
+    throw new Error(`Require $${name}`);
+  }
+  const [, , , region, account] = arn.split(':');
+  if (!region || !account) {
+    throw new Error(`$${name} must be a KMS key ARN or alias ARN`);
+  }
+  return { arn, region, account };
+}
+
+/**
+ * Signs a SHA-384 digest with an ECDSA KMS key, and returns the signature in base64
+ */
+async function sign(kms: KMS, keyArn: string, digest: Buffer, file: string): Promise<string> {
+  const { Signature: signature } = await kms.sign({
+    KeyId: keyArn,
+    Message: digest,
+    MessageType: 'DIGEST',
+    SigningAlgorithm: 'ECDSA_SHA_384',
+  });
+  if (!signature) {
+    throw new Error(`KMS returned no signature for ${file}`);
+  }
+  return Buffer.from(signature).toString('base64');
 }
 
 main().catch(e => {
