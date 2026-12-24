@@ -168,10 +168,12 @@ describe('NetworkDetector', () => {
     try {
       networkIs(false);
       expect(await NetworkDetector.hasConnectivity()).toBe(false);
+      expect(cacheFile).toEqual({ expiration: now + 30_000, hasConnectivity: false });
 
       networkIs(true);
       nowSpy.mockReturnValue(now + 60_000);
       expect(await NetworkDetector.hasConnectivity()).toBe(true);
+      expect(cacheFile).toEqual({ expiration: now + 60_000 + 60 * 60 * 1000, hasConnectivity: true });
     } finally {
       nowSpy.mockRestore();
     }
