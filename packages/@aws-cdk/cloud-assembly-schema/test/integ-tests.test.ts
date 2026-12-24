@@ -54,7 +54,7 @@ describe('Integration test', () => {
                   pathMetadata: false,
                   assetMetadata: true,
                   staging: false,
-                  output: true,
+                  output: 'cdk.out',
                   notices: true,
                   color: false,
                 },
@@ -91,7 +91,7 @@ describe('Integration test', () => {
           },
         },
       });
-    });
+    }).not.toThrow();
   });
 
   test('invalid input', () => {
@@ -120,7 +120,7 @@ describe('Integration test', () => {
           },
         },
       });
-    });
+    }).not.toThrow();
   });
 });
 

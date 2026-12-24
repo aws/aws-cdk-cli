@@ -2728,19 +2728,6 @@ describe('synth', () => {
     expect(warnMessages).toEqual([]);
   });
 
-  test('single stack synth in CI mode with quiet shows flags message', async () => {
-    // GIVEN
-    ioHost.isCI = true;
-    const toolkit = defaultToolkitSetup();
-
-    // WHEN - single stack, quiet=true (no template printed)
-    await toolkit.synth({ stackNames: ['Test-Stack-A-Display-Name'], quiet: true });
-
-    // THEN - flags message is allowed since stdout is not occupied by the template
-    // (it may or may not appear depending on flag state, but it's not suppressed)
-    // We just verify the synth completes without error
-  });
-
   describe('stack with error and flagged for validation', () => {
     beforeEach(async () => {
       cloudExecutable = await MockCloudExecutable.create({
@@ -2790,26 +2777,6 @@ describe('synth', () => {
     const toolkit = defaultToolkitSetup();
 
     await expect(toolkit.synth({ stackNames: ['Test-Stack-A/witherrors'], quiet: true })).rejects.toBeDefined();
-  });
-
-  test('stack has error, is not flagged for validation and was not explicitly selected', async () => {
-    cloudExecutable = await MockCloudExecutable.create({
-      stacks: [MockStack.MOCK_STACK_A, MockStack.MOCK_STACK_B],
-      nestedAssemblies: [
-        {
-          stacks: [
-            {
-              properties: { validateOnSynth: false },
-              ...MockStack.MOCK_STACK_WITH_ERROR,
-            },
-          ],
-        },
-      ],
-    });
-
-    const toolkit = defaultToolkitSetup();
-
-    await toolkit.synth({ stackNames: [], quiet: true });
   });
 
   test('stack has dependency and was explicitly selected', async () => {

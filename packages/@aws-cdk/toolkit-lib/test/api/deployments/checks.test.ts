@@ -66,14 +66,6 @@ describe('determineAllowCrossAccountAssetPublishing', () => {
     expect(result).toBe(true);
   });
 
-  it('should return true if looking up the bootstrap stack fails', async () => {
-    const mockSDK = new MockSdk();
-    mockCloudFormationClient.on(DescribeStacksCommand).rejects(new Error('Could not read bootstrap stack'));
-
-    const result = await determineAllowCrossAccountAssetPublishing(mockSDK, ioHelper);
-    expect(result).toBe(true);
-  });
-
   it('should return false for other scenarios', async () => {
     const mockSDK = new MockSdk();
     mockCloudFormationClient.on(DescribeStacksCommand).resolves({

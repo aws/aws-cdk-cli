@@ -261,9 +261,10 @@ describe('fromAssemblyBuilder', () => {
     // WHEN
     await using _ = await cx.produce();
 
-    // THEN - no exception
-
+    // THEN - no exception, and the missing context was looked up
+    const lookups = provideContextValues.mock.calls.length;
     provideContextValues.mockRestore();
+    expect(lookups).toBeGreaterThan(0);
   });
 
   test('builder directory is locked, and builder failure cleans up the lock', async () => {
@@ -438,8 +439,8 @@ describe('fromCdkApp', () => {
       // THEN - synth succeeds
       expect(assembly.cloudAssembly.stacksRecursively.map(s => s.hierarchicalId)).toEqual(['Stack1', 'Stack2']);
 
-      // asm directory is relative to the dir containing the app
-      expect(assembly.cloudAssembly.directory.startsWith(app.workingDirectory));
+      // a relative outdir is resolved against the current directory, not workingDirectory (#510)
+      expect(assembly.cloudAssembly.directory).toEqual(path.resolve('relative.dir'));
     } finally {
       process.chdir(oldWorking);
     }

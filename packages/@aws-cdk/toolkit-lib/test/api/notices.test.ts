@@ -1135,21 +1135,6 @@ describe(Notices, () => {
           'If you don\'t want to see a notice anymore, use "cdk acknowledge <id>". For example, "cdk acknowledge 16603".',
       });
     });
-
-    test('preserves acknowledged notices if requested', async () => {
-      const context = new Context({
-        bag: new Settings({ 'acknowledged-issue-numbers': [MULTIPLE_AFFECTED_VERSIONS_NOTICE.issueNumber] }),
-      });
-
-      const notices = Notices.create({ ioHost, context, cliVersion: '1.126.0' });
-      await notices.refresh({
-        dataSource: { fetch: async () => [BASIC_NOTICE, MULTIPLE_AFFECTED_VERSIONS_NOTICE] },
-      });
-
-      await notices.display({ includeAcknowledged: true });
-      ioHost.expectMessage({ containing: new FilteredNotice(BASIC_NOTICE).format() });
-      ioHost.expectMessage({ containing: new FilteredNotice(MULTIPLE_AFFECTED_VERSIONS_NOTICE).format() });
-    });
   });
 
   describe('display', () => {

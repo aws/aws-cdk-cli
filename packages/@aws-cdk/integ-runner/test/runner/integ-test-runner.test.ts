@@ -765,11 +765,15 @@ describe('IntegTest runIntegTests', () => {
       TESTING_usingMocks: true,
       TESTING_useComparisonOutputDirectory: true,
     });
+    const warning = jest.spyOn(logger, 'warning').mockImplementation();
 
-    // THEN - does not throw
+    // WHEN
     await integTest.runIntegTestCase({
       allowDeleteFailures: true,
     });
+
+    // THEN - warns instead of throwing
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('1 resource(s) failed to delete during stack update'));
   });
 
   test('throws WrongRegionError (and does not deploy) when the synthesized app does not support the assigned region', async () => {

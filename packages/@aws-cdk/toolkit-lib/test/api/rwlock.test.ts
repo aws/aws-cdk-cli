@@ -46,6 +46,8 @@ test('can convert writer to reader lock', async () => {
   // WHEN
   const r = await w.convertToReaderLock();
   try {
+    await expect(lock.acquireWrite()).rejects.toThrow(/currently reading/);
+
     const r2 = await lock.acquireRead();
     await r2.release();
   } finally {
