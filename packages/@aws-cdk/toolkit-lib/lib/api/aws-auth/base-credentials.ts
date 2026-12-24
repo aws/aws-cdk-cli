@@ -24,6 +24,18 @@ export interface RequestHandlerSettings {
    */
   requestTimeout?: number;
   /**
+   * The maximum time in milliseconds that a request may go without sending or
+   * receiving any data before it is failed with a retryable timeout error.
+   *
+   * If unset, the SDK default applies, except for clients for services that hold
+   * a connection open before replying (such as CloudFormation) and Lambda Invoke.
+   * Those always use at least 900000 (15 minutes) and 1860000 (the 30 minute
+   * function timeout maximum plus 1 minute) respectively; a shorter or unset value
+   * is raised to that minimum. The toolkit's default request handler sets 300000
+   * (5 minutes). 0 disables the timeout everywhere.
+   */
+  socketTimeout?: number;
+  /**
    * An http.Agent to be used
    */
   httpAgent?: http.Agent;
