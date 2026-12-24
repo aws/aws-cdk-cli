@@ -165,14 +165,16 @@ describe('NetworkDetector', () => {
       return req;
     });
 
-    networkIs(false);
-    expect(await NetworkDetector.hasConnectivity()).toBe(false);
+    try {
+      networkIs(false);
+      expect(await NetworkDetector.hasConnectivity()).toBe(false);
 
-    networkIs(true);
-    nowSpy.mockReturnValue(now + 60_000);
-    expect(await NetworkDetector.hasConnectivity()).toBe(true);
-
-    nowSpy.mockRestore();
+      networkIs(true);
+      nowSpy.mockReturnValue(now + 60_000);
+      expect(await NetworkDetector.hasConnectivity()).toBe(true);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   test('handles cache save errors gracefully', async () => {
