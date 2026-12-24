@@ -115,7 +115,7 @@ import type { AssemblyData, RefactorResult, StackDetails, SuccessfulDeployStackR
 import { PermissionChangeType } from '../payloads';
 import { formatErrorMessage, formatExpressStabilizationWarning, formatTime, obscureTemplate, serializeStructure, toCloudFormationRollbackConfiguration, validateSnsTopicArn } from '../util';
 import { pLimit } from '../util/concurrency';
-import { createIgnoreMatcher } from '../util/glob-matcher';
+import { createIgnoreMatcher, watchDirectories } from '../util/glob-matcher';
 import { promiseWithResolvers } from '../util/promises';
 
 export interface ToolkitOptions {
@@ -1339,12 +1339,16 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       watchIncludes.push('**');
     }
 
+    // Usually only the rootDir, unless patterns like '../shared/**' include files outside of it
+    const watchedDirs = watchDirectories(watchIncludes);
+
     // For the "exclude" setting, the behavior is to add some default excludes in addition to
     // patterns specified by the user sensible default patterns:
     const watchExcludes = fileOptions.exclude ?? [...WATCH_EXCLUDE_DEFAULTS];
-    // 1. The CDK output directory, if it is under the rootDir
-    const relativeOutDir = path.relative(rootDir, assemblyOutDir);
-    if (Boolean(relativeOutDir && !relativeOutDir.startsWith('..' + path.sep) && !path.isAbsolute(relativeOutDir))) {
+    // 1. The CDK output directory, if it is under the rootDir or files outside of the rootDir are watched
+    const relativeOutDir = path.relative(rootDir, assemblyOutDir).replace(/\\/g, '/');
+    const canBeWatched = !relativeOutDir.startsWith('../') || watchedDirs.length > 1;
+    if (Boolean(relativeOutDir && canBeWatched && !path.isAbsolute(relativeOutDir))) {
       watchExcludes.push(`${relativeOutDir}/**`);
     }
     // 2. Any file whose name starts with a dot.
@@ -1440,7 +1444,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     });
 
     const watcher = chokidar
-      .watch('.', {
+      .watch(watchedDirs, {
         ignored: shouldIgnore,
         cwd: rootDir,
       })

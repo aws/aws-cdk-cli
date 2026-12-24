@@ -1,5 +1,5 @@
 import type { Stats } from 'fs';
-import { createIgnoreMatcher } from '../../lib/util/glob-matcher';
+import { createIgnoreMatcher, watchDirectories } from '../../lib/util/glob-matcher';
 
 // Chokidar v4 invokes the `ignored` callback with the file system `Stats` of
 // the entry being considered. These helpers let tests state, explicitly, that a
@@ -438,6 +438,18 @@ describe('glob-matcher', () => {
   });
 });
 
+describe('watchDirectories', () => {
+  test.each([
+    [['**'], ['.']],
+    [['src/**/*.ts', 'lib', './bin', '..hidden/**'], ['.']],
+    [['../shared/**'], ['.', '..']],
+    [['..'], ['.', '..']],
+    [['src/**', '../../common/*.ts', '../shared', '../services/**'], ['.', '..', '../..']],
+  ])('files matching %j can be discovered from %j', (patterns, expected) => {
+    expect(watchDirectories(patterns)).toEqual(expected);
+  });
+});
+
 describe('rootDir option (absolute path handling)', () => {
   const rootDir = '/Users/test/my-project';
 
@@ -497,6 +509,76 @@ describe('rootDir option (absolute path handling)', () => {
     expect(shouldIgnore('/other/path/file.ts', FILE)).toBe(false); // Matches **
   });
 
+  test('patterns outside rootDir match files and the directories that lead to them', () => {
+    const shouldIgnore = createIgnoreMatcher({
+      include: ['../shared/**/*.ts', '../../common'],
+      exclude: ['**/.*'],
+      rootDir,
+    });
+
+    for (const stats of [DIR, undefined]) {
+      expect(shouldIgnore('/Users', stats)).toBe(false);
+      expect(shouldIgnore('/Users/test', stats)).toBe(false);
+      expect(shouldIgnore('/Users/test/shared', stats)).toBe(false);
+      expect(shouldIgnore('/Users/test/shared/nested', stats)).toBe(false);
+      expect(shouldIgnore('/Users/common', stats)).toBe(false);
+
+      // Nothing in these directories is included
+      expect(shouldIgnore('/Users/other', stats)).toBe(true);
+      expect(shouldIgnore('/Users/test/other', stats)).toBe(true);
+    }
+
+    expect(shouldIgnore('/Users/test/shared/nested/file.ts', FILE)).toBe(false);
+    expect(shouldIgnore('/Users/test/shared/nested/file.js', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/common/file.js', FILE)).toBe(false);
+    expect(shouldIgnore(`${rootDir}/src/index.ts`, FILE)).toBe(true);
+  });
+
+  test('patterns inside rootDir do not match files outside rootDir', () => {
+    const shouldIgnore = createIgnoreMatcher({
+      include: ['**', 'shared/**', '../shared/*.ts'],
+      rootDir,
+    });
+
+    expect(shouldIgnore('/Users/test/shared/file.ts', FILE)).toBe(false);
+    expect(shouldIgnore('/Users/test/shared/file.js', FILE)).toBe(true);
+    expect(shouldIgnore(`${rootDir}/shared/file.js`, FILE)).toBe(false);
+  });
+
+  test('a pattern for a parent directory matches the files inside rootDir as well', () => {
+    const shouldIgnore = createIgnoreMatcher({
+      include: ['../**'],
+      exclude: ['test', '../my-project/lib/*.js', '**/.*', '**/.*/**'],
+      // Being in a hidden directory doesn't make the files hidden
+      rootDir: '/Users/test/.infra',
+    });
+
+    expect(shouldIgnore('/Users/test/.infra/src/index.ts', FILE)).toBe(false);
+    expect(shouldIgnore('/Users/test/.infra/src', DIR)).toBe(false);
+    expect(shouldIgnore('/Users/test/.infra/.env', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/test/.infra/test/index.ts', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/test/my-project/lib/index.js', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/test/my-project/lib/index.ts', FILE)).toBe(false);
+    expect(shouldIgnore('/Users/test/my-project/.env', FILE)).toBe(true);
+  });
+
+  test('exclude patterns that match at any depth apply outside rootDir as well', () => {
+    const shouldIgnore = createIgnoreMatcher({
+      include: ['../shared/**'],
+      exclude: ['shared', 'package.json', '**/.*', '**/.*/**', '**/node_modules/**'],
+      rootDir,
+    });
+
+    expect(shouldIgnore('/Users/test/shared/node_modules', DIR)).toBe(true);
+    expect(shouldIgnore('/Users/test/shared/node_modules/pkg/index.js', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/test/shared/.env', FILE)).toBe(true);
+    expect(shouldIgnore('/Users/test/shared/.git/config', FILE)).toBe(true);
+
+    // The other patterns are relative to rootDir
+    expect(shouldIgnore('/Users/test/shared', DIR)).toBe(false);
+    expect(shouldIgnore('/Users/test/shared/package.json', FILE)).toBe(false);
+  });
+
   test('handles Windows-style rootDir', () => {
     const windowsRootDir = 'C:\\Users\\test\\my-project';
     const shouldIgnore = createIgnoreMatcher({
@@ -508,6 +590,19 @@ describe('rootDir option (absolute path handling)', () => {
     // Windows paths should be normalized and converted to relative
     expect(shouldIgnore('C:/Users/test/my-project/README.md', FILE)).toBe(true);
     expect(shouldIgnore('C:/Users/test/my-project/src/index.ts', FILE)).toBe(false);
+  });
+
+  test('handles paths outside a Windows-style rootDir', () => {
+    const shouldIgnore = createIgnoreMatcher({
+      include: ['../shared/*.ts'],
+      rootDir: 'C:\\Users\\test\\my-project',
+    });
+
+    expect(shouldIgnore('C:\\Users\\test', DIR)).toBe(false);
+    expect(shouldIgnore('C:\\Users\\test\\shared', DIR)).toBe(false);
+    expect(shouldIgnore('C:\\Users\\test\\shared\\index.ts', FILE)).toBe(false);
+    expect(shouldIgnore('C:\\Users\\test\\shared\\index.js', FILE)).toBe(true);
+    expect(shouldIgnore('C:\\Users\\test\\other', DIR)).toBe(true);
   });
 
   test('handles rootDir with trailing slash', () => {
