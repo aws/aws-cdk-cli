@@ -1488,6 +1488,48 @@ In order to remove that permissions boundary you have to specify the
 cdk bootstrap --no-previous-parameters
 ```
 
+#### `cdk bootstrap --destroy`
+
+Removes the bootstrap stack and everything it created in an environment: the staging bucket with all versions of
+its files, the ECR repository with its images, the IAM roles and the version parameter. Stacks deployed with this
+bootstrap may no longer be deployable or destroyable through CDK until you bootstrap again, so run `cdk destroy`
+on the ones you no longer need first.
+
+```console
+$ # Removes the bootstrap stack from one environment
+$ cdk bootstrap --destroy aws://123456789012/us-east-1
+
+$ # Removes the bootstrap stacks of all environments used by the app
+$ cdk bootstrap --destroy
+
+$ # Removes a bootstrap stack with a custom name and qualifier
+$ cdk bootstrap --destroy aws://123456789012/us-east-1 --toolkit-stack-name MyToolkit --qualifier myqualifier
+```
+
+Before deleting anything, the command shows you what will be deleted and what depends on it: the account, region,
+stack and qualifier, the names of the staging bucket and ECR repository, the stacks deployed with this bootstrap,
+and the trusted accounts that will lose access. It then asks you to confirm, and the default answer is no. Use
+`--yes` to skip the prompt, for example in CI. The named bucket and repository are deleted even if `cdk bootstrap`
+adopted them as existing resources instead of creating them.
+
+The command stops before deleting anything if:
+
+* the stack has termination protection enabled;
+* another operation on the stack is in progress;
+* `--qualifier` (or `@aws-cdk/core:bootstrapQualifier` in `cdk.json`), if given, differs from the stack's qualifier;
+* the stack has an S3 bucket other than the one its `BucketName` output names, or doesn't have that one;
+* the stack has an ECR repository other than the one its `ImageRepositoryName` output names;
+* another stack imports one of the stack's exports.
+
+It deletes the staging bucket first, then the ECR repository, and the stack last. So it is safe to run again: a re-run
+picks up where it stopped, and if the stack is already being deleted, it waits for the deletion to finish. If that
+deletion was not started by `cdk bootstrap --destroy`, the stack keeps its staging bucket, and the command warns
+about it. If the stack doesn't exist, there is nothing to destroy.
+
+A KMS key created with `--bootstrap-customer-key` stays pending deletion for 30 days, and the policy created by
+`--example-permissions-boundary` is not removed. Other `cdk bootstrap` options, such as `--trust` and `--tags`, and
+the global `--role-arn` option are ignored.
+
 ### `cdk gc`
 
 CDK Garbage Collection.

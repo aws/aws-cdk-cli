@@ -1142,7 +1142,7 @@ describe('CliIoHost', () => {
         expect(first).toBe(true);
         expect(second).toBe(true);
         // only the second request prompted; the first was answered silently
-        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Are you sure?') + ' (y/n) ');
+        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Are you sure?') + ' (y/N): ');
         dispose();
       });
 
@@ -1152,7 +1152,7 @@ describe('CliIoHost', () => {
         const response = await requestResponse('y', confirmRequest());
 
         expect(response).toBe(true);
-        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Really delete everything?') + ' (y/n) ');
+        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Really delete everything?') + ' (y/N): ');
         dispose();
       });
 
@@ -1164,7 +1164,7 @@ describe('CliIoHost', () => {
         const response = await requestResponse('y', confirmRequest());
 
         expect(response).toBe(true);
-        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Are you sure?') + ' (y/n) ');
+        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Are you sure?') + ' (y/N): ');
       });
 
       test('a respond value skips the prompt but still surfaces the question', async () => {
@@ -1243,6 +1243,20 @@ describe('CliIoHost', () => {
 
         expect(response).toBe(false);
         expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Continue?') + ' (y/n) ');
+      });
+
+      test.each([['', false], ['y', true]])('a confirmation prompt that defaults to "no" shows (y/N): and maps %p to %p', async (input, expected) => {
+        const response = await requestResponse(input, plainMessage({
+          time: new Date(),
+          level: 'info',
+          action: 'bootstrap',
+          code: 'CDK_TOOLKIT_I9110',
+          message: 'Continue?',
+          defaultResponse: false,
+        }));
+
+        expect(mockStdout).toHaveBeenCalledWith(chalk.cyan('Continue?') + ' (y/N): ');
+        expect(response).toBe(expected);
       });
     });
 

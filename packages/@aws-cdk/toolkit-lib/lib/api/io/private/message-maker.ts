@@ -155,6 +155,14 @@ export const confirm = <T extends object = ImpossibleType>(details: Required<Omi
 });
 
 /**
+ * A request that is a simple yes/no question, with the expectation that 'no' is the default.
+ */
+export const confirmDefaultNo = <T extends object = ImpossibleType>(details: Required<Omit<RequestInfo<boolean>, 'defaultResponse'>>) => request<T, boolean>('info', {
+  ...details,
+  defaultResponse: false,
+});
+
+/**
  * An open ended question with a string answer, typically provided on-demand by a user.
  */
 export function question<T>(details: CodeInfo): IoRequestMaker<T, string> {

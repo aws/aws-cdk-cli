@@ -25,9 +25,10 @@ import {
   UpdateStackCommand,
   UpdateTerminationProtectionCommand,
 } from '@aws-sdk/client-cloudformation';
+import { CloudFormationStack } from '../../../lib/api/cloudformation';
 import { assertIsSuccessfulDeployStackResult } from '../../../lib/api/deployments';
 import type { DeployStackOptions as DeployStackApiOptions } from '../../../lib/api/deployments/deploy-stack';
-import { deployStack } from '../../../lib/api/deployments/deploy-stack';
+import { deleteStackAndWait, deployStack } from '../../../lib/api/deployments/deploy-stack';
 import { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
 import { NoBootstrapStackEnvironmentResources } from '../../../lib/api/environment';
 import { tryHotswapDeployment } from '../../../lib/api/hotswap/hotswap-deployments';
@@ -2240,6 +2241,45 @@ test('does not pass IncludeNestedStacks for import changesets', async () => {
   const calls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
   expect(calls.length).toBeGreaterThan(0);
   expect(calls[0].args[0].input.IncludeNestedStacks).toBeUndefined();
+});
+
+describe('deleteStackAndWait', () => {
+  async function givenStackIn(status: StackStatus) {
+    mockCloudFormationClient.on(DeleteStackCommand).resolves({});
+    mockCloudFormationClient.on(DescribeStacksCommand)
+      .resolvesOnce({ Stacks: [{ ...baseResponse, StackStatus: status }] })
+      .resolves({ Stacks: [{ ...baseResponse, StackStatus: StackStatus.DELETE_COMPLETE }] });
+    return CloudFormationStack.lookup(sdk.cloudFormation(), 'mock-stack-name');
+  }
+
+  test('deletes the stack and waits for the deletion', async () => {
+    const stack = await givenStackIn(StackStatus.CREATE_COMPLETE);
+
+    await deleteStackAndWait(sdk.cloudFormation(), ioHelper, stack, { roleArn: 'arn:aws:iam::123456789012:role/Deployer' });
+
+    expect(mockCloudFormationClient).toHaveReceivedCommandWith(DeleteStackCommand, {
+      StackName: 'mock-stack-id',
+      RoleARN: 'arn:aws:iam::123456789012:role/Deployer',
+      ClientRequestToken: expect.any(String),
+      DeploymentConfig: { Mode: 'STANDARD' },
+    });
+  });
+
+  test('only waits for a stack that is already being deleted', async () => {
+    const stack = await givenStackIn(StackStatus.DELETE_IN_PROGRESS);
+
+    await deleteStackAndWait(sdk.cloudFormation(), ioHelper, stack);
+
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(DeleteStackCommand);
+    expect(mockCloudFormationClient).toHaveReceivedCommandTimes(DescribeStacksCommand, 2);
+  });
+
+  test('throws when the stack ends up in a state other than DELETE_COMPLETE', async () => {
+    const stack = await givenStackIn(StackStatus.CREATE_COMPLETE);
+    mockCloudFormationClient.on(DescribeStacksCommand).resolves({ Stacks: [{ ...baseResponse, StackStatus: StackStatus.ROLLBACK_COMPLETE }] });
+
+    await expect(deleteStackAndWait(sdk.cloudFormation(), ioHelper, stack)).rejects.toThrow('Failed to destroy mock-stack-name: ROLLBACK_COMPLETE');
+  });
 });
 
 /**

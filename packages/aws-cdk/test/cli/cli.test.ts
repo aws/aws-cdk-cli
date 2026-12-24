@@ -97,6 +97,13 @@ jest.mock('../../lib/cli/parse-command-line-arguments', () => ({
       }
     } else if (args.includes('flags')) {
       result = { ...result, _: ['flags'] };
+    } else if (args.includes('bootstrap')) {
+      result = {
+        ...result,
+        _: ['bootstrap'],
+        ENVIRONMENTS: args.filter((arg: string) => arg.startsWith('aws://')),
+        destroy: args.includes('--destroy'),
+      };
     }
 
     // Handle notices flags
@@ -565,6 +572,49 @@ describe('gc command tests', () => {
       'The --role-arn option is not supported for the gc command and will be ignored.',
     );
     expect(gcSpy).toHaveBeenCalled();
+  });
+});
+
+describe('bootstrap --destroy routing', () => {
+  let originalCliIoHostInstance: any;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    originalCliIoHostInstance = CliIoHost.instance;
+  });
+
+  afterEach(() => {
+    CliIoHost.instance = originalCliIoHostInstance;
+  });
+
+  test('calls CdkToolkit.bootstrapDestroy with the qualifier, and not bootstrap', async () => {
+    const bootstrapDestroySpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'bootstrapDestroy').mockResolvedValue();
+    const bootstrapSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'bootstrap').mockResolvedValue();
+
+    (ioHost as any).defaults = { warn: jest.fn(), debug: jest.fn(), result: jest.fn() };
+    (ioHost as any).asIoHelper = () => ioHelper;
+    (ioHost as any).logLevel = 'info';
+    jest.spyOn(CliIoHost, 'instance').mockReturnValue(ioHost as any);
+
+    const mockConfig = {
+      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
+      settings: {
+        get: jest.fn().mockReturnValue([]),
+      },
+      context: {
+        get: jest.fn().mockImplementation((key: string) => {
+          if (key === '@aws-cdk/core:bootstrapQualifier') return 'myqualifier';
+          return [];
+        }),
+      },
+    };
+
+    Configuration.fromArgsAndFiles = jest.fn().mockResolvedValue(mockConfig);
+
+    await exec(['bootstrap', '--destroy', 'aws://123456789012/us-east-1']);
+
+    expect(bootstrapDestroySpy).toHaveBeenCalledWith(['aws://123456789012/us-east-1'], { qualifier: 'myqualifier' });
+    expect(bootstrapSpy).not.toHaveBeenCalled();
   });
 });
 

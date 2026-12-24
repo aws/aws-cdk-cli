@@ -236,7 +236,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
           desc: 'Continuously observe the project files, and synthesize the given stack(s) automatically when changes are detected. Never deploys, and never prints templates to stdout (--quiet and --json have no effect)',
         }),
     )
-    .command('bootstrap [ENVIRONMENTS..]', 'Deploys the CDK toolkit stack into an AWS environment', (yargs: Argv) =>
+    .command('bootstrap [ENVIRONMENTS..]', 'Deploys the CDK toolkit stack into an AWS environment, or destroys it with --destroy', (yargs: Argv) =>
       yargs
         .option('bootstrap-bucket-name', {
           default: undefined,
@@ -278,7 +278,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
         .option('qualifier', {
           default: undefined,
           type: 'string',
-          desc: 'String which must be unique for each bootstrap stack. You must configure it on your CDK app if you change this from the default.',
+          desc: 'String which must be unique for each bootstrap stack. You must configure it on your CDK app if you change this from the default. With --destroy, if given, it must match the qualifier of the CDK toolkit stack.',
         })
         .option('public-access-block-configuration', {
           default: undefined,
@@ -356,7 +356,7 @@ export function parseCommandLineArguments(args: Array<string>): any {
         .option('toolkit-stack-name', {
           default: undefined,
           type: 'string',
-          desc: 'The name of the CDK toolkit stack to create',
+          desc: 'The name of the CDK toolkit stack to create (or to destroy, with --destroy)',
           requiresArg: true,
         })
         .option('template', {
@@ -379,6 +379,11 @@ export function parseCommandLineArguments(args: Array<string>): any {
           default: false,
           type: 'boolean',
           desc: 'Whether creation of bootstrap stack should use CloudFormation Express mode',
+        })
+        .option('destroy', {
+          default: false,
+          type: 'boolean',
+          desc: 'Destroy the CDK toolkit stack and all assets in its staging bucket and ECR repository',
         }),
     )
     .command(

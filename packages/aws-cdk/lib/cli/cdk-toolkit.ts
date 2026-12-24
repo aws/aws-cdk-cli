@@ -4,8 +4,8 @@ import { format } from 'node:util';
 import type { IManifestEntry } from '@aws-cdk/cdk-assets-lib';
 import * as cxapi from '@aws-cdk/cloud-assembly-api';
 import { RequireApproval } from '@aws-cdk/cloud-assembly-schema';
-import type { AllowedChange, AllowedChanges, ChangeCheckResults, ConfirmationRequest, DeploymentMethod, DestructiveChange, DiagnoseOptions, PublishAssetsOptions, RollbackConfiguration, StackDiff, StackSelector, SynthOptions as ToolkitSynthOptions, ToolkitAction, ToolkitOptions, UnstableFeature, ValidateOptions } from '@aws-cdk/toolkit-lib';
-import { AnyChangeApprovalReason, DiffMethod, PermissionChangeType, Toolkit, ToolkitError, AbortError } from '@aws-cdk/toolkit-lib';
+import type { AllowedChange, AllowedChanges, BootstrapDestroyOptions, ChangeCheckResults, ConfirmationRequest, DeploymentMethod, DestructiveChange, DiagnoseOptions, PublishAssetsOptions, RollbackConfiguration, StackDiff, StackSelector, SynthOptions as ToolkitSynthOptions, ToolkitAction, ToolkitOptions, UnstableFeature, ValidateOptions } from '@aws-cdk/toolkit-lib';
+import { AnyChangeApprovalReason, BootstrapEnvironments, DiffMethod, PermissionChangeType, Toolkit, ToolkitError, AbortError } from '@aws-cdk/toolkit-lib';
 import chalk from 'chalk';
 import * as chokidar from 'chokidar';
 import { type EventName, EVENTS } from 'chokidar/handler.js';
@@ -1387,6 +1387,18 @@ export class CdkToolkit {
         throw e;
       }
     })));
+  }
+
+  /**
+   * Destroy the bootstrap stack in the given environments
+   *
+   * @param userEnvironmentSpecs - environment names whose bootstrap stack to destroy, as a glob filter.
+   *             If none is provided, the environments of all stacks are selected.
+   * @param options - Options for the bootstrap destroy action
+   */
+  public async bootstrapDestroy(userEnvironmentSpecs: string[], options: BootstrapDestroyOptions): Promise<void> {
+    const environments = await this.defineEnvironments(userEnvironmentSpecs);
+    await this.toolkit.bootstrapDestroy(BootstrapEnvironments.fromList(environments.map((environment) => environment.name)), options);
   }
 
   /**

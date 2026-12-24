@@ -1,8 +1,11 @@
 import * as path from 'node:path';
 import { EnvironmentUtils } from '@aws-cdk/cloud-assembly-api';
+import type { Stack } from '@aws-sdk/client-cloudformation';
 import {
   CreateChangeSetCommand,
+  DeleteStackCommand,
   DescribeStacksCommand,
+  ListStackResourcesCommand,
 } from '@aws-sdk/client-cloudformation';
 import { bold } from 'chalk';
 
@@ -10,6 +13,7 @@ import type { BootstrapOptions } from '../../lib/actions/bootstrap';
 import { BootstrapEnvironments, BootstrapSource, BootstrapStackParameters, BootstrapTemplate } from '../../lib/actions/bootstrap';
 import { SdkProvider } from '../../lib/api/aws-auth/private';
 import { Toolkit } from '../../lib/toolkit/toolkit';
+import { AbortError } from '../../lib/toolkit/toolkit-error';
 import { TestIoHost, builderFixture, disposableCloudAssemblySource } from '../_helpers';
 import { FakeCloudFormation } from '../_helpers/fake-aws/fake-cloudformation';
 import { advanceTime } from '../_helpers/fake-time';
@@ -439,5 +443,103 @@ describe('bootstrap', () => {
       const template = bootstrapTemplate.asYAML();
       expect(template).toContain('Description: Custom CDK Bootstrap Template');
     });
+  });
+});
+
+describe('bootstrapDestroy', () => {
+  const environments = BootstrapEnvironments.fromList(['aws://123456789012/us-east-1', 'aws://123456789012/eu-west-1']);
+
+  function givenBootstrapStack(stack: Partial<Stack> = {}) {
+    mockCloudFormationClient.on(DescribeStacksCommand, { StackName: 'CDKToolkit' }).resolves({
+      Stacks: [{
+        StackName: 'CDKToolkit',
+        StackStatus: 'CREATE_COMPLETE',
+        CreationTime: new Date(),
+        Outputs: [{ OutputKey: 'BucketName', OutputValue: 'BUCKET_NAME' }],
+        ...stack,
+      }],
+    });
+    mockCloudFormationClient.on(ListStackResourcesCommand).resolves({
+      StackResourceSummaries: [{
+        LogicalResourceId: 'StagingBucket',
+        ResourceType: 'AWS::S3::Bucket',
+        PhysicalResourceId: 'BUCKET_NAME',
+        ResourceStatus: 'CREATE_COMPLETE',
+        LastUpdatedTimestamp: new Date(),
+      }],
+    });
+  }
+
+  test('reports environments without a bootstrap stack as no-op', async () => {
+    const result = await toolkit.bootstrapDestroy(environments);
+
+    expect(result.environments.map((environment) => environment.status)).toEqual(['no-op', 'no-op']);
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'CDK_TOOLKIT_I9910',
+      level: 'result',
+      message: expect.stringContaining('aws://123456789012/eu-west-1 (no changes)'),
+    }));
+  });
+
+  test('reports the progress and the time of each environment with its own codes', async () => {
+    await toolkit.bootstrapDestroy(environments);
+
+    const codes = ioHost.notifySpy.mock.calls.map(([msg]) => msg.code);
+    expect(codes.filter((code) => code === 'CDK_TOOLKIT_I9101')).toHaveLength(2);
+    expect(codes.filter((code) => code === 'CDK_TOOLKIT_I9010')).toHaveLength(2);
+    expect(codes).not.toContain('CDK_TOOLKIT_I9100');
+    expect(codes).not.toContain('CDK_TOOLKIT_I9000');
+  });
+
+  test('reports an environment whose bootstrap stack was destroyed as a success', async () => {
+    givenBootstrapStack({ StackId: 'STACK_ID', StackStatus: 'DELETE_IN_PROGRESS' });
+    mockCloudFormationClient.on(DescribeStacksCommand, { StackName: 'STACK_ID' }).resolves({
+      Stacks: [{ StackName: 'CDKToolkit', StackId: 'STACK_ID', StackStatus: 'DELETE_COMPLETE', CreationTime: new Date() }],
+    });
+
+    const result = await toolkit.bootstrapDestroy(BootstrapEnvironments.fromList(['aws://123456789012/us-east-1']));
+
+    expect(result.environments.map((environment) => environment.status)).toEqual(['success']);
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'CDK_TOOLKIT_I9910',
+      message: expect.stringMatching(/✅ {2}aws:\/\/123456789012\/us-east-1(?! \(no changes\))/),
+    }));
+  });
+
+  test('looks up the bootstrap stack by the toolkit stack name', async () => {
+    await new Toolkit({ ioHost, toolkitStackName: 'MyToolkit' }).bootstrapDestroy(environments);
+
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('Bootstrap stack MyToolkit does not exist, nothing to destroy'),
+    }));
+  });
+
+  test('stops with an AbortError and no failure message when the confirmation is declined, which is the default', async () => {
+    givenBootstrapStack();
+
+    const error = await toolkit.bootstrapDestroy(environments).catch((e) => e);
+
+    expect(AbortError.isAbortError(error)).toBe(true);
+    expect(error.message).toBe('Bootstrap destroy cancelled');
+    expect(ioHost.notifySpy).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }));
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(DeleteStackCommand);
+  });
+
+  test('stops before deleting anything when the bootstrap stack has another qualifier', async () => {
+    givenBootstrapStack({ Parameters: [{ ParameterKey: 'Qualifier', ParameterValue: 'hnb659fds' }] });
+
+    await expect(toolkit.bootstrapDestroy(environments, { qualifier: 'myqualifier' })).rejects.toThrow("has qualifier 'hnb659fds', not 'myqualifier'");
+    expect(mockCloudFormationClient).not.toHaveReceivedCommand(DeleteStackCommand);
+  });
+
+  test('reports the environment that failed', async () => {
+    givenBootstrapStack({ EnableTerminationProtection: true });
+
+    await expect(toolkit.bootstrapDestroy(environments)).rejects.toThrow('termination protection');
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'CDK_TOOLKIT_E9910',
+      level: 'error',
+      message: expect.stringContaining(`❌  ${bold('aws://123456789012/us-east-1')} failed`),
+    }));
   });
 });

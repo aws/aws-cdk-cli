@@ -1,3 +1,4 @@
+export * from './bootstrap-destroy';
 export * from './bootstrap-environment';
 export * from './bootstrap-props';
 
