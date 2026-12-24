@@ -760,7 +760,7 @@ export class CfnTemplateGeneratorProvider {
       while (nextToken) {
         const nextRelatedResources = await this.cfn.listResourceScanRelatedResources({
           ResourceScanId: scanId,
-          Resources: resourceIdentifiers(resources),
+          Resources: chunk,
           NextToken: nextToken,
         });
         nextToken = nextRelatedResources.NextToken;
