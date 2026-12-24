@@ -143,6 +143,38 @@ describe('context --reset', () => {
     });
   });
 
+  describe('patterns match keys that contain slashes', () => {
+    const az = 'availability-zones:account=123456789012:region=eu-west-1';
+    const key = 'key-provider:account=123456789012:aliasName=alias/my-key:region=eu-west-1';
+    const publicParam = 'ssm:account=123456789012:parameterName=/aws/service/my-ami:region=eu-west-1';
+    const myParam = 'ssm:account=123456789012:parameterName=/my/.param:region=eu-west-1';
+    const flatParam = 'ssm:account=123456789012:parameterName=param:region=eu-west-1';
+
+    test.each([
+      ['ssm:*', [az, key]],
+      ['key-provider:*', [az, publicParam, myParam, flatParam]],
+      ['*:parameterName=/my/*', [az, key, publicParam, flatParam]],
+      ['*:region=eu-west-1', []],
+      ['!ssm:*', [publicParam, myParam, flatParam]],
+    ])('%s', async (reset, remaining) => {
+      // GIVEN
+      const configuration = await Configuration.fromArgs(ioHelper);
+      for (const contextKey of [az, key, publicParam, myParam, flatParam]) {
+        configuration.context.set(contextKey, 'value');
+      }
+
+      // WHEN
+      await contextHandler({
+        ioHelper,
+        context: configuration.context,
+        reset,
+      });
+
+      // THEN
+      expect(Object.keys(configuration.context.all).sort()).toEqual(remaining);
+    });
+  });
+
   test('prefers an exact match', async () => {
     // GIVEN
     const configuration = await Configuration.fromArgs(ioHelper);
