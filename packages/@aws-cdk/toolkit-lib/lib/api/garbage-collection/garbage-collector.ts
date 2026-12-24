@@ -1,7 +1,6 @@
 import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import type { ImageIdentifier } from '@aws-sdk/client-ecr';
 import type { Tag } from '@aws-sdk/client-s3';
-import chalk from 'chalk';
 import type { IECRClient, IS3Client, SDK, SdkProvider } from '../aws-auth/private';
 import { isAccessDeniedError } from '../aws-auth/util';
 import { DEFAULT_TOOLKIT_STACK_NAME, ToolkitInfo } from '../toolkit-info';
@@ -531,65 +530,118 @@ export class GarbageCollector {
   }
 
   /**
-   * Delete images in parallel. The deleteImage API supports batches of 100.
+   * Delete images in batches. The batchDeleteImage API supports batches of 100.
    */
   private async parallelDeleteEcr(ecr: IECRClient, repo: string, deletables: ImageAsset[], printer: ProgressPrinter) {
-    const batchSize = 100;
-    const imagesToDelete = deletables.map(img => ({
-      imageDigest: img.digest,
-    }));
-
-    try {
-      const batches = [];
-      for (let i = 0; i < imagesToDelete.length; i += batchSize) {
-        batches.push(imagesToDelete.slice(i, i + batchSize));
-      }
-      // Delete images in batches
-      for (const batch of batches) {
-        await ecr.batchDeleteImage({
-          imageIds: batch,
+    await this.deleteInBatches(deletables, 100, printer, {
+      assetPlural: 'images',
+      assetSingular: 'image',
+      sendBatch: async (batch) => {
+        const response = await ecr.batchDeleteImage({
+          imageIds: batch.map(img => ({ imageDigest: img.digest })),
           repositoryName: repo,
         });
-
-        const deletedCount = batch.length;
-        await this.ioHelper.defaults.debug(`Deleted ${deletedCount} assets`);
-        printer.reportDeletedAsset(deletables.slice(0, deletedCount));
-      }
-    } catch (err) {
-      await this.ioHelper.defaults.error(`Error deleting images: ${err}`);
-    }
+        return response?.failures ?? [];
+      },
+      failureId: f => f.imageId?.imageDigest ?? f.imageId?.imageTag,
+      failureCode: f => f.failureCode,
+      failureReason: f => f.failureReason,
+      assetIds: img => [img.digest, ...img.tags],
+      isPermissionFailure: f =>
+        f.failureCode === 'UpstreamAccessDenied' || isAccessDeniedError({ Code: f.failureCode }),
+    });
   }
 
   /**
-   * Delete objects in parallel. The deleteObjects API supports batches of 1000.
+   * Delete objects in batches. The deleteObjects API supports batches of 1000.
    */
   private async parallelDeleteS3(s3: IS3Client, bucket: string, deletables: ObjectAsset[], printer: ProgressPrinter) {
-    const batchSize = 1000;
-    const objectsToDelete = deletables.map(asset => ({
-      Key: asset.key,
-    }));
-
-    try {
-      const batches = [];
-      for (let i = 0; i < objectsToDelete.length; i += batchSize) {
-        batches.push(objectsToDelete.slice(i, i + batchSize));
-      }
-      // Delete objects in batches
-      for (const batch of batches) {
-        await s3.deleteObjects({
+    await this.deleteInBatches(deletables, 1000, printer, {
+      assetPlural: 'objects',
+      assetSingular: 'object',
+      sendBatch: async (batch) => {
+        const response = await s3.deleteObjects({
           Bucket: bucket,
           Delete: {
-            Objects: batch,
+            Objects: batch.map(asset => ({ Key: asset.key })),
             Quiet: true,
           },
         });
+        return response?.Errors ?? [];
+      },
+      failureId: e => e.Key,
+      failureCode: e => e.Code,
+      failureReason: e => e.Message,
+      assetIds: asset => [asset.key],
+      isPermissionFailure: e => isAccessDeniedError(e),
+    });
+  }
 
-        const deletedCount = batch.length;
-        await this.ioHelper.defaults.debug(`Deleted ${deletedCount} assets`);
-        printer.reportDeletedAsset(deletables.slice(0, deletedCount));
+  /**
+   * Delete assets in batches, reporting only assets that succeeded, logging
+   * failures, and rethrowing permission errors so gc does not silently succeed.
+   */
+  private async deleteInBatches<T extends GcAsset, F>(
+    deletables: T[],
+    batchSize: number,
+    printer: ProgressPrinter,
+    opts: {
+      assetPlural: string;
+      assetSingular: string;
+      sendBatch: (batch: T[]) => Promise<F[]>;
+      failureId: (failure: F) => string | undefined;
+      failureCode: (failure: F) => string | undefined;
+      failureReason: (failure: F) => string | undefined;
+      assetIds: (asset: T) => string[];
+      isPermissionFailure: (failure: F) => boolean;
+    },
+  ) {
+    for (let i = 0; i < deletables.length; i += batchSize) {
+      const batch = deletables.slice(i, i + batchSize);
+      let failures: F[];
+      try {
+        failures = await opts.sendBatch(batch);
+      } catch (err) {
+        if (isAccessDeniedError(err)) {
+          throw err;
+        }
+        await this.ioHelper.defaults.error(`Error deleting ${opts.assetPlural}: ${err}`);
+        continue;
       }
-    } catch (err) {
-      await this.ioHelper.defaults.debug(chalk.red(`Error deleting objects: ${err}`));
+
+      const failedIds = new Set(
+        failures.map(opts.failureId).filter((id): id is string => id !== undefined),
+      );
+      const allFailuresIdentified = failures.every(f => opts.failureId(f) !== undefined);
+      const succeeded = failures.length === 0
+        ? batch
+        : allFailuresIdentified
+          ? batch.filter(asset => !opts.assetIds(asset).some(id => failedIds.has(id)))
+          : [];
+
+      if (succeeded.length > 0) {
+        await this.ioHelper.defaults.debug(`Deleted ${succeeded.length} assets`);
+        printer.reportDeletedAsset(succeeded);
+      }
+
+      for (const failure of failures) {
+        const id = opts.failureId(failure) ?? 'unknown';
+        const code = opts.failureCode(failure) ?? 'UnknownError';
+        const reason = opts.failureReason(failure);
+        await this.ioHelper.defaults.error(
+          `Error deleting ${opts.assetSingular} ${id}: ${code}${reason ? `: ${reason}` : ''}`,
+        );
+      }
+
+      const accessDenied = failures.find(opts.isPermissionFailure);
+      if (accessDenied) {
+        const id = opts.failureId(accessDenied) ?? 'unknown';
+        const code = opts.failureCode(accessDenied) ?? 'AccessDenied';
+        const reason = opts.failureReason(accessDenied) ?? code;
+        const err = new Error(`Access denied deleting ${opts.assetSingular} ${id}: ${reason}`);
+        err.name = code;
+        throw err;
+      }
     }
   }
 
