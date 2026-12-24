@@ -107,6 +107,13 @@ export function fullDiff(
   return theDiff;
 }
 
+export function diffTemplate(
+  currentTemplate: { [key: string]: any },
+  newTemplate: { [key: string]: any },
+): types.TemplateDiff {
+  return diffTemplateWithOptions(currentTemplate, newTemplate, {});
+}
+
 interface PropagateReplacementsOptions {
   /**
    * Only follow a `Ref` or `Fn::GetAtt` that is not an argument of another function.
@@ -116,10 +123,10 @@ interface PropagateReplacementsOptions {
   readonly directReferencesOnly?: boolean;
 }
 
-export function diffTemplate(
+function diffTemplateWithOptions(
   currentTemplate: { [key: string]: any },
   newTemplate: { [key: string]: any },
-  options: PropagateReplacementsOptions = {},
+  options: PropagateReplacementsOptions,
 ): types.TemplateDiff {
   // Base diff
   const theDiff = calculateTemplateDiff(currentTemplate, newTemplate);
@@ -283,7 +290,7 @@ function diffNormalizedTemplates(
   const newTemplateCopy = deepCopy(newTemplate);
   normalize(currentTemplateCopy);
   normalize(newTemplateCopy);
-  return diffTemplate(currentTemplateCopy, newTemplateCopy, options);
+  return diffTemplateWithOptions(currentTemplateCopy, newTemplateCopy, options);
 }
 
 function deepCopy(x: any): any {
