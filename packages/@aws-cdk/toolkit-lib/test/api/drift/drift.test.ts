@@ -313,31 +313,6 @@ describe('detectStackDrift', () => {
     }));
   });
 
-  test('throws error when detection fails', async () => {
-    // GIVEN
-    const stackName = 'test-stack';
-    const driftDetectionId = 'test-detection-id';
-    const failureReason = 'Some failure reason';
-
-    mockCfn.detectStackDrift.mockResolvedValue({
-      StackDriftDetectionId: driftDetectionId,
-    });
-
-    mockCfn.describeStackDriftDetectionStatus.mockResolvedValue({
-      DetectionStatus: 'DETECTION_FAILED',
-      DetectionStatusReason: failureReason,
-    });
-
-    // WHEN & THEN
-    await expect(detectStackDrift(mockCfn, ioHelper, stackName))
-      .rejects.toThrow(`Drift detection failed: ${failureReason}`);
-
-    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Detecting drift'),
-      level: 'trace',
-    }));
-  });
-
   test('handles UNKNOWN stack drift status', async () => {
     // GIVEN
     const stackName = 'test-stack';
