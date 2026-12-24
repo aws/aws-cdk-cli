@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import * as https from 'node:https';
 import * as fs from 'fs-extra';
 import { NetworkDetector } from '../../lib/api/network-detector/network-detector';
@@ -144,6 +145,38 @@ describe('NetworkDetector', () => {
 
     expect(result).toBe(true); // Should return fresh connectivity result
     expect(mockRequest).toHaveBeenCalledTimes(1); // Should make network request when cache is expired
+  });
+
+  test('recovers shortly after a failed check instead of staying offline for an hour', async () => {
+    // Keep what is written to the cache file so later checks read it back
+    let cacheFile: unknown;
+    mockFs.existsSync.mockImplementation(() => cacheFile !== undefined);
+    (mockFs.readJSON as jest.Mock).mockImplementation(async () => cacheFile);
+    (mockFs.ensureFile as jest.Mock).mockResolvedValue(undefined);
+    (mockFs.writeJSON as jest.Mock).mockImplementation(async (_file, data) => {
+      cacheFile = data;
+    });
+
+    const now = 1_700_000_000_000;
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const networkIs = (up: boolean) => mockRequest.mockImplementation((_url, _options, callback) => {
+      const req = new EventEmitter() as EventEmitter & { end: () => void };
+      req.end = () => setTimeout(() => (up ? callback({ statusCode: 200, resume: jest.fn() }) : req.emit('error', new Error('offline'))), 0);
+      return req;
+    });
+
+    try {
+      networkIs(false);
+      expect(await NetworkDetector.hasConnectivity()).toBe(false);
+      expect(cacheFile).toEqual({ expiration: now + 30_000, hasConnectivity: false });
+
+      networkIs(true);
+      nowSpy.mockReturnValue(now + 60_000);
+      expect(await NetworkDetector.hasConnectivity()).toBe(true);
+      expect(cacheFile).toEqual({ expiration: now + 60_000 + 60 * 60 * 1000, hasConnectivity: true });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   test('handles cache save errors gracefully', async () => {

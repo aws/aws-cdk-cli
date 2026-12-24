@@ -10,6 +10,8 @@ interface CachedConnectivity {
 }
 
 const TIME_TO_LIVE_SUCCESS = 60 * 60 * 1000; // 1 hour
+// Keep failures short-lived so a single failed check does not disable connectivity-dependent features for long
+const TIME_TO_LIVE_FAILURE = 30 * 1000; // 30 seconds
 const CACHE_FILE_PATH = path.join(cdkCacheDir(), 'connection.json');
 
 /**
@@ -27,7 +29,7 @@ export class NetworkDetector {
       try {
         const connected = await this.ping(agent);
         const updatedData = {
-          expiration: Date.now() + TIME_TO_LIVE_SUCCESS,
+          expiration: Date.now() + (connected ? TIME_TO_LIVE_SUCCESS : TIME_TO_LIVE_FAILURE),
           hasConnectivity: connected,
         };
         await this.save(updatedData);
