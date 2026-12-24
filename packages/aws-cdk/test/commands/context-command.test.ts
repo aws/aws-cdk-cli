@@ -9,22 +9,6 @@ const ioHost = new TestIoHost();
 const ioHelper = ioHost.asHelper('context');
 
 describe('context --list', () => {
-  test('runs', async () => {
-    // GIVEN
-    const configuration = await Configuration.fromArgs(ioHelper);
-    configuration.context.set('foo', 'bar');
-
-    expect(configuration.context.all).toEqual({
-      foo: 'bar',
-    });
-
-    // WHEN
-    await contextHandler({
-      ioHelper,
-      context: configuration.context,
-    });
-  });
-
   test('header lists the files the context comes from', async () => {
     // GIVEN
     ioHost.notifySpy.mockClear();
@@ -178,11 +162,11 @@ describe('context --reset', () => {
     configuration.context.set('match-b', 'quux');
 
     // When
-    await expect(contextHandler({
+    await contextHandler({
       ioHelper,
       context: configuration.context,
       reset: 'match-*',
-    }));
+    });
 
     // Then
     expect(configuration.context.all).toEqual({
@@ -217,13 +201,18 @@ describe('context --reset', () => {
       foo: 'bar',
     });
 
-    // THEN
-    await expect(contextHandler({
+    // WHEN
+    await contextHandler({
       ioHelper,
       context: configuration.context,
       reset: 'baz',
       force: true,
-    }));
+    });
+
+    // THEN
+    expect(configuration.context.all).toEqual({
+      foo: 'bar',
+    });
   });
 
   test('throws when no key of index found', async () => {
