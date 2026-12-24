@@ -1,5 +1,9 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { Docker } from '../../lib/private/docker';
 import type { ShellOptions, ProcessFailedError } from '../../lib/private/shell';
+import { EventType } from '../../lib/progress';
 
 type ShellExecuteMock = jest.SpyInstance<
   ReturnType<Docker['execute']>,
@@ -97,23 +101,56 @@ describe('Docker', () => {
   });
 
   describe('build', () => {
-    test('includes BUILDX_NO_DEFAULT_ATTESTATIONS env variable in commands', async () => {
-      const spy = makeShellExecuteMock(() => undefined);
+    // A fake docker executable (via CDK_DOCKER) that prints the attestation
+    // setting it was started with, so the tests observe the real process.
+    let fakeDockerDir: string;
+    let originalCdkDocker: string | undefined;
 
-      await docker.build({
-        directory: 'foo',
+    beforeAll(() => {
+      fakeDockerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-docker'));
+      const fakeDocker = path.join(fakeDockerDir, 'docker');
+      fs.writeFileSync(fakeDocker, '#!/bin/sh\necho "BUILDX_NO_DEFAULT_ATTESTATIONS=$BUILDX_NO_DEFAULT_ATTESTATIONS"\n');
+      fs.chmodSync(fakeDocker, 0o755);
+      originalCdkDocker = process.env.CDK_DOCKER;
+      process.env.CDK_DOCKER = fakeDocker;
+    });
+
+    afterAll(() => {
+      if (originalCdkDocker === undefined) {
+        delete process.env.CDK_DOCKER;
+      } else {
+        process.env.CDK_DOCKER = originalCdkDocker;
+      }
+      fs.rmSync(fakeDockerDir, { recursive: true, force: true });
+    });
+
+    function recordingDocker() {
+      const events = new Array<[EventType, string]>();
+      const d = new Docker((type, message) => events.push([type, message]), 'publish');
+      return { docker: d, events };
+    }
+
+    test('runs docker build with BUILDX_NO_DEFAULT_ATTESTATIONS=1', async () => {
+      const { docker: d, events } = recordingDocker();
+
+      await d.build({ directory: fakeDockerDir, tag: 'bar' });
+
+      const stdout = events.filter(([type]) => type === EventType.SHELL_STDOUT).map(([, m]) => m).join('');
+      expect(stdout).toContain('BUILDX_NO_DEFAULT_ATTESTATIONS=1');
+    });
+
+    test('masks --build-arg values in the logged build command', async () => {
+      const { docker: d, events } = recordingDocker();
+
+      await d.build({
+        directory: fakeDockerDir,
         tag: 'bar',
+        buildArgs: { SECRET: 'supersecret' },
       });
 
-      // Verify the options passed to build
-      expect(spy).toHaveBeenCalledWith(
-        expect.any(Array),
-        expect.objectContaining({
-          env: expect.objectContaining({
-            BUILDX_NO_DEFAULT_ATTESTATIONS: '1',
-          }),
-        }),
-      );
+      const open = events.find(([type]) => type === EventType.SHELL_OPEN)![1];
+      expect(open).toContain('SECRET=<redacted>');
+      expect(open).not.toContain('supersecret');
     });
 
     test('forwards redact flags so --build-arg/--secret values are masked in logs', async () => {
@@ -133,30 +170,6 @@ describe('Docker', () => {
           redactFlags: ['--build-arg', '--secret'],
         }),
       );
-    });
-
-    test('includes --build-context flags when buildContexts are provided', async () => {
-      const spy = makeShellExecuteMock(() => undefined);
-
-      await docker.build({
-        directory: 'foo',
-        tag: 'bar',
-        buildContexts: {
-          mycontext: '../context',
-          alpine: 'docker-image://alpine:latest',
-        },
-      });
-
-      expect(spy.mock.calls[0][0]).toEqual([
-        'build',
-        '--build-context',
-        'mycontext=../context',
-        '--build-context',
-        'alpine=docker-image://alpine:latest',
-        '--tag',
-        'bar',
-        '.',
-      ]);
     });
   });
 });

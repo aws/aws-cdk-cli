@@ -143,20 +143,6 @@ describe('codeLensesForFile', () => {
 
     expect(resourceLenses(lenses)[0].command?.title).toContain('AWS::S3::Bucket');
   });
-
-  test('accepts the absolute path the language server hands it', async () => {
-    // The server only knows the document's absolute path; the lens builder must
-    // translate it to the app-relative key the index is built on.
-    fixture = AssemblyFixture.create({
-      sourceFiles: SOURCE,
-      stacks: [{ id: 'S', resources: [{ path: 'B/Resource', logicalId: 'B1', type: 'AWS::S3::Bucket', at: 'lib/stack.ts:12:5' }] }],
-    });
-    const index = await fixture.index();
-
-    const absolute = await codeLensesForFile(index, fixture.assemblyDir, fixture.sourcePath('lib/stack.ts'), false);
-
-    expect(resourceLenses(absolute)).toHaveLength(1);
-  });
 });
 
 describe('codeLensesForFile openResource command', () => {

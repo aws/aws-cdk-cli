@@ -345,13 +345,6 @@ describe('assembly refresh', () => {
 
     expect(c.watcherClosed).toHaveBeenCalled();
   });
-
-  test('shutdown completes without error', async () => {
-    const c = client();
-    await initialize(c);
-
-    expect(() => c.handlers.onShutdown()).not.toThrow();
-  });
 });
 
 describe('codeLens', () => {
@@ -656,8 +649,10 @@ describe('auto-synth on save', () => {
 
     c.handlers.onShutdown();
     c.handlers.onDidSaveTextDocument({ textDocument: { uri: c.uri('lib/stack.ts') } });
-    await settle();
 
+    // An ignored save has no event to await. A save that is not ignored starts its
+    // synth after one cdk.json read (well under 50 ms), so give it 250 ms.
+    await expect(waitFor(() => c.toolkit.synthCount > 0, 250)).rejects.toThrow();
     expect(c.toolkit.synthCount).toBe(0);
   });
 

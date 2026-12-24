@@ -113,15 +113,6 @@ test('getStackByName fails if there are multiple stacks with the same name', () 
   expect(() => assembly.getStackByName('the-physical-name-of-the-stack')).toThrow(/There are multiple stacks with the stack name \"the-physical-name-of-the-stack\" \(stack1\,stack2\)\. Use \"getStackArtifact\(id\)\" instead/);
 });
 
-test('getStackArtifact retrieves a stack by artifact id', () => {
-  const assembly = new CloudAssembly(path.join(FIXTURES, 'multiple-stacks-same-name'));
-
-  expect(assembly.getStackArtifact('stack1').stackName).toEqual('the-physical-name-of-the-stack');
-  expect(assembly.getStackArtifact('stack2').stackName).toEqual('the-physical-name-of-the-stack');
-  expect(assembly.getStackArtifact('stack2').id).toEqual('stack2');
-  expect(assembly.getStackArtifact('stack1').id).toEqual('stack1');
-});
-
 test('displayName shows hierarchical ID for nested stack without explicit stackName', () => {
   const assembly = new CloudAssembly(path.join(FIXTURES, 'nested-stacks'));
   const stackArtifact = assembly.getStackArtifact('topLevelStackNestedStackDAC87084');

@@ -1,4 +1,5 @@
 /* eslint-disable import/no-relative-packages */
+import * as child_process from 'child_process';
 import { EventType, shellEventToEventType } from '@aws-cdk/cdk-assets-lib';
 import type { ShellEventPublisher } from '../../@aws-cdk/cdk-assets-lib/lib/private/shell';
 import { shell } from '../../@aws-cdk/cdk-assets-lib/lib/private/shell';
@@ -88,27 +89,22 @@ describe('shell', () => {
   test('handles input option correctly', async () => {
     // GIVEN
     const expectedInput = 'some input';
-
-    const expectAllSpawns = mockSpawn({
-      commandLine: ['cat'],
-      stdout: expectedInput,
-    });
+    // Spawn a real child that echoes its stdin, so the output proves the input reached it
+    jest.mocked(child_process.spawn).mockImplementationOnce(jest.requireActual('child_process').spawn);
 
     // WHEN
-    await shell(['cat'], {
+    const output = await shell([process.execPath, '-e', 'process.stdin.pipe(process.stdout)'], {
       input: expectedInput,
       shellEventPublisher,
       subprocessOutputDestination: 'publish',
     });
 
     // THEN
-    expectAllSpawns();
-
-    const inputMessages = progressListener.messages.filter((msg) =>
-      msg.message.includes(expectedInput),
-    );
-
-    expect(inputMessages.length).toBeGreaterThan(0);
+    expect(output).toEqual(expectedInput);
+    expect(progressListener.messages).toContainEqual(expect.objectContaining({
+      type: EventType.SHELL_STDOUT,
+      message: expectedInput,
+    }));
   });
 
   test('throws error on non-zero exit code', async () => {

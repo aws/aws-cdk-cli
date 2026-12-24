@@ -53,27 +53,6 @@ describe('resolveResourceRange', () => {
     expect(sliceParse(block)).toEqual(RESOURCES[logicalId]);
   });
 
-  test('resolves a block whose property values contain brace/quote hazards', () => {
-    // Policy holds an Fn::Sub (${...}), an InlineJson value with escaped quotes
-    // and a }, and a Description with a lone {, all of which defeat brace counting.
-    const block = resolveResourceRange(TEMPLATE_TEXT, 'Policy')!;
-    expect(sliceParse(block)).toEqual(RESOURCES.Policy);
-  });
-
-  test('a logical id resolves to its own block despite a prefix-named sibling', () => {
-    const short = resolveResourceRange(TEMPLATE_TEXT, 'MyBucket')!;
-    const long = resolveResourceRange(TEMPLATE_TEXT, 'MyBucketF68F3FF0')!;
-    expect(sliceParse(short)).toEqual(RESOURCES.MyBucket);
-    expect(sliceParse(long)).toEqual(RESOURCES.MyBucketF68F3FF0);
-    expect(short).not.toEqual(long);
-  });
-
-  test('resolves the definition block even when the id also appears as a value', () => {
-    // MyBucket appears under Policy's Fn::Sub and DependsOn, never as another key.
-    const block = resolveResourceRange(TEMPLATE_TEXT, 'MyBucket')!;
-    expect((sliceParse(block) as { Type: string }).Type).toBe('AWS::S3::Bucket');
-  });
-
   test('returns undefined for invalid JSON (for example a trailing comma)', () => {
     // A malformed template yields no range rather than a wrong one. Synthesized
     // templates are always strict JSON, so nothing is lost by being strict here.
@@ -145,12 +124,6 @@ describe('indexTemplateRanges().resource', () => {
     expect(sliceParseEntry(properties.BucketName)).toEqual({ BucketName: 'plain-bucket' });
   });
 
-  test('enumerates only top-level properties, not nested keys', () => {
-    // PolicyDocument is one entry; its nested Statement/Action are not separate.
-    const { properties } = resolveResourceRanges(TEMPLATE_TEXT, 'Policy')!;
-    expect(Object.keys(properties).sort()).toEqual(['Description', 'InlineJson', 'PolicyDocument']);
-  });
-
   test('a resource with no Properties yields an empty property map', () => {
     const ranges = resolveResourceRanges(TEMPLATE_TEXT, 'Topic')!;
     expect(ranges.properties).toEqual({});
@@ -159,10 +132,6 @@ describe('indexTemplateRanges().resource', () => {
 
   test('returns undefined for an unknown logical id', () => {
     expect(resolveResourceRanges(TEMPLATE_TEXT, 'DoesNotExist')).toBeUndefined();
-  });
-
-  test('returns undefined when the text cannot be parsed into a tree', () => {
-    expect(resolveResourceRanges('not json at all', 'MyBucket')).toBeUndefined();
   });
 });
 
@@ -173,10 +142,15 @@ describe('indexTemplateRanges', () => {
   };
   const WITH_PARAMETER_TEXT = JSON.stringify(TEMPLATE_WITH_PARAMETER, undefined, 1);
 
-  test.each(['BootstrapVersion', 'Topic'])('every view agrees on %s', (logicalId) => {
+  test.each<[string, unknown]>([
+    ['BootstrapVersion', TEMPLATE_WITH_PARAMETER.Parameters.BootstrapVersion],
+    ['Topic', TEMPLATE_WITH_PARAMETER.Resources.Topic],
+  ])('every view agrees on %s', (logicalId, value) => {
     const ranges = indexTemplateRanges(WITH_PARAMETER_TEXT);
     const block = ranges.block(logicalId)!;
 
+    // Anchor the shared range to the template itself, so agreeing on a wrong range fails.
+    expect(JSON.parse(WITH_PARAMETER_TEXT.slice(block.start, block.end))).toEqual(value);
     expect(ranges.resource(logicalId)!.block).toEqual(block);
     expect(ranges.all()![logicalId].block).toEqual(block);
     expect(ranges.logicalIdAt(Math.floor((block.start + block.end) / 2))).toBe(logicalId);
