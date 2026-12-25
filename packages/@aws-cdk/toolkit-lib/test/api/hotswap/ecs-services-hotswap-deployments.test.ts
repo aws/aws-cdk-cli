@@ -1,8 +1,9 @@
+import { GetResourceCommand } from '@aws-sdk/client-cloudcontrol';
 import { ListExportsCommand } from '@aws-sdk/client-cloudformation';
 import { DescribeServicesCommand, RegisterTaskDefinitionCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
 import { Settings } from '../../../lib/api';
 import { EcsHotswapProperties, HotswapMode, HotswapPropertyOverrides } from '../../../lib/api/hotswap';
-import { mockCloudFormationClient, mockECSClient } from '../../_helpers/mock-sdk';
+import { mockCloudControlClient, mockCloudFormationClient, mockECSClient } from '../../_helpers/mock-sdk';
 import * as setup from '../_helpers/hotswap-test-setup';
 
 let hotswapMockSdkProvider: setup.HotswapMockSdkProvider;
@@ -75,6 +76,61 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
     expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
       family: 'my-task-def',
       containerDefinitions: [{ image: 'image2', environment: [{ name: 'NETWORK_SUBNET_ID', value: 'subnet-123' }] }],
+    });
+    expect(mockECSClient).toHaveReceivedCommand(UpdateServiceCommand);
+  });
+
+  test('hotswaps a task definition with an RDS endpoint in its environment', async () => {
+    // GIVEN
+    const template = (image: string) => ({
+      Resources: {
+        Database: { Type: 'AWS::RDS::DBInstance', Properties: {} },
+        TaskDef: {
+          Type: 'AWS::ECS::TaskDefinition',
+          Properties: {
+            Family: 'my-task-def',
+            ContainerDefinitions: [{
+              Image: image,
+              Environment: [
+                { Name: 'DB_HOST', Value: { 'Fn::GetAtt': ['Database', 'Endpoint.Address'] } },
+                { Name: 'DB_PORT', Value: { 'Fn::GetAtt': ['Database', 'Endpoint.Port'] } },
+              ],
+            }],
+          },
+        },
+        Service: {
+          Type: 'AWS::ECS::Service',
+          Properties: { TaskDefinition: { Ref: 'TaskDef' } },
+        },
+      },
+    });
+    setup.setCurrentCfnStackTemplate(template('image1'));
+    setup.pushStackResourceSummaries(
+      setup.stackSummaryOf('Database', 'AWS::RDS::DBInstance', 'my-db'),
+      setup.stackSummaryOf('Service', 'AWS::ECS::Service', 'arn:aws:ecs:region:account:service/my-cluster/my-service'),
+    );
+    mockCloudControlClient.on(GetResourceCommand).resolves({
+      ResourceDescription: { Properties: JSON.stringify({ Endpoint: { Address: 'database.example.com', Port: '5432' } }) },
+    });
+    mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+      taskDefinition: { taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:3' },
+    });
+
+    // WHEN
+    const result = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, setup.cdkStackArtifactOf({ template: template('image2') }));
+
+    // THEN
+    expect(result).not.toBeUndefined();
+    expect(mockCloudControlClient).toHaveReceivedCommandWith(GetResourceCommand, { TypeName: 'AWS::RDS::DBInstance', Identifier: 'my-db' });
+    expect(mockECSClient).toHaveReceivedCommandWith(RegisterTaskDefinitionCommand, {
+      family: 'my-task-def',
+      containerDefinitions: [{
+        image: 'image2',
+        environment: [
+          { name: 'DB_HOST', value: 'database.example.com' },
+          { name: 'DB_PORT', value: '5432' },
+        ],
+      }],
     });
     expect(mockECSClient).toHaveReceivedCommand(UpdateServiceCommand);
   });
