@@ -3,6 +3,7 @@ import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import type { BootstrapEnvironmentOptions, BootstrappingParameters } from './bootstrap-props';
 import { BootstrapStack, bootstrapVersionFromTemplate } from './deploy-bootstrap';
 import { legacyBootstrapTemplate } from './legacy-template';
+import { splitCfnArray } from './private/bootstrap-parameters';
 import { ToolkitError } from '../../toolkit/toolkit-error';
 import { bundledPackageRootDir, loadStructuredFile, serializeStructure } from '../../util';
 import type { SDK, SdkProvider } from '../aws-auth/private';
@@ -427,18 +428,6 @@ const CREATE_NEW_KEY = '';
  * Parameter value indicating the use of the default, CDK provided permissions boundary for bootstrap-template.yml
  */
 const CDK_BOOTSTRAP_PERMISSIONS_BOUNDARY = 'CDK_BOOTSTRAP_PERMISSIONS_BOUNDARY';
-
-/**
- * Split an array-like CloudFormation parameter on ,
- *
- * An empty string is the empty array (instead of `['']`).
- */
-function splitCfnArray(xs: string | undefined): string[] {
-  if (xs === '' || xs === undefined) {
-    return [];
-  }
-  return xs.split(',');
-}
 
 function intersection<A>(xs: Set<A>, ys: Set<A>): Set<A> {
   return new Set<A>(Array.from(xs).filter(x => ys.has(x)));

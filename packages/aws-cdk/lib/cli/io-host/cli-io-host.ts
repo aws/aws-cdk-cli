@@ -1053,7 +1053,9 @@ export class CliIoHost implements IIoHost, ObservableIoHost {
       // calling action decide what to do (so abort handling is consistent
       // across actions).
       if (isConfirmationPrompt(msg)) {
-        return promptly.confirm(`${chalk.cyan(msg.message)} (y/n)`);
+        return msg.defaultResponse
+          ? promptly.confirm(`${chalk.cyan(msg.message)} (y/n)`)
+          : promptly.confirm(`${chalk.cyan(msg.message)} (y/N):`, { default: 'n' });
       }
 
       // Asking for a specific value

@@ -30,6 +30,7 @@ import { assemblyFromSource } from './private';
 import { ToolkitError, AbortError } from './toolkit-error';
 import type { DeployResult, DestroyResult, FeatureFlag, MinimumSeverity, RollbackResult } from './types';
 import type {
+  BootstrapDestroyOptions,
   BootstrapEnvironments,
   BootstrapOptions,
   BootstrapResult,
@@ -71,7 +72,7 @@ import {
 } from '../api/aws-auth';
 import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
 import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
-import { Bootstrapper } from '../api/bootstrap';
+import { Bootstrapper, destroyBootstrap } from '../api/bootstrap';
 import { createAndPrintValidationReport } from '../api/change-sets';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
@@ -339,6 +340,62 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         throw e;
       }
     })));
+
+    return {
+      environments: results,
+      duration: Date.now() - startTime,
+    };
+  }
+
+  /**
+   * Bootstrap Destroy Action
+   *
+   * Destroys the bootstrap stack of each environment, one environment at a time, with all assets in its
+   * staging bucket and repository. Before deleting anything, it requests a confirmation (`CDK_TOOLKIT_I9110`)
+   * that defaults to `false`: respond `true` to proceed. A declined confirmation throws an `AbortError`.
+   */
+  public async bootstrapDestroy(environments: BootstrapEnvironments, options: BootstrapDestroyOptions = {}): Promise<BootstrapResult> {
+    const startTime = Date.now();
+    const results: EnvironmentBootstrapResult[] = [];
+
+    const ioHelper = asIoHelper(this.ioHost, 'bootstrap');
+    const bootstrapEnvironments = await environments.getEnvironments(this.ioHost);
+    const sdkProvider = await this.sdkProvider('bootstrap');
+
+    // One environment at a time, because each one requests its own confirmation
+    for (const [currentIdx, environment] of bootstrapEnvironments.entries()) {
+      const destroySpan = await ioHelper.span(SPAN.BOOTSTRAP_DESTROY_SINGLE)
+        .begin(`${chalk.bold(environment.name)}: destroying the bootstrap stack...`, {
+          total: bootstrapEnvironments.length,
+          current: currentIdx + 1,
+          environment,
+        });
+
+      try {
+        const destroyResult = await destroyBootstrap(environment, sdkProvider, ioHelper, {
+          ...options,
+          toolkitStackName: this.toolkitStackName,
+        });
+
+        const message = destroyResult.noOp
+          ? `✅  ${environment.name} (no changes)`
+          : `✅  ${environment.name}`;
+
+        await ioHelper.notify(IO.CDK_TOOLKIT_I9910.msg(chalk.green('\n' + message), { environment }));
+
+        const envTime = await destroySpan.end();
+        results.push({
+          environment,
+          status: destroyResult.noOp ? 'no-op' : 'success',
+          duration: envTime.asMs,
+        });
+      } catch (e: any) {
+        if (!AbortError.isAbortError(e)) {
+          await ioHelper.notify(IO.CDK_TOOLKIT_E9910.msg(`\n ❌  ${chalk.bold(environment.name)} failed: ${formatErrorMessage(e)}`, { error: e }));
+        }
+        throw e;
+      }
+    }
 
     return {
       environments: results,

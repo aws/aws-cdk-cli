@@ -908,11 +908,7 @@ export async function destroyStack(options: DestroyStackOptions, ioHelper: IoHel
   await monitor.start();
 
   try {
-    await cfn.deleteStack({ StackName: currentStack.stackId, RoleARN: options.roleArn, ClientRequestToken: randomUUID(), DeploymentConfig: { Mode: options.express ? 'EXPRESS' : 'STANDARD' } });
-    const destroyedStack = await waitForStackDelete(cfn, ioHelper, currentStack.stackId, options.stackEventPollingInterval);
-    if (destroyedStack && destroyedStack.stackStatus.name !== 'DELETE_COMPLETE') {
-      throw new DeploymentError(`Failed to destroy ${deployName}: ${destroyedStack.stackStatus}`, 'StackDestroyFailed');
-    }
+    await deleteStackAndWait(cfn, ioHelper, currentStack, options);
 
     return { stackArn: currentStack.stackId, stabilizingResources: monitor.stabilizingResources };
   } catch (e: any) {
@@ -921,6 +917,26 @@ export async function destroyStack(options: DestroyStackOptions, ioHelper: IoHel
     if (monitor) {
       await monitor.stop();
     }
+  }
+}
+
+/**
+ * Delete an existing stack and wait until the deletion has finished
+ *
+ * A stack that is already being deleted is only waited for. Throws if the stack ends up in a failed state.
+ */
+export async function deleteStackAndWait(
+  cfn: ICloudFormationClient,
+  ioHelper: IoHelper,
+  stack: CloudFormationStack,
+  options: Pick<DestroyStackOptions, 'roleArn' | 'express' | 'stackEventPollingInterval'> = {},
+): Promise<void> {
+  if (stack.stackStatus.name !== 'DELETE_IN_PROGRESS') {
+    await cfn.deleteStack({ StackName: stack.stackId, RoleARN: options.roleArn, ClientRequestToken: randomUUID(), DeploymentConfig: { Mode: options.express ? 'EXPRESS' : 'STANDARD' } });
+  }
+  const destroyedStack = await waitForStackDelete(cfn, ioHelper, stack.stackId, options.stackEventPollingInterval);
+  if (destroyedStack && destroyedStack.stackStatus.name !== 'DELETE_COMPLETE') {
+    throw new DeploymentError(`Failed to destroy ${stack.stackName}: ${destroyedStack.stackStatus}`, 'StackDestroyFailed');
   }
 }
 

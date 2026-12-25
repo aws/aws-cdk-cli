@@ -36,7 +36,7 @@ export interface UserInput {
   readonly synth?: SynthOptions;
 
   /**
-   * Deploys the CDK toolkit stack into an AWS environment
+   * Deploys the CDK toolkit stack into an AWS environment, or destroys it with --destroy
    */
   readonly bootstrap?: BootstrapOptions;
 
@@ -484,7 +484,7 @@ export interface SynthOptions {
 }
 
 /**
- * Deploys the CDK toolkit stack into an AWS environment
+ * Deploys the CDK toolkit stack into an AWS environment, or destroys it with --destroy
  *
  * @struct
  */
@@ -538,7 +538,7 @@ export interface BootstrapOptions {
   readonly bootstrapCustomerKey?: boolean;
 
   /**
-   * String which must be unique for each bootstrap stack. You must configure it on your CDK app if you change this from the default.
+   * String which must be unique for each bootstrap stack. You must configure it on your CDK app if you change this from the default. With --destroy, if given, it must match the qualifier of the CDK toolkit stack.
    *
    * @default - undefined
    */
@@ -635,7 +635,7 @@ export interface BootstrapOptions {
   readonly json?: boolean;
 
   /**
-   * The name of the CDK toolkit stack to create
+   * The name of the CDK toolkit stack to create (or to destroy, with --destroy)
    *
    * @default - undefined
    */
@@ -668,6 +668,13 @@ export interface BootstrapOptions {
    * @default - false
    */
   readonly express?: boolean;
+
+  /**
+   * Destroy the CDK toolkit stack and all assets in its staging bucket and ECR repository
+   *
+   * @default - false
+   */
+  readonly destroy?: boolean;
 
   /**
    * Positional argument for bootstrap

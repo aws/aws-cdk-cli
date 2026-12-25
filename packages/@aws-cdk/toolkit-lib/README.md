@@ -243,6 +243,21 @@ await cdk.destroy(cx, {
 })
 ```
 
+### bootstrapDestroy
+
+Use the bootstrap destroy feature to remove the bootstrap stack of each environment, with all assets in its staging bucket and ECR repository.
+Before deleting anything in an environment, the Toolkit requests a confirmation (`CDK_TOOLKIT_I9110`) that defaults to `false`.
+Your `IoHost`'s `requestResponse` must answer it with `true`, otherwise nothing is deleted and an `AbortError` is thrown:
+
+```ts
+declare const cdk: Toolkit;
+
+await cdk.bootstrapDestroy(BootstrapEnvironments.fromList(['aws://123456789012/us-east-1']), {
+  // optionally require the bootstrap stack to have this qualifier
+  qualifier: 'hnb659fds',
+});
+```
+
 ## Configure your CDK Toolkit instance
 
 ### Messages & interaction
