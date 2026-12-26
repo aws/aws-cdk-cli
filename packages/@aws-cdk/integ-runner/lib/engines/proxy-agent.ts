@@ -1,5 +1,5 @@
 import * as fs from 'fs-extra';
-import { ProxyAgent } from 'proxy-agent';
+import { ProxyAgent } from './env-proxy-agent';
 
 /**
  * Options for creating a proxy agent

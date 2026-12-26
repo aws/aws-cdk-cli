@@ -520,14 +520,6 @@ fixupTestTask(cloudAssemblySchema);
 // Fix from https://github.com/tdegrunt/jsonschema/pull/424
 repoProject.package.addField('resolutions', {
   [`${cloudAssemblySchema.name}/jsonschema`]: 'patch:jsonschema@npm%3A1.5.0#~/.yarn/patches/jsonschema-npm-1.5.0-a1e4a2d9f7.patch',
-  // proxy-agent 6 (bundled into the CLI and integ-runner) reaches basic-ftp 5 through get-uri 6.0.5,
-  // the last 6.x release, which asks for ^5.0.2. The advisories against 5.x (GHSA-c475-qrg2-pj4r,
-  // GHSA-r4jh-29pc-gfqr, GHSA-5pm8-86m8-9m6r) are only fixed in 6.x. 6.x keeps the Client API that
-  // get-uri uses; its only breaking change turns off separate transfer hosts by default. Users can't
-  // override this themselves because those packages are bundled.
-  // Scoped to get-uri 6.0.5 so packages shipped with an npm shrinkwrap (cli-integ, via proxy-agent 7
-  // and get-uri 7.0.0) keep a basic-ftp that satisfies their declared ranges; yarn-cling rejects otherwise.
-  'get-uri@npm:6.0.5/basic-ftp': '^6.2.6',
 });
 
 cloudAssemblySchema.with(new yarn.WorkspaceJsiiBuild({
@@ -1374,6 +1366,7 @@ const cli = configureProject(
       '@types/mockery',
       '@types/picomatch',
       '@types/promptly',
+      '@types/proxy-from-env',
       '@types/semver',
       '@types/sinon',
       '@types/yargs@^15',
@@ -1439,7 +1432,11 @@ const cli = configureProject(
       'p-limit@^3',
       'p-queue@^6',
       'promptly',
-      'proxy-agent',
+      'agent-base@^7',
+      'http-proxy-agent@^7',
+      'https-proxy-agent@^7',
+      'proxy-from-env@^1',
+      'socks-proxy-agent@^8',
       'semver',
       'strip-ansi@^6',
       'wrap-ansi@^7', // Last non-ESM version
@@ -1573,7 +1570,7 @@ new BundleCli(cli, {
     'lib/index.js',
     // The detached telemetry sender. A separate entry point so that it stands on its own in the
     // published package (where `dependencies` are stripped), which is what lets it use the real
-    // `proxy-agent` instead of hand-rolling proxy support out of Node built-ins.
+    // proxy agents instead of hand-rolling proxy support out of Node built-ins.
     'lib/cli/telemetry/sender-bundle.js',
   ],
   minifyWhitespace: true,
@@ -1657,7 +1654,11 @@ const integRunner = configureProject(
       'chalk@^4',
       'fs-extra@^11',
       'yargs@^16',
-      'proxy-agent',
+      'agent-base@^7',
+      'http-proxy-agent@^7',
+      'https-proxy-agent@^7',
+      'proxy-from-env@^1',
+      'socks-proxy-agent@^8',
       '@aws-cdk/aws-service-spec',
       sdkDep('@aws-sdk/client-cloudformation'),
     ],
@@ -1665,6 +1666,7 @@ const integRunner = configureProject(
       'aws-cdk-lib',
       '@types/fs-extra@^11',
       '@types/workerpool@^6',
+      '@types/proxy-from-env',
       '@types/yargs',
       'constructs@^10',
       '@aws-cdk/integ-tests-alpha@2.184.1-alpha.0',
@@ -1789,7 +1791,6 @@ const cliInteg = configureProject(
       'jest@^29',
       'jest-junit@^16',
       'ts-jest@^29',
-      'proxy-agent',
       'node-pty',
       'cross-spawn',
     ],

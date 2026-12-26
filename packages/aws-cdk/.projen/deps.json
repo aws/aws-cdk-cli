@@ -52,6 +52,10 @@
       "type": "build"
     },
     {
+      "name": "@types/proxy-from-env",
+      "type": "build"
+    },
+    {
       "name": "@types/semver",
       "type": "build"
     },
@@ -378,6 +382,11 @@
       "type": "runtime"
     },
     {
+      "name": "agent-base",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
       "name": "camelcase",
       "version": "^6",
       "type": "runtime"
@@ -419,6 +428,16 @@
       "type": "runtime"
     },
     {
+      "name": "http-proxy-agent",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
       "name": "p-limit",
       "version": "^3",
       "type": "runtime"
@@ -437,11 +456,17 @@
       "type": "runtime"
     },
     {
-      "name": "proxy-agent",
+      "name": "proxy-from-env",
+      "version": "^1",
       "type": "runtime"
     },
     {
       "name": "semver",
+      "type": "runtime"
+    },
+    {
+      "name": "socks-proxy-agent",
+      "version": "^8",
       "type": "runtime"
     },
     {

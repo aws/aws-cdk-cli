@@ -1,14 +1,14 @@
 import * as path from 'node:path';
 import { loadSharedConfigFiles } from '@smithy/shared-ini-file-loader';
 import * as fs from 'fs-extra';
-import { ProxyAgent, proxies } from 'proxy-agent';
+import { ProxyAgent, proxies } from './env-proxy-agent';
 import { resolveProfile } from '../api/aws-auth';
 import { ToolkitError } from '../api-private-error';
 
 /**
  * Validate a proxy address up front.
  *
- * `proxy-agent` only rejects an address with a missing or unsupported protocol
+ * The proxy agent only rejects an address with a missing or unsupported protocol
  * lazily, on the first request, so without `-vvv` the CLI appears to hang or
  * fails later with a misleading error (e.g. missing credentials). Fail fast
  * here with an actionable message instead.
@@ -127,7 +127,7 @@ export class ProxyAgentProvider {
     }
 
     // Force it to use the proxy provided through the command line -- including an empty one, which
-    // `proxy-agent` reads as "no proxy for this URL". Only an unconfigured proxy falls through to
+    // the proxy agent reads as "no proxy for this URL". Only an unconfigured proxy falls through to
     // ProxyAgent's own environment-variable detection.
     const getProxyForUrl = proxyAddress !== undefined
       ? () => Promise.resolve(proxyAddress)
