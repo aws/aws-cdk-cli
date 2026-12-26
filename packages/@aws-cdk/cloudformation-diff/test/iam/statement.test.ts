@@ -75,6 +75,59 @@ test('parse lambda eventsourcetoken', () => {
   });
 });
 
+test('lambda permission keeps every StringEquals condition', () => {
+  const statement = parseLambdaPermission({
+    Action: 'lambda:InvokeFunction',
+    FunctionName: 'Function',
+    Principal: 'alexa-appkit.amazon.com',
+    SourceAccount: '123456789012',
+    EventSourceToken: 'token',
+  });
+
+  expect(statement.condition).toEqual({
+    StringEquals: {
+      'AWS:SourceAccount': '123456789012',
+      'lambda:EventSourceToken': 'token',
+    },
+  });
+});
+
+test('lambda permission PrincipalOrgID becomes a condition', () => {
+  const statement = parseLambdaPermission({
+    Action: 'lambda:InvokeFunction',
+    FunctionName: 'Function',
+    Principal: '*',
+    PrincipalOrgID: 'o-a1b2c3d4e5',
+  });
+
+  expect(statement.condition).toEqual({
+    StringEquals: { 'aws:PrincipalOrgID': 'o-a1b2c3d4e5' },
+  });
+});
+
+test('lambda permission FunctionUrlAuthType becomes a condition', () => {
+  const statement = parseLambdaPermission({
+    Action: 'lambda:InvokeFunctionUrl',
+    FunctionName: 'Function',
+    Principal: '*',
+    FunctionUrlAuthType: 'NONE',
+  });
+
+  expect(statement.condition).toEqual({
+    StringEquals: { 'lambda:FunctionUrlAuthType': 'NONE' },
+  });
+});
+
+test('lambda permission without conditions has no condition', () => {
+  const statement = parseLambdaPermission({
+    Action: 'lambda:InvokeFunction',
+    FunctionName: 'Function',
+    Principal: 's3.amazonaws.com',
+  });
+
+  expect(statement.condition).toBeUndefined();
+});
+
 test('stringify complex condition', () => {
   // WHEN
   const stringified = renderCondition({
