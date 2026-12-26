@@ -303,6 +303,9 @@ function expandHomeDir(x: string) {
  * `$HOME/.cdk.json`. Arguments not listed below and accessed via this object
  * can only be specified on the command line.
  *
+ * A setting that works in `cdk.json` also needs an entry in `CDK_JSON_SETTINGS`
+ * (`cdk-json-settings.ts`), which the JSON Schema for the file is generated from.
+ *
  * @param argv - the received CLI arguments.
  * @returns a new Settings object.
  */

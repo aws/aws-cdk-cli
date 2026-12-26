@@ -1,0 +1,63 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`schema output matches snapshot 1`] = `
+"{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$comment": "Generated from packages/aws-cdk/lib/cli/cli-config.ts and packages/aws-cdk/lib/cli/cdk-json-settings.ts. Do not edit by hand.",
+  "title": "CDK Configuration",
+  "description": "Settings of the AWS CDK CLI, for cdk.json and ~/.cdk.json",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The JSON Schema this file is validated against. Used by editors, ignored by the CDK CLI."
+    },
+    "app": {
+      "type": "string",
+      "description": "The command that runs the app"
+    },
+    "context": {
+      "type": "object",
+      "description": "Context values",
+      "additionalProperties": true
+    },
+    "execute": {
+      "type": "boolean",
+      "description": "(Deprecated) Execute change set"
+    },
+    "notices": {
+      "type": "boolean",
+      "description": "Show relevant notices"
+    },
+    "plugin": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Plugins to load"
+    },
+    "requireApproval": {
+      "type": "string",
+      "enum": [
+        "never",
+        "any-change",
+        "broadening"
+      ],
+      "description": "Approval level. Read by \\"cdk deploy\\""
+    },
+    "toolkitBucket": {
+      "type": "object",
+      "description": "The toolkit bucket",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Old name. Deprecated: use --new-name"
+        }
+      }
+    }
+  }
+}
+"
+`;
