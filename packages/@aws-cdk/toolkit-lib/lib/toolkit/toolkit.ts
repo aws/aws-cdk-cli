@@ -61,6 +61,7 @@ import { type SynthOptions } from '../actions/synth';
 import type { ValidateOptions, ValidateResult } from '../actions/validate';
 import type { IWatcher, WatchFileOptions, WatchOptions, WatchSynthOptions, WatchValidateOptions } from '../actions/watch';
 import { countAssemblyResults } from './private/count-assembly-results';
+import { watchDeployNotifications } from './private/watch-deploy-notifications';
 import { WATCH_EXCLUDE_DEFAULTS } from '../actions/watch/private';
 import { EnvironmentAccess } from '../api';
 import {
@@ -1205,6 +1206,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
    */
   public async watchDeploy(cx: ICloudAssemblySource, options: WatchOptions = {}): Promise<IWatcher> {
     const ioHelper = asIoHelper(this.ioHost, 'watch');
+    const notifyWatchSynthesis = watchDeployNotifications(ioHelper);
     const cloudWatchLogMonitor = options.traceLogs ? new CloudWatchLogEventMonitor({ ioHelper }) : undefined;
 
     return this._watch(cx, options, {
@@ -1220,8 +1222,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           return;
         }
         await using assembly = await assemblyFromSource(ioHelper, cx, { cache: false });
-        if (hasQueuedChanges()) {
-          await ioHelper.notify(IO.CDK_TOOLKIT_I5316.msg('Detected file changes during synthesis. Skipping deployment of the stale assembly.'));
+        const skipped = notifyWatchSynthesis(hasQueuedChanges());
+        if (skipped) {
+          await skipped;
           return;
         }
         await this.invokeDeployFromWatch(assembly, options, cloudWatchLogMonitor);

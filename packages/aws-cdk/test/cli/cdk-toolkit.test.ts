@@ -2030,6 +2030,42 @@ describe('watch', () => {
     }));
   });
 
+  test('warns once per streak of repeated stale assemblies', async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const deployments = new FakeCloudFormation();
+    const toolkit = defaultToolkitSetup(deployments);
+    const assemble = toolkit.assembly.bind(toolkit);
+    const deployStack = jest.spyOn(deployments, 'deployStack');
+    const assembly = jest.spyOn(toolkit, 'assembly');
+
+    const queueChangesDuringSynthesis = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        assembly.mockImplementationOnce(async (cache) => {
+          await fakeChokidarWatcherOn.fileEventCallback('change', 'generated.js');
+          return assemble(cache);
+        });
+      }
+    };
+
+    queueChangesDuringSynthesis(4);
+    await toolkit.watch({ selector: selectWithUpstream('Test-Stack-A-Display-Name'), deploymentMethod: { method: 'direct' } });
+    await fakeChokidarWatcherOn.readyCallback();
+
+    const warnings = () => notifySpy.mock.calls.filter(([message]) => message.code === 'CDK_TOOLKIT_W5317');
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0][0]).toEqual(expect.objectContaining({
+      action: 'watch',
+      level: 'warn',
+      message: expect.stringMatching(/watch\.exclude.*watch\.include/),
+    }));
+    expect(deployStack).toHaveBeenCalledTimes(1);
+
+    queueChangesDuringSynthesis(2);
+    await fakeChokidarWatcherOn.fileEventCallback('change', 'app.ts');
+    expect(warnings()).toHaveLength(1);
+    expect(deployStack).toHaveBeenCalledTimes(2);
+  });
+
   test('queues a new deployment when a file changes after deployment starts', async () => {
     cloudExecutable.configuration.settings.set(['watch'], {});
     const deployments = new FakeCloudFormation();
