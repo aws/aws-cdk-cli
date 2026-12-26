@@ -491,7 +491,7 @@ export class CdkToolkit {
     });
   }
 
-  public async deploy(options: DeployOptions) {
+  public async deploy({ hasQueuedWatchChanges, ...options }: DeployOptions & { hasQueuedWatchChanges?: () => boolean }) {
     if (options.watch) {
       return this.watch(options);
     }
@@ -566,6 +566,11 @@ export class CdkToolkit {
 
     const startSynthTime = new Date().getTime();
     const assembly = await this.assembly(options.cacheCloudAssembly);
+    if (hasQueuedWatchChanges?.()) {
+      // Discard the stale result. If the next synthesis fails, watch will wait for another edit.
+      await this.ioHost.asIoHelper().defaults.info('Detected file changes during synthesis. Skipping deployment of the stale assembly.');
+      return;
+    }
     const stackCollection = await assembly.selectStacks(options.selector);
     await this.validateStacks(stackCollection);
     const elapsedSynthTime = new Date().getTime() - startSynthTime;
@@ -974,6 +979,7 @@ export class CdkToolkit {
     // |            |                |      | <------------------ |            | <------------------ |            | <-------------|
     // --------------                --------  'cdk deploy' done  --------------  'cdk deploy' done  --------------
     let latch: 'pre-ready' | 'open' | 'deploying' | 'queued' = 'pre-ready';
+    const hasQueuedWatchChanges = () => latch === 'queued';
 
     const cloudWatchLogMonitor = options.traceLogs ? new CloudWatchLogEventMonitor({
       ioHelper,
@@ -982,7 +988,7 @@ export class CdkToolkit {
       latch = 'deploying';
       await cloudWatchLogMonitor?.deactivate();
 
-      await this.invokeDeployFromWatch(options, cloudWatchLogMonitor);
+      await this.invokeDeployFromWatch(options, hasQueuedWatchChanges, cloudWatchLogMonitor);
 
       // If latch is still 'deploying' after the 'await', that's fine,
       // but if it's 'queued', that means we need to deploy again
@@ -990,8 +996,8 @@ export class CdkToolkit {
         // TypeScript doesn't realize latch can change between 'awaits',
         // and thinks the above 'while' condition is always 'false' without the cast
         latch = 'deploying';
-        await this.ioHost.asIoHelper().defaults.info("Detected file changes during deployment. Invoking 'cdk deploy' again");
-        await this.invokeDeployFromWatch(options, cloudWatchLogMonitor);
+        await this.ioHost.asIoHelper().defaults.info("Processing queued file changes. Invoking 'cdk deploy' again");
+        await this.invokeDeployFromWatch(options, hasQueuedWatchChanges, cloudWatchLogMonitor);
       }
       latch = 'open';
       await cloudWatchLogMonitor?.activate();
@@ -1674,6 +1680,7 @@ export class CdkToolkit {
 
   private async invokeDeployFromWatch(
     options: WatchOptions,
+    hasQueuedWatchChanges: () => boolean,
     cloudWatchLogMonitor?: CloudWatchLogEventMonitor,
   ): Promise<void> {
     const deployOptions: DeployOptions = {
@@ -1690,7 +1697,7 @@ export class CdkToolkit {
     };
 
     try {
-      await this.deploy(deployOptions);
+      await this.deploy({ ...deployOptions, hasQueuedWatchChanges });
     } catch (e) {
       await this.ioHost.asIoHelper().defaults.error(formatErrorMessage(e));
     }

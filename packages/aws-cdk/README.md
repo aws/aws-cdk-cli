@@ -1002,6 +1002,10 @@ DevelopmentStack: deploying...
 
 To end a `cdk watch` session, interrupt the process by pressing Ctrl+C.
 
+If a file changes during synthesis, watch skips deploying that result and synthesizes again.
+If the new synthesis fails, watch reports the error and waits for the next change.
+File changes detected after deployment starts are queued for the next run.
+
 What files are observed is determined by the `"watch"` setting in your `cdk.json` file.
 It has two sub-keys, `"include"` and `"exclude"`, each of which can be either a single string, or an array of strings.
 Each entry is interpreted as a path relative to the location of the `cdk.json` file.
