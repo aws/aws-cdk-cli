@@ -2,8 +2,8 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import type { IRunnerSource, ITestCliSource, IPreparedRunnerSource } from './source';
-import { npmQueryInstalledVersion } from '../npm';
-import { addToShellPath, rimraf, shell } from '../shell';
+import { npmInstall, npmQueryInstalledVersion } from '../npm';
+import { addToShellPath, rimraf } from '../shell';
 
 export class RunnerCliNpmSource implements IRunnerSource<ITestCliSource> {
   public readonly sourceDescription: string;
@@ -16,11 +16,7 @@ export class RunnerCliNpmSource implements IRunnerSource<ITestCliSource> {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tmpcdk'));
     fs.mkdirSync(tempDir, { recursive: true });
 
-    await shell(['node', require.resolve('npm'), 'install', `${this.packageName}@${this.range}`], {
-      cwd: tempDir,
-      show: 'error',
-      outputs: [process.stderr],
-    });
+    await npmInstall(tempDir, [`${this.packageName}@${this.range}`]);
     const installedVersion = await npmQueryInstalledVersion(this.packageName, tempDir);
 
     return {
@@ -43,7 +39,11 @@ export class TestCliSource implements ITestCliSource {
   }
 
   public async makeCliAvailable() {
-    addToShellPath(path.join(this.installRoot, 'node_modules', '.bin'));
+    addToShellPath(this.binDir());
+  }
+
+  public binDir() {
+    return path.join(this.installRoot, 'node_modules', '.bin');
   }
 
   public requestedVersion() {

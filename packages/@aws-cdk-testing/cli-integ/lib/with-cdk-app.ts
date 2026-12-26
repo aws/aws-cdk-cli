@@ -11,6 +11,7 @@ import { GetAuthorizationTokenCommand } from '@aws-sdk/client-ecr-public';
 import * as semver from 'semver';
 import type { AwsClients, CleanupResource } from './aws';
 import { outputFromStack, sleep } from './aws';
+import { cloneDirectory } from './files';
 import { type TestContext } from './integ-test';
 import { readInstalledPackageJson } from './package-sources/preinstalled';
 import type { ITestCliSource, ITestLibrarySource } from './package-sources/source';
@@ -24,6 +25,9 @@ import { atmosphereEnabled, withAws } from './with-aws';
 import { withTimeout } from './with-timeout';
 import { XpMutexPool } from './xpmutex';
 import { findYarnPackages } from './yarn';
+
+// Lives in './files' so that packages without AWS can import it; re-exported for existing users
+export { cloneDirectory };
 
 export const DEFAULT_TEST_TIMEOUT_S = 20 * 60;
 export const EXTENDED_TEST_TIMEOUT_S = 30 * 60;
@@ -342,16 +346,6 @@ export interface CdkCliOptions extends ShellOptions {
 
 export interface CdkDestroyCliOptions extends CdkCliOptions {
   readonly force?: boolean;
-}
-
-/**
- * Prepare a target dir byreplicating a source directory
- */
-export async function cloneDirectory(source: string, target: string, output?: NodeJS.WritableStream) {
-  output?.write(`Cloning ${source} into ${target}\n`);
-  await fs.promises.rm(target, { recursive: true, force: true });
-  await fs.promises.mkdir(target, { recursive: true });
-  await fs.promises.cp(source, target, { recursive: true });
 }
 
 interface CommonCdkBootstrapCommandOptions {

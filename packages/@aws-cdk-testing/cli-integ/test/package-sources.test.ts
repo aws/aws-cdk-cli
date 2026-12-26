@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { TestCliSource } from '../lib/package-sources/cli-npm-source';
 import { RunnerCliPreinstalledSource } from '../lib/package-sources/cli-preinstalled-source';
+import { TestCliRepoSource } from '../lib/package-sources/cli-repo-source';
 import { RunnerLibraryGlobalInstallSource, TestLibraryGlobalInstallSource } from '../lib/package-sources/library-globalinstall-source';
 import { RunnerLibraryPreinstalledSource, TestLibraryPreinstalledSource } from '../lib/package-sources/library-preinstalled-source';
 import type { IPreparedRunnerSource } from '../lib/package-sources/source';
@@ -90,4 +91,9 @@ test('a CLI installed in a given directory fails if its executables are not in n
   await expect(new RunnerCliPreinstalledSource(CLI_PACKAGE, installRoot).runnerPrepare()).rejects.toThrow(
     /missing its executables: fixture-cli/,
   );
+});
+
+test('a CLI source tells which directory holds its executables, so they can be called by path', () => {
+  expect(new TestCliSource(installRoot, '1.0.0').binDir()).toEqual(path.join(installRoot, 'node_modules', '.bin'));
+  expect(new TestCliRepoSource('repo/packages/aws-cdk/bin').binDir()).toEqual(path.resolve('repo/packages/aws-cdk/bin'));
 });
