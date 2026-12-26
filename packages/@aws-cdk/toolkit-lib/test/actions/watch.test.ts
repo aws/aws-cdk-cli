@@ -327,6 +327,11 @@ describe('watch re-synthesis', () => {
       const latest = await produceSpy.mock.results[2].value;
       expect(deploySpy).toHaveBeenCalledTimes(1);
       expect(deploySpy.mock.calls[0][0]).toHaveProperty('cloudAssembly', latest.cloudAssembly);
+      expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'watch',
+        code: 'CDK_TOOLKIT_I5316',
+        level: 'info',
+      }));
     } finally {
       await watcher.dispose();
     }

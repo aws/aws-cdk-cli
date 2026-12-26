@@ -1221,7 +1221,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         }
         await using assembly = await assemblyFromSource(ioHelper, cx, { cache: false });
         if (hasQueuedChanges()) {
-          await ioHelper.defaults.info('Detected file changes during synthesis. Skipping deployment of the stale assembly.');
+          await ioHelper.notify(IO.CDK_TOOLKIT_I5316.msg('Detected file changes during synthesis. Skipping deployment of the stale assembly.'));
           return;
         }
         await this.invokeDeployFromWatch(assembly, options, cloudWatchLogMonitor);
@@ -1425,7 +1425,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // but if it's 'queued', that means we need to invoke again
       while (latch === 'queued' && !stopped) {
         latch = 'running';
-        await ioHelper.notify(IO.CDK_TOOLKIT_I5315.msg(`Detected file changes during ${props.activity}. Invoking '${props.command}' again`));
+        await ioHelper.notify(IO.CDK_TOOLKIT_I5315.msg(`Processing queued file changes. Invoking '${props.command}' again`));
         await invokeSafe();
       }
       latch = 'open';
