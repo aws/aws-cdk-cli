@@ -2,6 +2,8 @@ import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 // Initialize temp directory before mocking
 const tempDir = path.join(os.tmpdir(), `installation-id-test-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`);
 
@@ -19,7 +21,7 @@ jest.mock('../../../lib/util', () => ({
 
 // Now import after mocking
 import type { IoHelper } from '../../../lib/api-private';
-import { getOrCreateInstallationId } from '../../../lib/cli/telemetry/installation-id';
+import { ageBucketDays, getOrCreateInstallationId } from '../../../lib/cli/telemetry/installation-id';
 
 describe(getOrCreateInstallationId, () => {
   let mockIoHelper: IoHelper;
@@ -57,7 +59,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+    expect(result).toEqual({ id: '12345678-1234-1234-1234-123456789abc', ageDays: 0 });
     expect(mockRandomUUID).toHaveBeenCalledTimes(1);
 
     // Verify the file was created
@@ -79,7 +81,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe(existingId);
+    expect(result.id).toBe(existingId);
     expect(mockRandomUUID).not.toHaveBeenCalled();
     expect(traceSpy).not.toHaveBeenCalled();
   });
@@ -93,7 +95,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+    expect(result.id).toBe('12345678-1234-1234-1234-123456789abc');
     expect(mockRandomUUID).toHaveBeenCalledTimes(1);
 
     // Verify the file was overwritten with the new ID
@@ -110,7 +112,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+    expect(result.id).toBe('12345678-1234-1234-1234-123456789abc');
     expect(mockRandomUUID).toHaveBeenCalledTimes(1);
     expect(traceSpy).not.toHaveBeenCalled();
   });
@@ -124,7 +126,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+    expect(result.id).toBe('12345678-1234-1234-1234-123456789abc');
     expect(fs.existsSync(tempDir)).toBe(true);
 
     const installationIdPath = path.join(tempDir, 'installation-id.json');
@@ -141,7 +143,7 @@ describe(getOrCreateInstallationId, () => {
     const result = await getOrCreateInstallationId(mockIoHelper);
 
     // THEN
-    expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+    expect(result).toEqual({ id: '12345678-1234-1234-1234-123456789abc', ageDays: 0 });
     expect(mockRandomUUID).toHaveBeenCalledTimes(1);
 
     // Should have logged a trace message about the write failure
@@ -164,7 +166,7 @@ describe(getOrCreateInstallationId, () => {
       const result = await getOrCreateInstallationId(mockIoHelper);
 
       // THEN
-      expect(result).toBe('12345678-1234-1234-1234-123456789abc');
+      expect(result).toEqual({ id: '12345678-1234-1234-1234-123456789abc', ageDays: 0 });
       expect(mockRandomUUID).toHaveBeenCalledTimes(1);
 
       // Should have logged a trace message about the general error
@@ -175,5 +177,33 @@ describe(getOrCreateInstallationId, () => {
       // Restore original function
       mockExistsSync.mockRestore();
     }
+  });
+
+  test('the age of an existing ID comes from the mtime of its file', async () => {
+    // GIVEN
+    const installationIdPath = path.join(tempDir, 'installation-id.json');
+    fs.writeFileSync(installationIdPath, 'abcdef12-3456-7890-abcd-ef1234567890');
+    const created = new Date(Date.now() - 8 * DAY_MS);
+    fs.utimesSync(installationIdPath, created, created);
+
+    // WHEN
+    const result = await getOrCreateInstallationId(mockIoHelper);
+
+    // THEN
+    expect(result).toEqual({ id: 'abcdef12-3456-7890-abcd-ef1234567890', ageDays: 7 });
+  });
+});
+
+describe(ageBucketDays, () => {
+  test.each([
+    [-DAY_MS, 0], // a clock that was wrong when the file was written
+    [DAY_MS - 1, 0],
+    [DAY_MS, 1],
+    [7 * DAY_MS - 1, 1],
+    [7 * DAY_MS, 7],
+    [30 * DAY_MS - 1, 7],
+    [30 * DAY_MS, 30],
+  ])('%d ms is in bucket %d', (ageMs, bucket) => {
+    expect(ageBucketDays(ageMs)).toBe(bucket);
   });
 });

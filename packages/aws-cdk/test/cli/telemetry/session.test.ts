@@ -4,6 +4,7 @@ import * as path from 'path';
 import { ToolkitError } from '@aws-cdk/toolkit-lib';
 import { Context } from '../../../lib/api/context';
 import { CliIoHost } from '../../../lib/cli/io-host';
+import * as installationId from '../../../lib/cli/telemetry/installation-id';
 import { type TelemetrySchema } from '../../../lib/cli/telemetry/schema';
 import { TelemetrySession, isValidWrapperUserAgent } from '../../../lib/cli/telemetry/session';
 import { IoHostTelemetrySink } from '../../../lib/cli/telemetry/sink/io-host-sink';
@@ -649,6 +650,47 @@ test('CDK_CLI_USERAGENT is excluded when format is incomplete', async () => {
     }));
   }, {
     CDK_CLI_USERAGENT: 'aws-blocks/1.2.3',
+  });
+});
+
+describe('installation ID age', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  // 0 is a value like the others: a new ID must be reported as 0, not left out
+  test.each([7, 0])('age %d is reported on the INVOKE event only', async (ageDays) => {
+    // GIVEN
+    jest.spyOn(installationId, 'getOrCreateInstallationId').mockResolvedValue({
+      id: 'abcdef12-3456-7890-abcd-ef1234567890',
+      ageDays,
+    });
+    const ageIoHost = CliIoHost.instance({ logLevel: 'trace' });
+    const client = new IoHostTelemetrySink({ ioHost: ageIoHost });
+    const emitSpy = jest.spyOn(client, 'emit');
+    const ageSession = new TelemetrySession({
+      ioHost: ageIoHost,
+      client,
+      arguments: { _: ['deploy'], STACKS: ['MyStack'] },
+      context: new Context(),
+    });
+    await ageSession.begin();
+    ageIoHost.telemetry = ageSession;
+
+    try {
+      // WHEN
+      await ageSession.emit({ eventType: 'SYNTH', duration: 1234 });
+      await ageSession.end(); // emits INVOKE
+    } finally {
+      ageIoHost.telemetry = undefined;
+    }
+
+    // THEN
+    const events = emitSpy.mock.calls.map(([e]) => e);
+    expect(events.map((e) => [e.event.eventType, e.counters?.installationIdAgeDays])).toEqual([
+      ['SYNTH', undefined],
+      ['INVOKE', ageDays],
+    ]);
   });
 });
 
