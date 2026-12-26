@@ -175,7 +175,7 @@ async function evaluateLambdaFunctionProps(
    */
   let code: LambdaFunctionCode | undefined = undefined;
   let description: string | undefined = undefined;
-  let environment: { [key: string]: string } | undefined = undefined;
+  let environment: { Variables?: { [key: string]: string } } | undefined = undefined;
 
   for (const updatedPropName in hotswappablePropChanges) {
     const updatedProp = hotswappablePropChanges[updatedPropName];
@@ -220,10 +220,16 @@ async function evaluateLambdaFunctionProps(
         };
         break;
       case 'Description':
-        description = await evaluateCfnTemplate.evaluateCfnExpression(updatedProp.newValue);
+        // A removed property has no new value; send an explicit empty string
+        // to clear it instead of treating `undefined` as "no change".
+        description = updatedProp.newValue === undefined
+          ? ''
+          : await evaluateCfnTemplate.evaluateCfnExpression(updatedProp.newValue);
         break;
       case 'Environment':
-        environment = await evaluateCfnTemplate.evaluateCfnExpression(updatedProp.newValue);
+        environment = updatedProp.newValue === undefined
+          ? { Variables: {} }
+          : await evaluateCfnTemplate.evaluateCfnExpression(updatedProp.newValue);
         break;
       default:
         // we will never get here, but just in case we do throw an error
@@ -248,7 +254,7 @@ interface LambdaFunctionCode {
 
 interface LambdaFunctionConfigurations {
   readonly description?: string;
-  readonly environment?: { [key: string]: string };
+  readonly environment?: { Variables?: { [key: string]: string } };
 }
 
 interface LambdaFunctionChange {
