@@ -184,23 +184,19 @@ export function parseLambdaPermission(x: any): Statement {
       statement.Principal = { Service: x.Principal };
     }
   }
-  if (x.SourceArn !== undefined) {
-    if (statement.Condition === undefined) {
-      statement.Condition = {};
+  const condition: { [op: string]: { [key: string]: unknown } } = {};
+  const addCondition = (op: string, key: string, value: unknown) => {
+    if (value !== undefined) {
+      condition[op] = { ...condition[op], [key]: value };
     }
-    statement.Condition.ArnLike = { 'AWS:SourceArn': x.SourceArn };
-  }
-  if (x.SourceAccount !== undefined) {
-    if (statement.Condition === undefined) {
-      statement.Condition = {};
-    }
-    statement.Condition.StringEquals = { 'AWS:SourceAccount': x.SourceAccount };
-  }
-  if (x.EventSourceToken !== undefined) {
-    if (statement.Condition === undefined) {
-      statement.Condition = {};
-    }
-    statement.Condition.StringEquals = { 'lambda:EventSourceToken': x.EventSourceToken };
+  };
+  addCondition('ArnLike', 'AWS:SourceArn', x.SourceArn);
+  addCondition('StringEquals', 'AWS:SourceAccount', x.SourceAccount);
+  addCondition('StringEquals', 'lambda:EventSourceToken', x.EventSourceToken);
+  addCondition('StringEquals', 'aws:PrincipalOrgID', x.PrincipalOrgID);
+  addCondition('StringEquals', 'lambda:FunctionUrlAuthType', x.FunctionUrlAuthType);
+  if (Object.keys(condition).length > 0) {
+    statement.Condition = condition;
   }
 
   return new Statement(statement);
