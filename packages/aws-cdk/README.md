@@ -1006,6 +1006,10 @@ If a file changes during synthesis, watch skips deploying that result and synthe
 If the new synthesis fails, watch reports the error and waits for the next change.
 File changes detected after deployment starts are queued for the next run.
 
+If synthesis repeatedly writes files that watch observes, watch can keep synthesizing without deploying.
+For example, this can happen when TypeScript compilation emits JavaScript files into watched directories.
+Exclude those generated files with `watch.exclude` or narrow `watch.include` to the files that should trigger deployment.
+
 What files are observed is determined by the `"watch"` setting in your `cdk.json` file.
 It has two sub-keys, `"include"` and `"exclude"`, each of which can be either a single string, or an array of strings.
 Each entry is interpreted as a path relative to the location of the `cdk.json` file.

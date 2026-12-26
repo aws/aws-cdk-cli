@@ -2023,6 +2023,11 @@ describe('watch', () => {
     expect(assembly).toHaveBeenCalledTimes(2);
     expect(deployStack).toHaveBeenCalledTimes(1);
     expect(deployStack.mock.invocationCallOrder[0]).toBeGreaterThan(assembly.mock.invocationCallOrder[1]);
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'watch',
+      code: 'CDK_TOOLKIT_I5316',
+      level: 'info',
+    }));
   });
 
   test('queues a new deployment when a file changes after deployment starts', async () => {

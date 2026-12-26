@@ -568,7 +568,9 @@ export class CdkToolkit {
     const assembly = await this.assembly(options.cacheCloudAssembly);
     if (hasQueuedWatchChanges?.()) {
       // Discard the stale result. If the next synthesis fails, watch will wait for another edit.
-      await this.ioHost.asIoHelper().defaults.info('Detected file changes during synthesis. Skipping deployment of the stale assembly.');
+      await asIoHelper(this.ioHost, 'watch').notify(IO.CDK_TOOLKIT_I5316.msg(
+        'Detected file changes during synthesis. Skipping deployment of the stale assembly.',
+      ));
       return;
     }
     const stackCollection = await assembly.selectStacks(options.selector);
