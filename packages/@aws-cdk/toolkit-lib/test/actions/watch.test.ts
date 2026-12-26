@@ -307,6 +307,36 @@ describe('watch', () => {
 });
 
 describe('watch re-synthesis', () => {
+  test('deploys only the latest assembly when a change arrives during synthesis', async () => {
+    const cx = await builderFixture(toolkit, 'stack-with-role');
+    const produce = cx.produce.bind(cx);
+    const produceSpy = jest.spyOn(cx, 'produce');
+    const watcher = await toolkit.watchDeploy(cx);
+
+    try {
+      await fakeChokidarWatcherOn.readyCallback();
+      deploySpy.mockClear();
+      produceSpy.mockImplementationOnce(async (options) => {
+        await fakeChokidarWatcherOn.fileEventCallback('change', 'latest.ts');
+        return produce(options);
+      });
+
+      await fakeChokidarWatcherOn.fileEventCallback('change', 'app.ts');
+
+      expect(produceSpy).toHaveBeenCalledTimes(3); // startup, stale, latest
+      const latest = await produceSpy.mock.results[2].value;
+      expect(deploySpy).toHaveBeenCalledTimes(1);
+      expect(deploySpy.mock.calls[0][0]).toHaveProperty('cloudAssembly', latest.cloudAssembly);
+      expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'watch',
+        code: 'CDK_TOOLKIT_I5316',
+        level: 'info',
+      }));
+    } finally {
+      await watcher.dispose();
+    }
+  });
+
   test('re-produces the assembly on each file-change iteration', async () => {
     const cx = await builderFixture(toolkit, 'stack-with-role');
     const produceSpy = jest.spyOn(cx, 'produce');

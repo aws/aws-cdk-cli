@@ -14,7 +14,7 @@ import { CliIoHost, suppressMessages } from './io-host';
 import type { Configuration } from './user-configuration';
 import { PROJECT_CONFIG } from './user-configuration';
 import type { ActionLessRequest, IMessageSpan, IoHelper } from '../../lib/api-private';
-import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration, watchDirectories } from '../../lib/api-private';
+import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration, watchDeployNotifications, watchDirectories } from '../../lib/api-private';
 import type { AssetBuildNode, AssetPublishNode, ChangeCheck, Concurrency, MarkerNode, StackNode, Template, WorkGraph, WorkGraphActions } from '../api';
 import {
   ChangeAllowance,
@@ -491,7 +491,7 @@ export class CdkToolkit {
     });
   }
 
-  public async deploy(options: DeployOptions) {
+  public async deploy({ skipStaleWatchDeployment, ...options }: DeployOptions & { skipStaleWatchDeployment?: () => Promise<void> | undefined }) {
     if (options.watch) {
       return this.watch(options);
     }
@@ -566,6 +566,12 @@ export class CdkToolkit {
 
     const startSynthTime = new Date().getTime();
     const assembly = await this.assembly(options.cacheCloudAssembly);
+    const skipped = skipStaleWatchDeployment?.();
+    if (skipped) {
+      // Discard the stale result. If the next synthesis fails, watch will wait for another edit.
+      await skipped;
+      return;
+    }
     const stackCollection = await assembly.selectStacks(options.selector);
     await this.validateStacks(stackCollection);
     const elapsedSynthTime = new Date().getTime() - startSynthTime;
@@ -974,6 +980,8 @@ export class CdkToolkit {
     // |            |                |      | <------------------ |            | <------------------ |            | <-------------|
     // --------------                --------  'cdk deploy' done  --------------  'cdk deploy' done  --------------
     let latch: 'pre-ready' | 'open' | 'deploying' | 'queued' = 'pre-ready';
+    const notifyWatchSynthesis = watchDeployNotifications(ioHelper);
+    const skipStaleWatchDeployment = () => notifyWatchSynthesis(latch === 'queued');
 
     const cloudWatchLogMonitor = options.traceLogs ? new CloudWatchLogEventMonitor({
       ioHelper,
@@ -982,7 +990,7 @@ export class CdkToolkit {
       latch = 'deploying';
       await cloudWatchLogMonitor?.deactivate();
 
-      await this.invokeDeployFromWatch(options, cloudWatchLogMonitor);
+      await this.invokeDeployFromWatch(options, skipStaleWatchDeployment, cloudWatchLogMonitor);
 
       // If latch is still 'deploying' after the 'await', that's fine,
       // but if it's 'queued', that means we need to deploy again
@@ -990,8 +998,8 @@ export class CdkToolkit {
         // TypeScript doesn't realize latch can change between 'awaits',
         // and thinks the above 'while' condition is always 'false' without the cast
         latch = 'deploying';
-        await this.ioHost.asIoHelper().defaults.info("Detected file changes during deployment. Invoking 'cdk deploy' again");
-        await this.invokeDeployFromWatch(options, cloudWatchLogMonitor);
+        await this.ioHost.asIoHelper().defaults.info("Processing queued file changes. Invoking 'cdk deploy' again");
+        await this.invokeDeployFromWatch(options, skipStaleWatchDeployment, cloudWatchLogMonitor);
       }
       latch = 'open';
       await cloudWatchLogMonitor?.activate();
@@ -1674,6 +1682,7 @@ export class CdkToolkit {
 
   private async invokeDeployFromWatch(
     options: WatchOptions,
+    skipStaleWatchDeployment: () => Promise<void> | undefined,
     cloudWatchLogMonitor?: CloudWatchLogEventMonitor,
   ): Promise<void> {
     const deployOptions: DeployOptions = {
@@ -1690,7 +1699,7 @@ export class CdkToolkit {
     };
 
     try {
-      await this.deploy(deployOptions);
+      await this.deploy({ ...deployOptions, skipStaleWatchDeployment });
     } catch (e) {
       await this.ioHost.asIoHelper().defaults.error(formatErrorMessage(e));
     }

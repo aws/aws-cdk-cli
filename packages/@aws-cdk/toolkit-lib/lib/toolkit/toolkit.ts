@@ -61,6 +61,7 @@ import { type SynthOptions } from '../actions/synth';
 import type { ValidateOptions, ValidateResult } from '../actions/validate';
 import type { IWatcher, WatchFileOptions, WatchOptions, WatchSynthOptions, WatchValidateOptions } from '../actions/watch';
 import { countAssemblyResults } from './private/count-assembly-results';
+import { watchDeployNotifications } from './private/watch-deploy-notifications';
 import { WATCH_EXCLUDE_DEFAULTS } from '../actions/watch/private';
 import { EnvironmentAccess } from '../api';
 import {
@@ -1205,12 +1206,13 @@ export class Toolkit extends CloudAssemblySourceBuilder {
    */
   public async watchDeploy(cx: ICloudAssemblySource, options: WatchOptions = {}): Promise<IWatcher> {
     const ioHelper = asIoHelper(this.ioHost, 'watch');
+    const notifyWatchSynthesis = watchDeployNotifications(ioHelper);
     const cloudWatchLogMonitor = options.traceLogs ? new CloudWatchLogEventMonitor({ ioHelper }) : undefined;
 
     return this._watch(cx, options, {
       command: 'cdk deploy',
       activity: 'deployment',
-      invoke: async (initialAssembly) => {
+      invoke: async (initialAssembly, hasQueuedChanges) => {
         // The first invocation reuses the assembly produced at watch startup
         // (it is fresh by definition: no file has changed yet). Subsequent
         // invocations are triggered by file changes and re-produce the
@@ -1220,6 +1222,11 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           return;
         }
         await using assembly = await assemblyFromSource(ioHelper, cx, { cache: false });
+        const skipped = notifyWatchSynthesis(hasQueuedChanges());
+        if (skipped) {
+          await skipped;
+          return;
+        }
         await this.invokeDeployFromWatch(assembly, options, cloudWatchLogMonitor);
       },
       onBatchStart: async () => cloudWatchLogMonitor?.deactivate(),
@@ -1304,9 +1311,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
      * produced at watch startup is passed in and may be used directly; it is
      * fresh by definition. For subsequent invocations it is `undefined` and
      * the action must re-produce the assembly from the source, so that file
-     * changes are picked up.
+     * changes are picked up. Actions can check for queued changes before
+     * acting on the freshly synthesized assembly.
      */
-    invoke: (initialAssembly?: StackAssembly) => Promise<void>;
+    invoke: (initialAssembly: StackAssembly | undefined, hasQueuedChanges: () => boolean) => Promise<void>;
     onBatchStart?: () => Promise<void>;
     onBatchEnd?: () => Promise<void>;
     onDispose?: () => Promise<void>;
@@ -1383,6 +1391,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     // --------------                --------   invocation done   --------------   invocation done   --------------
     type LatchState = 'pre-ready' | 'open' | 'running' | 'queued';
     let latch: LatchState = 'pre-ready';
+    const hasQueuedChanges = () => latch === 'queued';
 
     // Whether the watcher has been disposed. Once set, no new invocations start.
     let stopped = false;
@@ -1401,7 +1410,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const invokeSafe = async () => {
       const assembly = consumeInitialAssembly();
       try {
-        await props.invoke(assembly);
+        await props.invoke(assembly, hasQueuedChanges);
       } catch (e: any) {
         await ioHelper.defaults.error(formatErrorMessage(e));
       } finally {
@@ -1419,7 +1428,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       // but if it's 'queued', that means we need to invoke again
       while (latch === 'queued' && !stopped) {
         latch = 'running';
-        await ioHelper.notify(IO.CDK_TOOLKIT_I5315.msg(`Detected file changes during ${props.activity}. Invoking '${props.command}' again`));
+        await ioHelper.notify(IO.CDK_TOOLKIT_I5315.msg(`Processing queued file changes. Invoking '${props.command}' again`));
         await invokeSafe();
       }
       latch = 'open';
