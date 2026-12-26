@@ -63,7 +63,6 @@ export class LazyLookupExport implements LookupExport {
     return undefined; // export not found
   }
 
-  // TODO: Paginate
   private async *listExports() {
     let nextToken: string | undefined = undefined;
     while (true) {
