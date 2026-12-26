@@ -422,6 +422,8 @@ export async function makeConfig(): Promise<CliConfig> {
           variadic: true,
         },
         options: {
+          // @deprecated(v2) -- use stack tags from the cloud assembly or the shared cdk.json tags setting
+          'tags': { type: 'array', desc: 'Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly (deprecated)' },
           'parameters': { type: 'array', desc: 'Additional parameters passed to CloudFormation when creating the diff change set (STACK:KEY=VALUE)', default: {} },
           'exclusively': { type: 'boolean', alias: 'e', desc: 'Only diff requested stacks, don\'t include dependencies' },
           'context-lines': { type: 'number', desc: 'Number of context lines to include in arbitrary JSON diff rendering', default: 3, requiresArg: true },

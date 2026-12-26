@@ -38,9 +38,11 @@ integTest(
 
     // ...but the change-set diff surfaces the queue change (a replacement, since QueueName is immutable)
     const changeSetDiff = await fixture.cdk(['diff', '--method=change-set', stackName], {
-      modEnv: { SSM_PARAMETER_NAME: parameterName },
+      modEnv: { SSM_PARAMETER_NAME: parameterName, DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags) },
     });
     expect(changeSetDiff).not.toContain('There were no differences');
-    expect(changeSetDiff).toContain('AWS::SQS::Queue');
+    expect(changeSetDiff).toMatch(/AWS::SQS::Queue[^\n]*replace/);
+    expect(changeSetDiff).toContain('QueueName');
+    expect(changeSetDiff).toContain(queueNameV2);
   }),
 );

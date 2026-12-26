@@ -376,6 +376,9 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
             parameters: '--parameters',
           });
         }
+        if (diffMethod === 'template' || args.template !== undefined) {
+          rejectIncompatibleOptions(args, args.template !== undefined ? '--template' : '--method=template', { tags: '--tags' });
+        }
         return cli.diff({
           stackNames: args.STACKS,
           exclusively: args.exclusively,
@@ -395,6 +398,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
           importExistingResources: args.importExistingResources,
           includeMoves: args['include-moves'],
           parameters: parseParameters(args.parameters),
+          tags: configuration.settings.get(['tags']),
         });
 
       case 'drift':
