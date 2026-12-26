@@ -21,7 +21,16 @@ export function serialize(obj: any): string {
  *   (most often in case of CloudFormation, an object)
  */
 export function deserialize(str: string): any {
-  return parseYamlStrWithCfnTags(str);
+  try {
+    return parseYamlStrWithCfnTags(str);
+  } catch (e) {
+    try {
+      return parseYamlStrWithCfnTags(indentQuotedStrings(str));
+    } catch {
+      // Indentation is not the problem, report the original error
+      throw e;
+    }
+  }
 }
 
 /**
@@ -84,4 +93,58 @@ function parseYamlStrWithCfnTags(text: string): any {
     // Verified by deploying templates with duplicate keys to CFN. So we do the same.
     uniqueKeys: false,
   });
+}
+
+/**
+ * Tokens that the lexer adds to mark its state, they are not part of the source text
+ */
+const LEXER_MARKERS: string[] = [yaml.CST.DOCUMENT, yaml.CST.FLOW_END, yaml.CST.SCALAR];
+
+/**
+ * Indents the continuation lines of multi-line quoted strings as far as their opening quote.
+ *
+ * YAML requires these lines to be indented further than the parent of the string, and `yaml`
+ * rejects them otherwise. CloudFormation is less strict and only looks for the closing quote.
+ * Leading whitespace on a continuation line is not part of the string, so adding more of it
+ * does not change the value.
+ */
+function indentQuotedStrings(text: string): string {
+  const lexer = new yaml.Lexer();
+  const lines = text.split(/(?<=\n)/);
+
+  // Lines to pass to the lexer next
+  let input = '';
+  // Text that the lexer has not returned as a token yet
+  let pending = '';
+  // The opening quote while we are inside of a quoted string, and the whitespace to add to its lines
+  let quote: string | undefined;
+  let indent = '';
+
+  for (let i = 0; i < lines.length; i++) {
+    if (quote) {
+      lines[i] = indent + lines[i];
+    }
+    input += lines[i];
+    if (quote && !lines[i].includes(quote)) {
+      // The string does not end on this line
+      continue;
+    }
+
+    pending += input;
+    for (const token of lexer.lex(input, true)) {
+      if (!LEXER_MARKERS.includes(token)) {
+        pending = pending.slice(token.length);
+      }
+    }
+    input = '';
+
+    // The lexer holds back a quoted string until it has seen its closing quote
+    quote = /^['"]/.exec(pending)?.[0];
+    if (quote && pending.length <= lines[i].length) {
+      // The string starts on this line
+      indent = ' '.repeat(lines[i].length - pending.length);
+    }
+  }
+
+  return lines.join('');
 }

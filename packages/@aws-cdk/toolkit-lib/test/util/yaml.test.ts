@@ -170,4 +170,37 @@ describe('YAML templates', () => {
     const parsed = deserializeStructure('A:\n  P: Delete\n  P: Retain\n');
     expect(parsed).toEqual({ A: { P: 'Retain' } });
   });
+
+  // YAML requires the continuation lines of a quoted string to be indented further than its key.
+  // CloudFormation accepts templates that don't do this, so we must do the same.
+  // Example: https://github.com/aws-samples/aws-groundstation-s3-data-delivery/blob/main/cfn/jpss1-gs-to-s3.yml
+  test.each([
+    [
+      'closing single quote aligned with the key',
+      ['A:', "  B: '{", '    "it\'\'s": 1', "  }'", '  C: c'],
+      { A: { B: '{ "it\'s": 1 }', C: 'c' } },
+    ],
+    [
+      'escaped double quote at the end of a line',
+      ['A:', '  B: "{', '    \\"x\\": \\"y\\"', '  }"', '  C: c'],
+      { A: { B: '{ "x": "y" }', C: 'c' } },
+    ],
+    [
+      'several strings without any indentation in an intrinsic',
+      ['A:', '  B: !Join ["", ["#!/bin/sh', '', 'echo ", !Ref X, \'', '', 'exit\']]', '  C: c'],
+      { A: { B: { 'Fn::Join': ['', ['#!/bin/sh\necho ', { Ref: 'X' }, '\nexit']] }, C: 'c' } },
+    ],
+    [
+      'quotes in a block scalar are left alone',
+      ['A:', "  B: '{", "  }'", '  ZipFile: |', "    // it's code", "    // that doesn't change", '  C: c'],
+      { A: { B: '{ }', ZipFile: "// it's code\n// that doesn't change\n", C: 'c' } },
+    ],
+  ])('quoted strings with lines that are not indented: %s', (_, lines, expected) => {
+    expect(deserializeStructure(lines.join('\n'))).toEqual(expected);
+    expect(deserializeStructure(lines.join('\r\n'))).toEqual(expected);
+  });
+
+  test('a quoted string that is never closed is reported where it starts', () => {
+    expect(() => deserializeStructure("A: 'a\nB: b\nC: 'c'\n")).toThrow("Missing closing 'quote at line 1");
+  });
 });
