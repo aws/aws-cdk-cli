@@ -646,6 +646,9 @@ export class GarbageCollector {
     let continuationToken: string | undefined;
     // Digests already read, so that restarting the listing does not process an image twice
     const seenDigests = new Set<string>();
+    // Set when the listing is restarted, cleared once ECR accepts a token again. If ECR rejects
+    // a fresh token too, the token is not merely old and restarting would loop forever.
+    let restarted = false;
 
     do {
       const batch: ImageAsset[] = [];
@@ -661,12 +664,16 @@ export class GarbageCollector {
           // The token is kept while the caller handles a batch, which can include a confirmation
           // prompt that waits for the user. ECR rejects a token that has been kept too long, so
           // list the repository again from the start, skipping images that were already read.
-          if (continuationToken && isExpiredEcrNextToken(e)) {
+          if (continuationToken && !restarted && isExpiredEcrNextToken(e)) {
             await this.ioHelper.defaults.debug('ECR rejected the ListImages next token, listing images again from the start');
+            restarted = true;
             continuationToken = undefined;
             continue;
           }
           throw e;
+        }
+        if (continuationToken) {
+          restarted = false;
         }
 
         // No images in the repository

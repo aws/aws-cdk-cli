@@ -837,6 +837,54 @@ describe('ECR Garbage Collection', () => {
     });
   });
 
+  test('fails when ECR also rejects the nextToken after listing images again', async () => {
+    mockTheToolkitInfo({
+      Outputs: [
+        {
+          OutputKey: 'BootstrapVersion',
+          OutputValue: '999',
+        },
+      ],
+    });
+
+    prepareDefaultEcrMock();
+    ecrClient.on(ListImagesCommand).resolves({ // default response
+      imageIds: [
+        { imageDigest: 'digest1', imageTag: 'pqrst' },
+      ],
+      nextToken: 'nextToken',
+    }).on(ListImagesCommand, { // response when nextToken is provided
+      repositoryName: 'REPO_NAME',
+      nextToken: 'nextToken',
+    }).resolvesOnce({ // counting the images
+      imageIds: [],
+    }).rejects(new InvalidParameterException({ // every token is rejected
+      message: "Invalid parameter at 'NextToken' failed to satisfy constraint: 'Invalid next token provided'",
+      $metadata: {},
+    }));
+    ecrClient.on(BatchGetImageCommand).resolves({
+      images: [
+        { imageId: { imageDigest: 'digest1' } },
+      ],
+    });
+    ecrClient.on(DescribeImagesCommand).resolves({
+      imageDetails: [
+        { imageDigest: 'digest1', imageTags: ['pqrst'], imagePushedAt: daysInThePast(100), imageSizeInBytes: 100 },
+      ],
+    });
+    prepareDefaultCfnMock();
+
+    garbageCollector = gc({
+      type: 'ecr',
+      rollbackBufferDays: 0,
+      action: 'full',
+    });
+    await expect(garbageCollector.garbageCollect()).rejects.toThrow(/Invalid next token provided/);
+
+    // 2 calls to count the images, 2 until the token is rejected, 2 until it is rejected again
+    expect(ecrClient).toHaveReceivedCommandTimes(ListImagesCommand, 6);
+  });
+
   test('does not list images again for other listImages errors', async () => {
     mockTheToolkitInfo({
       Outputs: [
