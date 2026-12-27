@@ -1,5 +1,12 @@
 import { ListExportsCommand } from '@aws-sdk/client-cloudformation';
-import { DescribeServicesCommand, RegisterTaskDefinitionCommand, UpdateServiceCommand } from '@aws-sdk/client-ecs';
+import {
+  DescribeServicesCommand,
+  DescribeTasksCommand,
+  ListTasksCommand,
+  RegisterTaskDefinitionCommand,
+  StopTaskCommand,
+  UpdateServiceCommand,
+} from '@aws-sdk/client-ecs';
 import { Settings } from '../../../lib/api';
 import { EcsHotswapProperties, HotswapMode, HotswapPropertyOverrides } from '../../../lib/api/hotswap';
 import { mockCloudFormationClient, mockECSClient } from '../../_helpers/mock-sdk';
@@ -30,6 +37,63 @@ beforeEach(() => {
         },
       ],
     });
+});
+
+test('stops Tasks still running on the old TaskDefinition Revision, but not Tasks already on the new one (#20153)', async () => {
+  // GIVEN
+  setup.setCurrentCfnStackTemplate({
+    Resources: {
+      TaskDef: {
+        Type: 'AWS::ECS::TaskDefinition',
+        Properties: {
+          Family: 'my-task-def',
+          ContainerDefinitions: [{ Image: 'image1' }],
+        },
+      },
+      Service: {
+        Type: 'AWS::ECS::Service',
+        Properties: { TaskDefinition: { Ref: 'TaskDef' } },
+      },
+    },
+  });
+  setup.pushStackResourceSummaries(
+    setup.stackSummaryOf('Service', 'AWS::ECS::Service', 'arn:aws:ecs:region:account:service/my-cluster/my-service'),
+  );
+  mockECSClient.on(RegisterTaskDefinitionCommand).resolves({
+    taskDefinition: { taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:2' },
+  });
+  mockECSClient.on(ListTasksCommand).resolves({
+    taskArns: ['arn:aws:ecs:region:account:task/my-cluster/old-task', 'arn:aws:ecs:region:account:task/my-cluster/new-task'],
+  });
+  mockECSClient.on(DescribeTasksCommand).resolves({
+    tasks: [
+      {
+        taskArn: 'arn:aws:ecs:region:account:task/my-cluster/old-task',
+        taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:1',
+      },
+      {
+        taskArn: 'arn:aws:ecs:region:account:task/my-cluster/new-task',
+        taskDefinitionArn: 'arn:aws:ecs:region:account:task-definition/my-task-def:2',
+      },
+    ],
+  });
+
+  // WHEN
+  const result = await hotswapMockSdkProvider.tryHotswapDeployment(
+    HotswapMode.HOTSWAP_ONLY,
+    setup.cdkStackArtifactOf({ template: { Resources: { TaskDef: { Type: 'AWS::ECS::TaskDefinition', Properties: { Family: 'my-task-def', ContainerDefinitions: [{ Image: 'image2' }] } }, Service: { Type: 'AWS::ECS::Service', Properties: { TaskDefinition: { Ref: 'TaskDef' } } } } } }),
+  );
+
+  // THEN
+  expect(result).not.toBeUndefined();
+  expect(mockECSClient).toHaveReceivedCommandWith(StopTaskCommand, {
+    cluster: 'my-cluster',
+    task: 'arn:aws:ecs:region:account:task/my-cluster/old-task',
+  });
+  expect(mockECSClient).not.toHaveReceivedCommandWith(StopTaskCommand, {
+    cluster: 'my-cluster',
+    task: 'arn:aws:ecs:region:account:task/my-cluster/new-task',
+  });
 });
 
 describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hotswapMode) => {

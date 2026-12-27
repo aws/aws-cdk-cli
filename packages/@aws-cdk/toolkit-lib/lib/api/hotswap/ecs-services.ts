@@ -152,6 +152,12 @@ export async function isHotswappableEcsServiceChange(
               },
             });
 
+            // Step 3 - stop the Tasks still running on the old TaskDefinition Revision, instead of
+            // waiting for ECS to wind them down on its own. This cuts the time until the service is
+            // stable, since ECS doesn't have to wait on the old Tasks' own deregistration/drain timers
+            // before it considers the deployment complete.
+            await stopTasksOnOldRevision(sdk, cluster, service.serviceArn, taskDefRevArn);
+
             await sdk.ecs().waitUntilServicesStable({
               cluster: update.service?.clusterArn,
               services: [service.serviceArn],
@@ -168,6 +174,35 @@ export async function isHotswappableEcsServiceChange(
 interface EcsService {
   readonly logicalId: string;
   readonly serviceArn: string;
+}
+
+/**
+ * Stops every Task of `serviceArn` that is still running on a TaskDefinition Revision other
+ * than `newTaskDefRevArn`. Called right after `updateService` triggers the new deployment:
+ * ECS would eventually stop these Tasks itself as part of winding the old deployment down, but
+ * only after its own drain/deregistration timers elapse, which is most of what makes an ECS
+ * hotswap slower than a Lambda one.
+ *
+ * @see https://github.com/aws/aws-cdk/issues/20153
+ */
+async function stopTasksOnOldRevision(sdk: SDK, cluster: string, serviceArn: string, newTaskDefRevArn: string | undefined): Promise<void> {
+  const { taskArns } = await sdk.ecs().listTasks({ cluster, serviceName: serviceArn });
+  if (!taskArns || taskArns.length === 0) {
+    return;
+  }
+
+  const { tasks } = await sdk.ecs().describeTasks({ cluster, tasks: taskArns });
+  const oldTaskArns = (tasks ?? [])
+    .filter((task) => task.taskDefinitionArn !== newTaskDefRevArn)
+    .map((task) => task.taskArn)
+    .filter((taskArn): taskArn is string => taskArn !== undefined);
+
+  // eslint-disable-next-line @cdklabs/promiseall-no-unbounded-parallelism
+  await Promise.all(oldTaskArns.map((taskArn) => sdk.ecs().stopTask({
+    cluster,
+    task: taskArn,
+    reason: 'cdk hotswap: replaced by a newer TaskDefinition Revision',
+  })));
 }
 
 function renameCfnPropertiesToSdkProperties(object: any): void {

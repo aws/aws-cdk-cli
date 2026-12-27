@@ -284,6 +284,8 @@ import type {
   ListClustersCommandInput,
   ListClustersCommandOutput,
   RegisterTaskDefinitionCommandOutput,
+  StopTaskCommandInput,
+  StopTaskCommandOutput,
   UpdateServiceCommandInput,
   UpdateServiceCommandOutput,
 } from '@aws-sdk/client-ecs';
@@ -296,6 +298,7 @@ import {
   ListClustersCommand,
   ListTasksCommand,
   RegisterTaskDefinitionCommand,
+  StopTaskCommand,
   UpdateServiceCommand,
   waitUntilServicesStable,
 } from '@aws-sdk/client-ecs';
@@ -641,6 +644,7 @@ export interface IECSClient {
   listClusters(input: ListClustersCommandInput): Promise<ListClustersCommandOutput>;
   registerTaskDefinition(input: RegisterTaskDefinitionCommandInput): Promise<RegisterTaskDefinitionCommandOutput>;
   updateService(input: UpdateServiceCommandInput): Promise<UpdateServiceCommandOutput>;
+  stopTask(input: StopTaskCommandInput): Promise<StopTaskCommandOutput>;
   // Waiters
   waitUntilServicesStable(input: DescribeServicesCommandInput, timeoutSeconds?: number): Promise<WaiterResult>;
 }
@@ -1131,6 +1135,8 @@ export class SDK {
       ): Promise<RegisterTaskDefinitionCommandOutput> => client.send(new RegisterTaskDefinitionCommand(input)),
       updateService: (input: UpdateServiceCommandInput): Promise<UpdateServiceCommandOutput> =>
         client.send(new UpdateServiceCommand(input)),
+      stopTask: (input: StopTaskCommandInput): Promise<StopTaskCommandOutput> =>
+        client.send(new StopTaskCommand(input)),
       // Waiters
       waitUntilServicesStable: (input: DescribeServicesCommandInput, timeoutSeconds?: number): Promise<WaiterResult> => {
         return waitUntilServicesStable(
