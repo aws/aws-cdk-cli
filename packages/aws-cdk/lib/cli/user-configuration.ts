@@ -386,11 +386,23 @@ function expectStringList(x: unknown): string[] | undefined {
   return x;
 }
 
+/**
+ * Splits a `key=value` assignment on the first `=`, keeping the whole value, including line breaks.
+ * Returns a single-element array when there is no `=`.
+ */
+function splitAssignment(assignment: string): string[] {
+  const separatorIndex = assignment.indexOf('=');
+  if (separatorIndex === -1) {
+    return [assignment];
+  }
+  return [assignment.slice(0, separatorIndex), assignment.slice(separatorIndex + 1)];
+}
+
 async function parseStringContextListToObject(ioHelper: IoHelper, argv: Arguments): Promise<any> {
   const context: any = {};
 
   for (const assignment of (argv as any).context || []) {
-    const parts = assignment.split(/=(.*)/, 2);
+    const parts = splitAssignment(assignment);
     if (parts.length === 2) {
       await ioHelper.defaults.debug('CLI argument context: %s=%s', parts[0], parts[1]);
       if (parts[0].match(/^aws:.+/)) {
@@ -434,7 +446,7 @@ async function parseStringTagsListToObject(
   const tags: Tag[] = [];
 
   for (const assignment of nonEmptyTags) {
-    const parts = assignment.split(/=(.*)/, 2);
+    const parts = splitAssignment(assignment);
     if (parts.length === 2) {
       await ioHelper.defaults.debug('CLI argument tags: %s=%s', parts[0], parts[1]);
       tags.push({
