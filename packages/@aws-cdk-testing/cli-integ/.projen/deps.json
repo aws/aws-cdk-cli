@@ -282,10 +282,6 @@
       "type": "runtime"
     },
     {
-      "name": "proxy-agent",
-      "type": "runtime"
-    },
-    {
       "name": "semver",
       "version": "^7",
       "type": "runtime"

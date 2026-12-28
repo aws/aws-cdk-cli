@@ -29,6 +29,10 @@
       "type": "build"
     },
     {
+      "name": "@types/proxy-from-env",
+      "type": "build"
+    },
+    {
       "name": "@types/workerpool",
       "version": "^6",
       "type": "build"
@@ -164,6 +168,11 @@
       "type": "runtime"
     },
     {
+      "name": "agent-base",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
       "name": "chalk",
       "version": "^4",
       "type": "runtime"
@@ -179,7 +188,23 @@
       "type": "runtime"
     },
     {
-      "name": "proxy-agent",
+      "name": "http-proxy-agent",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
+      "name": "https-proxy-agent",
+      "version": "^7",
+      "type": "runtime"
+    },
+    {
+      "name": "proxy-from-env",
+      "version": "^1",
+      "type": "runtime"
+    },
+    {
+      "name": "socks-proxy-agent",
+      "version": "^8",
       "type": "runtime"
     },
     {

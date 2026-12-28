@@ -11,7 +11,7 @@ describe('validateProxyAddress', () => {
     'http://localhost:1234',
     'https://proxy.example.com:8080',
     'socks5://localhost:1080',
-    'pac+http://localhost/proxy.pac',
+    'socks4a://localhost:1080',
   ])('accepts a proxy address with a supported protocol: %s', (address) => {
     expect(() => validateProxyAddress(address)).not.toThrow();
   });
@@ -24,8 +24,11 @@ describe('validateProxyAddress', () => {
     expect(() => validateProxyAddress(address)).toThrow(/proxy address/i);
   });
 
-  test('rejects a proxy address with an unsupported protocol', () => {
-    expect(() => validateProxyAddress('ftp://localhost:1234')).toThrow(/Unsupported protocol/i);
+  test.each([
+    'ftp://localhost:1234',
+    'pac+http://localhost/proxy.pac',
+  ])('rejects a proxy address with an unsupported protocol: %s', (address) => {
+    expect(() => validateProxyAddress(address)).toThrow(/Unsupported protocol/i);
   });
 });
 

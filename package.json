@@ -53,8 +53,7 @@
     "typescript": "5.9"
   },
   "resolutions": {
-    "@aws-cdk/cloud-assembly-schema/jsonschema": "patch:jsonschema@npm%3A1.5.0#~/.yarn/patches/jsonschema-npm-1.5.0-a1e4a2d9f7.patch",
-    "get-uri@npm:6.0.5/basic-ftp": "^6.2.6"
+    "@aws-cdk/cloud-assembly-schema/jsonschema": "patch:jsonschema@npm%3A1.5.0#~/.yarn/patches/jsonschema-npm-1.5.0-a1e4a2d9f7.patch"
   },
   "engines": {
     "node": ">= 22.0.0"

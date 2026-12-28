@@ -7,7 +7,7 @@ import { ProxyAgentProvider } from '../../lib/engines/proxy-agent';
 import { ToolkitLibRunnerEngine } from '../../lib/engines/toolkit-lib';
 
 jest.mock('@aws-cdk/toolkit-lib');
-jest.mock('proxy-agent', () => ({
+jest.mock('../../lib/engines/env-proxy-agent', () => ({
   ProxyAgent: jest.fn().mockImplementation((opts: any) => ({
     _proxyAgentOpts: opts,
   })),
