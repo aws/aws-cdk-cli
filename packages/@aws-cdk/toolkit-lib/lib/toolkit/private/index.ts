@@ -42,7 +42,13 @@ export async function assemblyFromSource(
   }
 
   if (options.cache ?? true) {
-    return new StackAssembly(new CachedCloudAssembly(await assemblySource.produce({ abort: options.abort }), { projectRoot: assemblySource.projectRoot }), ioHelper, assemblySource.projectRoot);
+    return new StackAssembly(
+      new CachedCloudAssembly(await assemblySource.produce({ abort: options.abort }), {
+        projectRoot: assemblySource.projectRoot,
+      }),
+      ioHelper,
+      assemblySource.projectRoot,
+    );
   }
 
   return new StackAssembly(await assemblySource.produce({ abort: options.abort }), ioHelper, assemblySource.projectRoot);
