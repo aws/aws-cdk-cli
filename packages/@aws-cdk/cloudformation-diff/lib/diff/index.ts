@@ -1,6 +1,6 @@
 import type { Resource } from '@aws-cdk/service-spec-types';
 import * as types from './types';
-import { deepEqual, diffKeyedEntities, loadResourceModel } from './util';
+import { dependsOnEqual, diffKeyedEntities, forEachFragmentIndex, loadResourceModel, normalizeDependsOn, valuesEqual } from './util';
 
 export function diffAttribute(oldValue: any, newValue: any): types.Difference<string> {
   return new types.Difference<string>(_asString(oldValue), _asString(newValue));
@@ -31,10 +31,11 @@ export function diffResource(oldValue?: types.Resource, newValue?: types.Resourc
   // Synthesize a virtual resource type so isDifferent works correctly.
   if (logicalId && logicalId.startsWith('Fn::ForEach::')) {
     const forEachType = 'Fn::ForEach';
+    const equal = valuesEqual(normalizeForEachDependsOn(oldValue), normalizeForEachDependsOn(newValue));
     return new types.ResourceDifference(oldValue, newValue, {
       resourceType: { oldType: oldValue ? forEachType : undefined, newType: newValue ? forEachType : undefined },
       propertyDiffs: {},
-      otherDiffs: !deepEqual(oldValue, newValue) ? { Value: new types.Difference(oldValue, newValue) } : {},
+      otherDiffs: !equal ? { Value: new types.Difference(oldValue, newValue) } : {},
     });
   }
 
@@ -64,7 +65,7 @@ export function diffResource(oldValue?: types.Resource, newValue?: types.Resourc
     let changeImpact = types.ResourceImpact.NO_CHANGE;
 
     const spec = resourceSpec?.properties?.[key];
-    if (spec && !deepEqual(oldV, newV)) {
+    if (spec && !valuesEqual(oldV, newV)) {
       switch (spec.causesReplacement) {
         case 'yes':
           changeImpact = types.ResourceImpact.WILL_REPLACE;
@@ -81,9 +82,45 @@ export function diffResource(oldValue?: types.Resource, newValue?: types.Resourc
     return new types.PropertyDifference(oldV, newV, { changeImpact });
   }
 
-  function _diffOther(oldV: any, newV: any) {
-    return new types.Difference(oldV, newV);
+  function _diffOther(oldV: any, newV: any, key: string) {
+    const diff = new types.Difference(oldV, newV);
+    if (key === 'DependsOn') {
+      diff.isDifferent = !dependsOnEqual(oldV, newV);
+    }
+    return diff;
   }
+}
+
+/**
+ * Returns a shallow copy of an `Fn::ForEach` entry with only resource-level
+ * `DependsOn` fields inside its template fragment normalized, leaving caller
+ * inputs and resource `Properties` untouched.
+ */
+function normalizeForEachDependsOn(value: any): any {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+  const fragmentIndex = forEachFragmentIndex(value);
+  if (fragmentIndex === -1) {
+    return value;
+  }
+  const fragment = value[fragmentIndex];
+  if (typeof fragment !== 'object' || fragment === null || Array.isArray(fragment)) {
+    return value;
+  }
+  const normalizedFragment: Record<string, any> = {};
+  for (const [k, v] of Object.entries(fragment)) {
+    if (k.startsWith('Fn::ForEach::')) {
+      normalizedFragment[k] = normalizeForEachDependsOn(v);
+    } else if (typeof v === 'object' && v !== null && !Array.isArray(v) && 'DependsOn' in v) {
+      normalizedFragment[k] = { ...v, DependsOn: normalizeDependsOn((v as any).DependsOn) };
+    } else {
+      normalizedFragment[k] = v;
+    }
+  }
+  const copy = [...value];
+  copy[fragmentIndex] = normalizedFragment;
+  return copy;
 }
 
 export function diffUnknown(oldValue: any, newValue: any): types.Difference<any> {

@@ -1,7 +1,7 @@
 import { format } from 'util';
 import chalk from 'chalk';
 import type { DifferenceCollection, Move, TemplateDiff } from './diff/types';
-import { deepEqual } from './diff/util';
+import { valuesEqual } from './diff/util';
 import type { Difference, ResourceDifference } from './diff-template';
 import { isPropertyDifference, ResourceImpact } from './diff-template';
 import { ForEachDiffFormatter, isForEachKey } from './format-foreach';
@@ -311,7 +311,7 @@ export class Formatter {
     }
     const keySet = new Set(Object.keys(oldObject));
     Object.keys(newObject).forEach(k => keySet.add(k));
-    const keys = new Array(...keySet).filter(k => !deepEqual(oldObject[k], newObject[k])).sort();
+    const keys = new Array(...keySet).filter(k => !valuesEqual(oldObject[k], newObject[k])).sort();
     const lastKey = keys[keys.length - 1];
     for (const key of keys) {
       const oldValue = oldObject[key];

@@ -1,7 +1,7 @@
 import { AssertionError } from 'assert';
 import type { Resource as ResourceModel } from '@aws-cdk/service-spec-types';
 import { PropertyScrutinyType, ResourceScrutinyType } from '@aws-cdk/service-spec-types';
-import { deepEqual, loadResourceModel } from './util';
+import { loadResourceModel, valuesEqual } from './util';
 import { IamChanges } from '../iam/iam-changes';
 import { SecurityGroupChanges } from '../network/security-group-changes';
 
@@ -343,7 +343,7 @@ export class Difference<ValueType> implements IDifference<ValueType> {
     if (oldValue === undefined && newValue === undefined) {
       throw new AssertionError({ message: 'oldValue and newValue are both undefined!' });
     }
-    this.isDifferent = !deepEqual(oldValue, newValue);
+    this.isDifferent = !valuesEqual(oldValue, newValue);
   }
 
   /** @returns +true+ if the element is new to the template. */

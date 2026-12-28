@@ -255,6 +255,45 @@ describe('ChangeAllowance', () => {
       expect(result.allowed).toEqual([expect.objectContaining({ logicalId: 'Role', property: 'Policies' })]);
       expect(diff.permissionsBroadened).toBe(true);
     });
+
+    test('keep Definition change when nested Result.DependsOn changes alongside allowed Comment', () => {
+      const workflow = (comment: string, dependsOn: string[]) => ({
+        Type: 'AWS::StepFunctions::StateMachine',
+        Properties: {
+          RoleArn: 'arn:aws:iam::123456789012:role/WorkflowRole',
+          Definition: {
+            StartAt: 'Emit',
+            States: {
+              Emit: { Type: 'Pass', Comment: comment, Result: { DependsOn: dependsOn }, End: true },
+            },
+          },
+        },
+      });
+      const commentRule = 'AWS::StepFunctions::StateMachine#Definition.States.Emit.Comment';
+      const bothChanged = fullDiff(
+        { Resources: { Workflow: workflow('v1', ['Build', 'Test']) } },
+        { Resources: { Workflow: workflow('v2', ['Test', 'Build']) } },
+      );
+
+      const blocked = new ChangeAllowance([commentRule]).apply(bothChanged, 'MyStack', {}, 'any-change');
+      expect(blocked.diff.resources.get('Workflow').propertyUpdates).toHaveProperty('Definition');
+      expect(blocked.allowed).toEqual([]);
+
+      const bothAllowed = new ChangeAllowance([
+        commentRule,
+        'AWS::StepFunctions::StateMachine#Definition.States.Emit.Result.DependsOn',
+      ]).apply(bothChanged, 'MyStack', {}, 'any-change');
+      expect(bothAllowed.diff.isEmpty).toBe(true);
+      expect(bothAllowed.allowed).toEqual([expect.objectContaining({ logicalId: 'Workflow', property: 'Definition' })]);
+
+      const commentOnly = fullDiff(
+        { Resources: { Workflow: workflow('v1', ['Build', 'Test']) } },
+        { Resources: { Workflow: workflow('v2', ['Build', 'Test']) } },
+      );
+      const allowed = new ChangeAllowance([commentRule]).apply(commentOnly, 'MyStack', {}, 'any-change');
+      expect(allowed.diff.isEmpty).toBe(true);
+      expect(allowed.allowed).toEqual([expect.objectContaining({ logicalId: 'Workflow', property: 'Definition', rule: commentRule })]);
+    });
   });
 
   describe('reporting', () => {

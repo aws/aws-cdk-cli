@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { deepEqual } from './diff/util';
+import { valuesEqual } from './diff/util';
 
 const ADDITION = chalk.green('[+]');
 const UPDATE = chalk.yellow('[~]');
@@ -105,7 +105,7 @@ export class ForEachDiffFormatter {
         lines.push(`${ADDITION} ${key}: ${this.formatValue(newVal)}`);
       } else if (newVal === undefined) {
         lines.push(`${REMOVAL} ${key}: ${this.formatValue(oldVal)}`);
-      } else if (!deepEqual(oldVal, newVal)) {
+      } else if (!valuesEqual(oldVal, newVal)) {
         lines.push(`${UPDATE} ${key}: ${this.formatValue(oldVal)} → ${this.formatValue(newVal)}`);
       }
     }

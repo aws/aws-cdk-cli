@@ -4,7 +4,7 @@ import type { DescribeChangeSetOutput as DescribeChangeSet } from '@aws-sdk/clie
 import * as impl from './diff';
 import { TemplateAndChangeSetDiffMerger } from './diff/template-and-changeset-diff-merger';
 import * as types from './diff/types';
-import { deepEqual, diffKeyedEntities, unionOf } from './diff/util';
+import { diffKeyedEntities, forEachFragmentIndex, normalizeDependsOn, unionOf, valuesEqual } from './diff/util';
 
 export * from './diff/types';
 
@@ -169,7 +169,7 @@ function calculateTemplateDiff(currentTemplate: { [key: string]: any }, newTempl
   for (const key of unionOf(Object.keys(currentTemplate), Object.keys(newTemplate)).sort()) {
     const oldValue = currentTemplate[key];
     const newValue = newTemplate[key];
-    if (deepEqual(oldValue, newValue)) {
+    if (valuesEqual(oldValue, newValue)) {
       continue;
     }
     const handler: DiffHandler = DIFF_HANDLERS[key]
@@ -273,27 +273,44 @@ function makeAllResourceChangesImports(diff: types.TemplateDiff) {
 }
 
 function normalize(template: any) {
-  if (typeof template === 'object') {
-    for (const key of (Object.keys(template ?? {}))) {
-      if (key === 'Fn::GetAtt' && typeof template[key] === 'string') {
-        template[key] = template[key].split('.');
-        continue;
-      } else if (key === 'DependsOn') {
-        if (typeof template[key] === 'string') {
-          template[key] = [template[key]];
-        } else if (Array.isArray(template[key])) {
-          template[key] = template[key].sort();
-        }
+  normalizeGetAtt(template);
+  if (typeof template === 'object' && template !== null && !Array.isArray(template)) {
+    normalizeResourcesDependsOn(template.Resources);
+  }
+}
+
+function normalizeGetAtt(value: any) {
+  if (typeof value === 'object') {
+    for (const key of (Object.keys(value ?? {}))) {
+      if (key === 'Fn::GetAtt' && typeof value[key] === 'string') {
+        value[key] = value[key].split('.');
         continue;
       }
 
-      if (Array.isArray(template[key])) {
-        for (const element of (template[key])) {
-          normalize(element);
+      if (Array.isArray(value[key])) {
+        for (const element of (value[key])) {
+          normalizeGetAtt(element);
         }
       } else {
-        normalize(template[key]);
+        normalizeGetAtt(value[key]);
       }
+    }
+  }
+}
+
+function normalizeResourcesDependsOn(resources: any) {
+  if (typeof resources !== 'object' || resources === null || Array.isArray(resources)) {
+    return;
+  }
+
+  for (const [logicalId, resource] of Object.entries(resources)) {
+    if (logicalId.startsWith('Fn::ForEach::') && Array.isArray(resource)) {
+      const fragmentIndex = forEachFragmentIndex(resource);
+      if (fragmentIndex !== -1) {
+        normalizeResourcesDependsOn(resource[fragmentIndex]);
+      }
+    } else if (typeof resource === 'object' && resource !== null && !Array.isArray(resource) && 'DependsOn' in resource) {
+      (resource as Record<string, any>).DependsOn = normalizeDependsOn((resource as any).DependsOn);
     }
   }
 }
