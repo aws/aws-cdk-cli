@@ -10,24 +10,35 @@ import { CloudArtifact } from './cloud-artifact';
 import { CloudAssemblyError } from './private/error';
 import { topologicalSort } from './private/toposort';
 
+// Whenever the API of this class is extended, add a new symbol with a new version number.
 const CLOUD_ASSEMBLY_SYMBOL = Symbol.for('@aws-cdk/cx-api.CloudAssembly');
+const CLOUD_ASSEMBLY_V2_SYMBOL = Symbol.for('@aws-cdk/cx-api.CloudAssembly@2');
 
 /**
  * The name of the root manifest file of the assembly.
  */
 export const MANIFEST_FILE = 'manifest.json';
 
+export interface ICloudAssemblyV2 {
+  /**
+   * The directory of the root assembly this assembly is (transitively) nested in.
+   *
+   * Equal to `directory` for the root assembly.
+   */
+  readonly rootAssemblyDirectory: string;
+}
+
 /**
  * Represents a deployable cloud application.
  */
-export class CloudAssembly implements ICloudAssembly {
+export class CloudAssembly implements ICloudAssembly, ICloudAssemblyV2 {
   /**
    * Return whether the given object is a CloudAssembly.
    *
    * We do attribute detection since we can't reliably use 'instanceof'.
    */
   public static isCloudAssembly(x: any): x is CloudAssembly {
-    return x !== null && typeof(x) === 'object' && CLOUD_ASSEMBLY_SYMBOL in x;
+    return x !== null && typeof(x) === 'object' && CLOUD_ASSEMBLY_V2_SYMBOL in x;
   }
 
   /**
@@ -143,6 +154,7 @@ export class CloudAssembly implements ICloudAssembly {
     }
 
     Object.defineProperty(this, CLOUD_ASSEMBLY_SYMBOL, { value: true });
+    Object.defineProperty(this, CLOUD_ASSEMBLY_V2_SYMBOL, { value: true });
 
     // force validation of deps by accessing 'depends' on all artifacts
     this.validateDeps();
