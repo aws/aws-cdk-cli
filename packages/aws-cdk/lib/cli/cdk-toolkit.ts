@@ -28,6 +28,7 @@ import {
   GarbageCollector,
   parseAllowChange,
   removeNonImportResources,
+  resolveContextLines,
   ResourceImporter,
   ResourceMigrator,
   StackSelectionStrategy,
@@ -290,12 +291,12 @@ export class CdkToolkit {
       return this.diffAllowingChanges(options);
     }
 
+    const contextLines = resolveContextLines(options.contextLines);
     const assembly = await this.assembly();
     const stacks = await this.selectTopLevelOrMatchingStacks(assembly, options.stackNames, options.exclusively);
     await this.validateStacks(stacks);
 
     const strict = !!options.strict;
-    const contextLines = options.contextLines ?? 3;
     const quiet = options.quiet || false;
 
     const failOn = options.failOn ?? RequireApproval.NEVER;
