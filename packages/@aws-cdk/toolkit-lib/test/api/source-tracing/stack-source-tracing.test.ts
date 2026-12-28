@@ -188,6 +188,58 @@ describe('StackArtifactSourceTracer', () => {
 
       expect(result).toBeUndefined();
     });
+    test('returns undefined when nested stack template file is missing', async () => {
+      const stack = testStack({
+        stackName: 'MyStack',
+        template: {
+          Resources: {
+            NestedStackResource: {
+              Metadata: { 'aws:asset:path': 'does-not-exist.json' },
+            },
+          },
+        },
+      });
+
+      const tracer = new StackArtifactSourceTracer(stack);
+      const result = await tracer.traceResource('arn:nested-stack', ['NestedStackResource'], 'InnerBucket');
+
+      expect(result).toBeUndefined();
+    });
+
+    test('resolves a doubly nested template relative to the template that references it', async () => {
+      const stack = testStack({
+        stackName: 'MyStack',
+        template: {
+          Resources: {
+            Outer: {
+              Metadata: { 'aws:asset:path': 'sub/outer.json' },
+            },
+          },
+        },
+      });
+
+      const dir = path.dirname(stack.templateFullPath);
+      fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'sub', 'outer.json'), JSON.stringify({
+        Resources: {
+          Inner: {
+            Type: 'AWS::CloudFormation::Stack',
+            Metadata: { 'aws:asset:path': 'inner.json' },
+          },
+        },
+      }));
+      const innerPath = path.join(dir, 'sub', 'inner.json');
+      fs.writeFileSync(innerPath, JSON.stringify({
+        Resources: {
+          Bucket: { Type: 'AWS::S3::Bucket', Metadata: { 'aws:cdk:path': 'MyStack/Outer/Inner/Bucket/Resource' } },
+        },
+      }));
+
+      const tracer = new StackArtifactSourceTracer(stack);
+      const result = await tracer.traceResource('arn:nested-stack', ['Outer', 'Inner'], 'Bucket');
+
+      expect(result).toMatchObject({ constructPath: 'MyStack/Outer/Inner/Bucket/Resource' });
+    });
   });
 
   describe('traceStack', () => {
@@ -219,9 +271,12 @@ describe('StackArtifactSourceTracer', () => {
       });
 
       const tracer = new StackArtifactSourceTracer(stack);
-      const result = await tracer.traceStack('arn:nested-stack', ['NestedStackResource']);
+      const logicalIds = ['NestedStackResource'];
+      const result = await tracer.traceStack('arn:nested-stack', logicalIds);
 
       expect(result).toMatchObject({ constructPath: 'MyStack/NestedStack.NestedStackResource' });
+      // The caller's array is not modified
+      expect(logicalIds).toEqual(['NestedStackResource']);
     });
   });
 });
