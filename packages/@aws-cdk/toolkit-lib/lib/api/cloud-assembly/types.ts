@@ -2,6 +2,13 @@ import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 
 export interface ICloudAssemblySource {
   /**
+   * The root directory of the project containing the CDK app.
+   *
+   * Used for formatting relative paths within the project.
+   */
+  readonly projectRoot?: string;
+
+  /**
    * Produce a CloudAssembly from the current source
    *
    * Users of this library should not call this function. Instead, it will

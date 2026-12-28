@@ -414,6 +414,7 @@ export abstract class CloudAssemblySourceBuilder {
     const synthParams = parametersFromSynthOptions(props.synthOptions);
 
     return this.makeContextAwareCloudAssemblySource({
+      projectRoot: undefined,
       contextStore: props.contextStore ?? new MemoryContext(),
       lookups: props.lookups,
       outdir: props.outdir ? path.resolve(props.outdir) : undefined,
@@ -478,6 +479,7 @@ export abstract class CloudAssemblySourceBuilder {
     const services: ToolkitServices = await this.sourceBuilderServices();
 
     return {
+      projectRoot: undefined,
       async produce() {
         await services.ioHelper.notify(IO.CDK_ASSEMBLY_I0150.msg('--app points to a cloud assembly, so we bypass synth'));
         const readLock = await new RWLock(directory).acquireRead();
@@ -542,6 +544,7 @@ export abstract class CloudAssemblySourceBuilder {
     const synthParams = parametersFromSynthOptions(props.synthOptions);
 
     return this.makeContextAwareCloudAssemblySource({
+      projectRoot: workingDirectory,
       outdir: props.outdir ? path.resolve(props.outdir) : path.resolve(workingDirectory, 'cdk.out'),
       contextStore: props.contextStore ?? new CdkAppMultiContext(workingDirectory),
       lookups: props.lookups,
@@ -594,6 +597,7 @@ export abstract class CloudAssemblySourceBuilder {
     const synthParameters = synthParametersFromSettings(mergedSettings);
 
     return this.makeContextAwareCloudAssemblySource({
+      projectRoot: appDirectory,
       outdir,
       contextStore: new CdkAppMultiContext(appDirectory),
       lookups: props.lookups,
@@ -628,6 +632,7 @@ export abstract class CloudAssemblySourceBuilder {
 
     return new ContextAwareCloudAssemblySource(
       {
+        projectRoot: options.projectRoot,
         produce: async (produceOptions) => {
           await using execution = await ExecutionEnvironment.create(services, {
             outdir,
@@ -674,6 +679,7 @@ export abstract class CloudAssemblySourceBuilder {
 }
 
 interface ContextAwareCloudAssemblySourceOptions {
+  readonly projectRoot: string | undefined;
   readonly outdir: string | undefined;
   readonly contextStore: IContextStore;
   readonly lookups: boolean | undefined;

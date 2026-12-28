@@ -1639,7 +1639,7 @@ export class CdkToolkit {
    */
   private async validateStacks(stacks: StackCollection) {
     const failAt = this.validateMetadataFailAt();
-    await stacks.reportValidationFailuresAndThrow(failAt, this.ioHost.asIoHelper());
+    await stacks.reportValidationFailuresAndThrow(failAt, this.ioHost.asIoHelper(), process.cwd());
   }
 
   private validateMetadataFailAt(): 'warn' | 'error' | 'none' {
