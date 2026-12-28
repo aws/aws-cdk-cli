@@ -84,7 +84,7 @@ import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
 import { hostMessageFromDiagnosis, policyViolationFromEarlyValidation } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
-import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
+import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange, resolveContextLines } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
 import { DriftFormatter } from '../api/drift/drift-formatter';
 import type { IIoHost, ToolkitAction } from '../api/io';
@@ -407,6 +407,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
    */
   public async diff(cx: ICloudAssemblySource, options: DiffOptions = {}): Promise<{ [name: string]: TemplateDiff }> {
     const ioHelper = asIoHelper(this.ioHost, 'diff');
+    const contextLines = resolveContextLines(options.contextLines);
     const selectStacks = stacksOpt(options);
     const allowChange = options.allowChange ? new ChangeAllowance(options.allowChange) : undefined;
     await using assembly = await synthAndMeasure(ioHelper, cx, selectStacks, options.abort);
@@ -416,7 +417,6 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const deployments = await this.deploymentsForAction('diff');
 
     const strict = !!options.strict;
-    const contextLines = options.contextLines ?? 3;
 
     let diffs = 0;
     let securityDiffs = 0;
