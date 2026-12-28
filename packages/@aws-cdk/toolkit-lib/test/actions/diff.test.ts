@@ -118,6 +118,12 @@ describe('diff', () => {
     expect(['"a"', '"b"', '"d"', '"e"'].filter(line => message.includes(line))).toEqual(expected);
   });
 
+  test.each([NaN, -1, 1.5])('rejects contextLines %p', async (contextLines) => {
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    await expect(toolkit.diff(cx, { contextLines }))
+      .rejects.toThrow(`The number of context lines must be 0 or a positive integer, got: ${contextLines}`);
+  });
+
   test('sends diff to IoHost', async () => {
     // WHEN
     const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
