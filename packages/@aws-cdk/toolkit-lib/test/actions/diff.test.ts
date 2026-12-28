@@ -3,6 +3,7 @@ import * as path from 'path';
 import { ResourceImpact } from '@aws-cdk/cloudformation-diff';
 import { CreateChangeSetCommand, DeleteChangeSetCommand, DeleteStackCommand, DescribeChangeSetCommand, DescribeStacksCommand, GetTemplateCommand, ListStacksCommand } from '@aws-sdk/client-cloudformation';
 import { GetParameterCommand } from '@aws-sdk/client-ssm';
+import * as core from 'aws-cdk-lib/core';
 import chalk from 'chalk';
 import { DiffMethod } from '../../lib/actions/diff';
 import { StackSelectionStrategy } from '../../lib/api/cloud-assembly';
@@ -76,6 +77,45 @@ describe('diff', () => {
         }],
       }),
     }));
+  });
+
+  test.each([
+    [0, []],
+    [1, ['"b"', '"d"']],
+    [undefined, ['"a"', '"b"', '"d"', '"e"']],
+  ])('with contextLines %p, shows the unchanged lines %p', async (contextLines, expected) => {
+    // GIVEN
+    const properties = (changed: string) => ({ Something: ['a', 'b', changed, 'd', 'e'] });
+    jest.spyOn(deployments.Deployments.prototype, 'readCurrentTemplateWithNestedStacks').mockResolvedValue({
+      deployedRootTemplate: {
+        Resources: {
+          SomeResource: { Type: 'AWS::SomeService::SomeResource', Properties: properties('old-value') },
+        },
+      },
+      nestedStacks: [] as any,
+    });
+    const cx = await toolkit.fromAssemblyBuilder(async () => {
+      const app = new core.App();
+      const stack = new core.Stack(app, 'Stack1');
+      new core.CfnResource(stack, 'SomeResource', {
+        type: 'AWS::SomeService::SomeResource',
+        properties: properties('new-value'),
+      });
+      return app.synth();
+    });
+
+    // WHEN
+    await toolkit.diff(cx, {
+      stacks: { strategy: StackSelectionStrategy.ALL_STACKS },
+      method: DiffMethod.TemplateOnly(),
+      contextLines,
+    });
+
+    // THEN
+    const message = ioHost.notifySpy.mock.calls.map(([msg]) => msg).find(msg => msg.code === 'CDK_TOOLKIT_I4002')!.message;
+    expect(message).toContain('"old-value"');
+    expect(message).toContain('"new-value"');
+    expect(['"a"', '"b"', '"d"', '"e"'].filter(line => message.includes(line))).toEqual(expected);
   });
 
   test('sends diff to IoHost', async () => {
