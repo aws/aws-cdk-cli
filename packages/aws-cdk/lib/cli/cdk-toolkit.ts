@@ -295,7 +295,7 @@ export class CdkToolkit {
     await this.validateStacks(stacks);
 
     const strict = !!options.strict;
-    const contextLines = options.contextLines || 3;
+    const contextLines = options.contextLines ?? 3;
     const quiet = options.quiet || false;
 
     const failOn = options.failOn ?? RequireApproval.NEVER;
