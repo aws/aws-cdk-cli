@@ -166,6 +166,15 @@ describe('--context-lines', () => {
     const shown = ['"a"', '"b"', '"d"', '"e"'].filter(line => plainTextOutput.includes(line));
     expect(shown).toEqual(expected);
   });
+
+  test.each([NaN, -1, 1.5])('rejects %p', async (contextLines) => {
+    await expect(toolkit.diff({
+      stackNames: ['A'],
+      method: undefined,
+      templatePath,
+      contextLines,
+    })).rejects.toThrow(`The number of context lines must be 0 or a positive integer, got: ${contextLines}`);
+  });
 });
 
 describe('termination protection', () => {
