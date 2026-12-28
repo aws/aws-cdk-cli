@@ -76,10 +76,16 @@ export class StackAssembly implements IReadableCloudAssembly {
    */
   private readonly ioHelper: IoHelper;
 
-  constructor(private readonly _asm: IReadableCloudAssembly, ioHelper: IoHelper) {
+  /**
+   * The projectRoot that's inherited from the CloudAssembly source
+   */
+  public projectRoot?: string;
+
+  constructor(private readonly _asm: IReadableCloudAssembly, ioHelper: IoHelper, projectRoot: string | undefined) {
     this.assembly = _asm.cloudAssembly;
     this.directory = _asm.cloudAssembly.directory;
     this.ioHelper = ioHelper;
+    this.projectRoot = projectRoot;
   }
 
   public get cloudAssembly() {

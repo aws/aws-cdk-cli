@@ -356,22 +356,22 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const ioHelper = asIoHelper(this.ioHost, 'synth');
 
     await using assembly = new AsyncDisposableBox(await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort));
-    await this._synth(assembly.value, projectRootOf(cx), options);
-    return new CachedCloudAssembly(assembly.take());
+    await this._synth(assembly.value, options);
+    return new CachedCloudAssembly(assembly.take(), { projectRoot: cx.projectRoot });
   }
 
   /**
    * Helper to allow synth being called with an already-produced assembly,
    * e.g. as part of the watch action which reuses the startup assembly.
    */
-  private async _synth(assembly: StackAssembly, projectRoot: string, options: SynthOptions = {}): Promise<void> {
+  private async _synth(assembly: StackAssembly, options: SynthOptions = {}): Promise<void> {
     const ioHelper = asIoHelper(this.ioHost, 'synth');
 
     const stacks = await assembly.selectStacks(stacksOpt(options));
     const autoValidateStacks = options.validateStacks ? [assembly.selectStacksForValidation()] : [];
 
     const allStacksToValidate = stacks.concat(...autoValidateStacks);
-    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, projectRoot);
+    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     // if we have a single stack, print it to STDOUT
     const message = `Successfully synthesized to ${chalk.blue(path.resolve(stacks.assembly.directory))}`;
@@ -556,7 +556,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     await using assembly = await synthAndMeasure(ioHelper, cx, selectStacks, options.abort);
 
     const stackCollection = await assembly.selectStacks(selectStacks);
-    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, projectRootOf(cx));
+    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, cx.projectRoot ?? process.cwd());
 
     if (stackCollection.stackCount === 0) {
       await ioHelper.notify(IO.CDK_TOOLKIT_E5001.msg('No stacks selected'));
@@ -706,14 +706,14 @@ export class Toolkit extends CloudAssemblySourceBuilder {
   public async validate(cx: ICloudAssemblySource, options: ValidateOptions = {}): Promise<ValidateResult> {
     const ioHelper = asIoHelper(this.ioHost, 'validate');
     await using assembly = await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort);
-    return await this._validate(assembly, projectRootOf(cx), options);
+    return await this._validate(assembly, options);
   }
 
   /**
    * Helper to allow validate being called with an already-produced assembly,
    * e.g. as part of the watch action which reuses the startup assembly.
    */
-  private async _validate(assembly: StackAssembly, projectRoot: string, options: ValidateOptions = {}): Promise<ValidateResult> {
+  private async _validate(assembly: StackAssembly, options: ValidateOptions = {}): Promise<ValidateResult> {
     const ioHelper = asIoHelper(this.ioHost, 'validate');
     const selectStacks = stacksOpt(options);
 
@@ -742,7 +742,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     if (!hasAnyViolations) {
       await ioHelper.notify(IO.CDK_TOOLKIT_I9600.msg('Validation did not find any problems.', result));
     } else {
-      await ioHelper.notify(hostMessageFromValidation(projectRoot, result));
+      await ioHelper.notify(hostMessageFromValidation(assembly.projectRoot ?? process.cwd(), result));
     }
 
     return result;
@@ -1248,11 +1248,11 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       invoke: async (initialAssembly) => {
         // Reuse the initial assembly, for the same reason as watchDeploy()
         if (initialAssembly) {
-          await this._synth(initialAssembly, projectRootOf(cx), options);
+          await this._synth(initialAssembly, options);
           return;
         }
         await using assembly = await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort);
-        await this._synth(assembly, projectRootOf(cx), options);
+        await this._synth(assembly, options);
       },
     });
   }
@@ -1278,11 +1278,11 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       invoke: async (initialAssembly) => {
         // Reuse the initial assembly, for the same reason as watchDeploy()
         if (initialAssembly) {
-          await this._validate(initialAssembly, projectRootOf(cx), options);
+          await this._validate(initialAssembly, options);
           return;
         }
         await using assembly = await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort);
-        await this._validate(assembly, projectRootOf(cx), options);
+        await this._validate(assembly, options);
       },
     });
   }
@@ -1524,7 +1524,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const ioHelper = asIoHelper(this.ioHost, action);
 
     const stacks = await assembly.selectStacks(selectStacks);
-    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, process.cwd());
+    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     const ret: RollbackResult = {
       stacks: [],
@@ -2097,11 +2097,4 @@ async function synthAndMeasure(
 
 function zeroTime(): ElapsedTime {
   return { asMs: 0, asSec: 0 };
-}
-
-/**
- * The directory to render file paths relative to
- */
-function projectRootOf(cx: ICloudAssemblySource): string {
-  return cx.projectRoot ?? process.cwd();
 }

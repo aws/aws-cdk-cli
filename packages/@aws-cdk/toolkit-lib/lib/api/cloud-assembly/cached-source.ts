@@ -29,10 +29,12 @@ import type { ICloudAssemblySource, IReadableCloudAssembly } from './types';
  * `CachedCloudAssembly` is considered a bug.
  */
 export class CachedCloudAssembly implements ICloudAssemblySource, IReadableCloudAssembly {
+  public readonly projectRoot?: string;
   private asm: IReadableCloudAssembly;
 
-  public constructor(asm: IReadableCloudAssembly) {
+  public constructor(asm: IReadableCloudAssembly, options?: CachedCloudAssemblyOptions) {
     this.asm = asm;
+    this.projectRoot = options?.projectRoot;
   }
 
   public get cloudAssembly(): cxapi.CloudAssembly {
@@ -54,4 +56,8 @@ export class CachedCloudAssembly implements ICloudAssemblySource, IReadableCloud
   public [Symbol.asyncDispose](): Promise<void> {
     return this.dispose();
   }
+}
+
+export interface CachedCloudAssemblyOptions {
+  readonly projectRoot?: string;
 }
