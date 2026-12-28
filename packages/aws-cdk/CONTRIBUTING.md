@@ -12,6 +12,24 @@ Note that `bin/user-input-gen` is executed by `tsx`, which allows `config.ts` to
 reference functions and other identifiers defined in the CLI before the CLI is
 built.
 
+### Settings in `cdk.json`
+
+The same generator writes `schema/cdk-config.schema.json`, the JSON Schema for `cdk.json` and `~/.cdk.json`.
+The schema only has the settings listed in `lib/cli/cdk-json-settings.ts`. Most entries name the option in
+`lib/cli/cli-config.ts` that the setting gets its type, description and choices from, the others have a hand-written
+schema. When you make an option configurable in `cdk.json` (by reading it through `configuration.settings`), add it
+to that table.
+`test/cli/cdk-json-settings.test.ts` fails if a setting that `commandLineArgumentsToSettings` produces is neither in
+the table nor listed there as a setting `cdk.json` cannot set.
+
+Two rules keep the schema safe to extend:
+
+- A key goes into the table when the CLI reads it, not before. A key in the schema that does nothing is worse than
+  a missing one.
+- A new setting is not named after a command or one of its aliases. Those names are kept free for settings of that
+  command. `context`, `notices`, `rollback` and `watch` were settings before this rule and keep their meaning. The
+  same test fails for a fifth.
+
 ### Dynamic Values
 
 Some values, such as the user's platform, cannot be computed at build time.

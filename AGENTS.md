@@ -115,6 +115,8 @@ cdk-assets (standalone CLI)
 | CLI command definitions | `packages/aws-cdk/lib/cli/cli-config.ts` | Source of truth for all commands |
 | Generated arg parser | `packages/aws-cdk/lib/cli/parse-command-line-arguments.ts` | **NEVER edit** — auto-generated |
 | Generated user input types | `packages/aws-cdk/lib/cli/user-input.ts` | **NEVER edit** — auto-generated |
+| Settings supported in `cdk.json` | `packages/aws-cdk/lib/cli/cdk-json-settings.ts` | Source of the `cdk.json` JSON Schema, together with `cli-config.ts` |
+| Generated `cdk.json` JSON Schema | `packages/aws-cdk/schema/cdk-config.schema.json` | **NEVER edit**, auto-generated |
 | Bootstrap template | `packages/aws-cdk/lib/api/bootstrap/bootstrap-template.yaml` | CloudFormation template for `cdk bootstrap` |
 | Init templates | `packages/aws-cdk/lib/init-templates/` | Templates for `cdk init` |
 | Toolkit main class | `packages/@aws-cdk/toolkit-lib/lib/toolkit/toolkit.ts` | Core programmatic API |
