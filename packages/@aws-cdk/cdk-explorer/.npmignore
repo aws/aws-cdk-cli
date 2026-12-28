@@ -17,6 +17,8 @@ dist
 /.projenrc.js
 tsconfig.tsbuildinfo
 /.eslintrc.json
+/.eslintrc.cjs
+/.yarnrc.yml
 .eslintrc.js
 *.ts
 !*.d.ts

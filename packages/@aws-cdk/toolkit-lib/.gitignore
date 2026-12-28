@@ -52,7 +52,7 @@ jspm_packages/
 !/.eslintrc.json
 /dist/changelog.md
 /dist/version.txt
-!/.eslintrc.js
+!/.eslintrc.cjs
 !/lib/private/tools.ts
 !/api-extractor.json
 !/tsdoc.json

@@ -1,6 +1,6 @@
 {
   "files": [
-    ".eslintrc.js",
+    ".eslintrc.cjs",
     ".eslintrc.json",
     ".gitattributes",
     ".gitignore",

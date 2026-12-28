@@ -159,7 +159,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -292,7 +292,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -415,7 +415,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -535,7 +535,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -669,7 +669,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -830,7 +830,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1005,7 +1005,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1170,7 +1170,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1332,7 +1332,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
@@ -1508,7 +1508,7 @@ jobs:
           echo "lib_version=${LIB_VERSION}" >> $GITHUB_OUTPUT
       - name: Authenticate Via OIDC Role
         id: creds
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           aws-region: us-east-1
           role-duration-seconds: 3600
