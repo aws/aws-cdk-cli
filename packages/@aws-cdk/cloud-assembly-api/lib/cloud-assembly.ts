@@ -113,12 +113,21 @@ export class CloudAssembly implements ICloudAssembly {
   private readonly loadOptions?: cxschema.LoadManifestOptions;
 
   /**
+   * The directory of the root assembly this assembly is (transitively) nested in.
+   *
+   * Equal to `directory` for the root assembly.
+   */
+  public readonly rootAssemblyDirectory: string;
+
+  /**
    * Reads a cloud assembly from the specified directory.
    * @param directory - The root directory of the assembly.
+   * @param rootAssemblyDirectory - The directory of the root assembly, if this is a nested assembly.
    */
-  constructor(directory: string, loadOptions?: cxschema.LoadManifestOptions) {
+  constructor(directory: string, loadOptions?: cxschema.LoadManifestOptions, rootAssemblyDirectory?: string) {
     this.directory = directory;
     this.loadOptions = loadOptions;
+    this.rootAssemblyDirectory = rootAssemblyDirectory ?? directory;
 
     const manifestFile = path.join(directory, MANIFEST_FILE);
     this.manifest = cxschema.Manifest.loadAssemblyManifest(manifestFile, this.loadOptions);

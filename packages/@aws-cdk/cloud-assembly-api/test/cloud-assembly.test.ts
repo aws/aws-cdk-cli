@@ -176,6 +176,16 @@ test('getStackArtifact retrieves a stack by artifact id from a nested assembly',
   expect(assembly.getStackArtifact('stack2').id).toEqual('stack2');
 });
 
+test('nested assemblies know the root assembly directory', () => {
+  const dir = path.join(FIXTURES, 'nested-assemblies');
+  const assembly = new CloudAssembly(dir);
+  const nested = assembly.nestedAssemblies[0].nestedAssembly;
+
+  expect(assembly.rootAssemblyDirectory).toEqual(dir);
+  expect(nested.directory).not.toEqual(dir);
+  expect(nested.rootAssemblyDirectory).toEqual(dir);
+});
+
 test('isCloudAssembly correctly detects Cloud Assemblies', () => {
   const assembly = new CloudAssembly(path.join(FIXTURES, 'nested-assemblies'));
   const inheritedAssembly = new (class extends CloudAssembly {

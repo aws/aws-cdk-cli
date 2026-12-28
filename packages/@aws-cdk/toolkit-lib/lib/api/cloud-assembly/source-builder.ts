@@ -450,7 +450,7 @@ export abstract class CloudAssemblySourceBuilder {
 
         // Convert what we got to the definitely correct type we're expecting, a cxapi.CloudAssembly
         return cxapi.CloudAssembly.isCloudAssembly(assembly)
-          ? assembly
+          ? withRootAssemblyDirectory(assembly)
           : await assemblyFromDirectory(assembly.directory, ioHelper, props.loadAssemblyOptions);
       },
     });
@@ -691,6 +691,22 @@ interface InnerSynthOptions {
   readonly env: Record<string, string>;
   readonly abort: AbortSignal | undefined;
   readonly ioHelper: IoHelper;
+}
+
+/**
+ * Make sure an assembly produced by another copy of the cx-api library has `rootAssemblyDirectory`
+ *
+ * Older copies don't have the field. Set it on the assembly and on all its nested assemblies;
+ * `nestedAssembly` is cached, so the nested objects we patch are the ones stacks will point to.
+ */
+function withRootAssemblyDirectory(asm: cxapi.CloudAssembly, rootAssemblyDirectory = asm.directory): cxapi.CloudAssembly {
+  if (asm.rootAssemblyDirectory === undefined) {
+    (asm as { rootAssemblyDirectory: string }).rootAssemblyDirectory = rootAssemblyDirectory;
+  }
+  for (const nested of asm.nestedAssemblies) {
+    withRootAssemblyDirectory(nested.nestedAssembly, rootAssemblyDirectory);
+  }
+  return asm;
 }
 
 function performSynthByCallingSubprocess(app: string, workingDirectory: string, loadAssemblyOptions?: LoadAssemblyOptions): ContextAwareCloudAssemblySourceOptions['performSynth'] {
