@@ -87,7 +87,7 @@ export async function parseCliArgs(args: string[] = []) {
 
   const requestedTests = fromFile
     ? (await fs.readFile(fromFile, { encoding: 'utf8' }))
-      .split('\n')
+      .split(/\r?\n/)
       .filter(x => x)
       .filter(x => !x.startsWith('#'))
     : (tests.length > 0 ? tests : undefined); // 'undefined' means no request
