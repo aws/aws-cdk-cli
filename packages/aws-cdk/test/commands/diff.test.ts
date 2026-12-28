@@ -116,6 +116,58 @@ describe('fixed template', () => {
   });
 });
 
+describe('--context-lines', () => {
+  const templatePath = 'oldTemplate.json';
+  const template = (changed: string) => ({
+    Resources: {
+      SomeResource: {
+        Type: 'AWS::SomeService::SomeResource',
+        Properties: {
+          Something: ['a', 'b', changed, 'd', 'e'],
+        },
+      },
+    },
+  });
+
+  beforeEach(async () => {
+    cloudExecutable = await MockCloudExecutable.create({
+      stacks: [{ stackName: 'A', template: template('new-value') }],
+    }, undefined, ioHost);
+
+    toolkit = new CdkToolkit({
+      cloudExecutable,
+      deployments: cloudFormation,
+      configuration: cloudExecutable.configuration,
+      sdkProvider: cloudExecutable.sdkProvider,
+    });
+
+    fs.writeFileSync(templatePath, JSON.stringify(template('old-value')));
+  });
+
+  afterEach(() => fs.rmSync(templatePath));
+
+  test.each([
+    [0, []],
+    [1, ['"b"', '"d"']],
+    [undefined, ['"a"', '"b"', '"d"', '"e"']],
+  ])('with %p, shows the unchanged lines %p', async (contextLines, expected) => {
+    // WHEN
+    await toolkit.diff({
+      stackNames: ['A'],
+      method: undefined,
+      templatePath,
+      contextLines,
+    });
+
+    // THEN
+    const plainTextOutput = output();
+    expect(plainTextOutput).toMatch(/\[-\]\s+"old-value"/);
+    expect(plainTextOutput).toMatch(/\[\+\]\s+"new-value"/);
+    const shown = ['"a"', '"b"', '"d"', '"e"'].filter(line => plainTextOutput.includes(line));
+    expect(shown).toEqual(expected);
+  });
+});
+
 describe('termination protection', () => {
   const template = {
     Resources: {
