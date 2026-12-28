@@ -416,7 +416,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const deployments = await this.deploymentsForAction('diff');
 
     const strict = !!options.strict;
-    const contextLines = options.contextLines || 3;
+    const contextLines = options.contextLines ?? 3;
 
     let diffs = 0;
     let securityDiffs = 0;
