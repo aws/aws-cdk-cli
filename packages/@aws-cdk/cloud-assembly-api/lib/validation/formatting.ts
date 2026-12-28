@@ -48,6 +48,7 @@ export class ValidationReportFormatter {
 
     return [
       ...pluginFailures.map(formatPluginFailure),
+      ...successfullyExecutedPlugins.flatMap((r) => r.preamble ? [`${Colorize.underline(sanitize(r.pluginName))}: ${sanitize(r.preamble)}`] : []),
       ...violations.map((v) => this.formatViolationBlock(v)),
     ];
   }
