@@ -1,11 +1,15 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
 exports[`hostMessageFromDiagnosis change set failure with multiple errors for the same resource 1`] = `
-"❌ Stack MyStack:
-Failed to create change set my-cs:
-TestStack/BadPolicy  (AWS::IAM::Policy BadPolicy)
-  Required property [PolicyDocument] not found (at /Resources/BadPolicy/Properties)
-  Required property [PolicyName] not found (at /Resources/BadPolicy/Properties)"
+"❌ Stack MyStack: Failed to create change set my-cs: Template error
+
+FATAL Required property [PolicyDocument] not found (CloudFormation)
+   TestStack/BadPolicy (AWS::IAM::Policy)
+   Rule CloudFormation::PROPERTY_VALIDATION_VALIDATION_ERROR
+
+FATAL Required property [PolicyName] not found (CloudFormation)
+   TestStack/BadPolicy (AWS::IAM::Policy)
+   Rule CloudFormation::PROPERTY_VALIDATION_VALIDATION_ERROR"
 `;
 
 exports[`hostMessageFromDiagnosis change set failure with resource errors 1`] = `
@@ -36,10 +40,11 @@ exports[`hostMessageFromDiagnosis change set failure with resource errors 1`] = 
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Failed to create change set cdk-deploy-cs:
-MyStack/MyBucket  (AWS::S3::Bucket MyBucket)
-  Invalid property",
+  "message": "❌ Stack MyStack: Failed to create change set cdk-deploy-cs: Template error
+
+FATAL Invalid property (CloudFormation)
+   MyStack/MyBucket (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -62,8 +67,7 @@ exports[`hostMessageFromDiagnosis change set failure without resource errors 1`]
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Failed to create change set cdk-deploy-cs: Template format error",
+  "message": "❌ Stack MyStack: Failed to create change set cdk-deploy-cs: Template format error",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -112,16 +116,18 @@ exports[`hostMessageFromDiagnosis deployment failure with additional diagnostic 
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Resource updates failed:
-MyStack/Service  (AWS::ECS::Service Service)
-  Error occurred during operation 'ECS Deployment Circuit Breaker was triggered'.
+  "message": "❌ Stack MyStack: Resource updates failed (CREATE_FAILED): Resource creation failed
 
+FATAL Error occurred during operation 'ECS Deployment Circuit Breaker was triggered'. (CloudFormation)
+   MyStack/Service (AWS::ECS::Service)
+   ECS Stopped Tasks:
    Task stopped: CannotPullContainerError: image not found
    (2 other failed task(s) not shown)
    Tasks: https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/c/services/s/tasks
 
-   No CloudWatch Logs found.",
+   CloudWatch Logs:
+   No CloudWatch Logs found.
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -162,13 +168,15 @@ exports[`hostMessageFromDiagnosis deployment failure with resource errors 1`] = 
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Resource updates failed:
-MyStack/MyBucket  (AWS::S3::Bucket MyBucket)
-  Access Denied
+  "message": "❌ Stack MyStack: Resource updates failed (UPDATE_FAILED): Resource update failed
 
-MyStack/MyFunc  (AWS::Lambda::Function MyFunc)
-  Handler error: timeout",
+FATAL Access Denied (CloudFormation)
+   MyStack/MyBucket (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation
+
+FATAL Handler error: timeout (CloudFormation)
+   MyStack/MyFunc (AWS::Lambda::Function)
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -190,13 +198,12 @@ exports[`hostMessageFromDiagnosis deployment failure without resource errors 1`]
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Resource updates failed (UPDATE_FAILED): Resource update failed",
+  "message": "❌ Stack MyStack: Resource updates failed (UPDATE_FAILED): Resource update failed",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
 
-exports[`hostMessageFromDiagnosis early validation failure renders the caption only 1`] = `
+exports[`hostMessageFromDiagnosis early validation failure renders its findings and warnings 1`] = `
 {
   "code": "CDK_TOOLKIT_E9500",
   "data": {
@@ -233,8 +240,15 @@ exports[`hostMessageFromDiagnosis early validation failure renders the caption o
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Early validation failed for change set cdk-deploy-cs",
+  "message": "❌ Stack MyStack: Early validation failed for change set cdk-deploy-cs
+
+FATAL Resource already exists (CloudFormation)
+   MyStack/MyBucket (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation
+
+WARNING Bucket name may already be taken (CloudFormation)
+   MyStack/MyBucket (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -301,10 +315,11 @@ exports[`hostMessageFromDiagnosis resource error in nested stack without source 
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Resource updates failed:
-MyStack/Nested stack NestedStackA/MyBucket  (AWS::S3::Bucket MyBucket)
-  Access Denied",
+  "message": "❌ Stack MyStack: Resource updates failed (UPDATE_FAILED): failed
+
+FATAL Access Denied (CloudFormation)
+   MyStack/Nested stack NestedStackA/MyBucket (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;
@@ -342,12 +357,12 @@ exports[`hostMessageFromDiagnosis resource error with source trace 1`] = `
     "stackName": "MyStack",
   },
   "level": "error",
-  "message": "❌ Stack MyStack:
-Resource updates failed:
-MyStack/MyBucket/Resource  (AWS::S3::Bucket MyBucket)
-  Access Denied
-Source Location: at new Bucket (lib/bucket.ts:42)
-                 at new MyStack (lib/stack.ts:10)",
+  "message": "❌ Stack MyStack: Resource updates failed (UPDATE_FAILED): failed
+
+lib/bucket.ts:42
+FATAL Access Denied (CloudFormation)
+   MyStack/MyBucket/Resource (AWS::S3::Bucket)
+   Rule CloudFormation::CloudFormationValidation",
   "time": 1970-01-01T00:00:00.000Z,
 }
 `;

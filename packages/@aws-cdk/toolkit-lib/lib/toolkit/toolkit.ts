@@ -72,7 +72,6 @@ import {
 import { sdkRequestHandler } from '../api/aws-auth/awscli-compatible';
 import { IoHostSdkLogger, SdkProvider, validateMaxAttempts, validateMode } from '../api/aws-auth/private';
 import { Bootstrapper } from '../api/bootstrap';
-import { createAndPrintValidationReport } from '../api/change-sets';
 import type { ICloudAssemblySource, StackSelector } from '../api/cloud-assembly';
 import { CachedCloudAssembly, StackSelectionStrategy } from '../api/cloud-assembly';
 import type { StackAssembly } from '../api/cloud-assembly/private';
@@ -82,7 +81,7 @@ import { CloudAssemblySourceBuilder } from '../api/cloud-assembly/source-builder
 import { combineConclusions, type StackCollection } from '../api/cloud-assembly/stack-collection';
 import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
-import { hostMessageFromDiagnosis, policyViolationFromEarlyValidation } from '../api/diagnosing/diagnosis-formatting';
+import { diagnoseHostMessageFromDiagnosis, violationReportFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
 import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
@@ -108,7 +107,7 @@ import { ResourceMigrator } from '../api/resource-import';
 import { StackArtifactSourceTracer } from '../api/source-tracing/private/stack-source-tracing';
 import { tagsForStack } from '../api/tags/private';
 import { DEFAULT_TOOLKIT_STACK_NAME } from '../api/toolkit-info';
-import { hostMessageFromValidation } from '../api/validate/validate-formatting';
+import { formatValidateResult } from '../api/validate/validate-formatting';
 import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode } from '../api/work-graph';
 import { WorkGraph, WorkGraphBuilder, buildDestroyWorkGraph } from '../api/work-graph';
 import type { AssemblyData, RefactorResult, StackDetails, SuccessfulDeployStackResult } from '../payloads';
@@ -669,6 +668,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         topLevelStackHierarchicalId: stack.hierarchicalId,
         additionalExplorationSdkProvider: () => Promise.resolve(stackEnv.sdk),
         fetchHookFailureDetails: true,
+        includeWarnings: true,
       });
       const diagnosis = await diagnoser.diagnoseFromFresh(stack.stackName);
 
@@ -678,17 +678,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         result: diagnosis.result,
       };
 
-      // FIXME: Non-early validation problems are reported below in `hostMessageFromDiagnosis`.
-      // For early validation, that will only print a summarized error, and not the details,
-      // which we print here.
-      // TODO: Combine those two, because this is silly.
-      if (ret.result.type === 'problem' && ret.result.detectedBy.type === 'early-validation') {
-        await createAndPrintValidationReport(ret.result, stack, ioHelper, false);
-      }
-
       await this.ioHost.notify({
         action: 'diagnose',
-        ...hostMessageFromDiagnosis(ret),
+        ...diagnoseHostMessageFromDiagnosis(ret, cx.projectRoot ?? process.cwd()),
       });
 
       return ret;
@@ -722,12 +714,14 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const reports = await stacks.unifiedValidationReport();
 
     // Online validation: submit templates to CloudFormation for early validation
+    let hasOnlineWarnings = false;
     if (options.online ?? true) {
       const deployments = await this.deploymentsForAction('validate');
 
       const onlineReport = await this.validateOnline(ioHelper, stacks, deployments, options);
       if (onlineReport) {
         reports.push(onlineReport);
+        hasOnlineWarnings = onlineReport.violations.some((v) => v.severity === 'warning');
       }
     }
 
@@ -742,7 +736,10 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     if (!hasAnythingToReport) {
       await ioHelper.notify(IO.CDK_TOOLKIT_I9600.msg('Validation did not find any problems.', result));
     } else {
-      await ioHelper.notify(hostMessageFromValidation(assembly.projectRoot ?? process.cwd(), result));
+      const projectRoot = assembly.projectRoot ?? process.cwd();
+      // CloudFormation warnings can't be acknowledged one by one, only all of them at once
+      const hint = hasOnlineWarnings ? ["Acknowledge all CloudFormation warnings with '--no-online-warnings'"] : [];
+      await ioHelper.notify(IO.CDK_TOOLKIT_E9600.msg([formatValidateResult(projectRoot, result), ...hint].join('\n\n'), result));
     }
 
     return result;
@@ -754,9 +751,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     deployments: Deployments,
     validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
-    const violations: PluginReportJson['violations'] = [];
+    const reports: PluginReportJson[] = [];
     const preambles: string[] = [];
-    let fatalViolations = false;
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -766,32 +762,27 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           parameters: {},
           uuid: randomUUID(),
           failOnError: true,
+          includeWarnings: validateOptions.onlineWarnings ?? true,
         });
 
-        const diagnosis = report.diagnosis.result;
-        if (diagnosis.type === 'problem') {
-          fatalViolations = true;
+        const stackReport = violationReportFromDiagnosis(report.diagnosis.result);
+        reports.push(stackReport);
+        if (stackReport.preamble) {
+          preambles.push(`Stack ${stack.hierarchicalId}: ${stackReport.preamble}`);
         }
-        if (diagnosis.type === 'error-diagnosing') {
-          preambles.push(`Stack ${stack.hierarchicalId}: error diagnosing: ${diagnosis.message}`);
-        }
-
-        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { displayOnlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }
     }
 
-    if (violations.length === 0 && preambles.length === 0) {
-      return undefined;
-    }
-
-    return {
+    const mergedReport: PluginReportJson = {
       pluginName: 'CloudFormation',
-      conclusion: fatalViolations ? 'failure' : 'success',
-      violations,
+      violations: reports.flatMap(report => report.violations ?? []),
+      conclusion: reports.some(report => report.conclusion === 'failure') ? 'failure' : 'success',
       ...(preambles.length > 0 ? { preamble: preambles.join('\n') } : {}),
     };
+
+    return mergedReport.violations.length > 0 || mergedReport.preamble ? mergedReport : undefined;
   }
 
   /**

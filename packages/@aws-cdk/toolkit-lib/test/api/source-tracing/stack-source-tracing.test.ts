@@ -24,7 +24,7 @@ describe('StackArtifactSourceTracer', () => {
       const tracer = new StackArtifactSourceTracer(stack);
       const result = await tracer.traceResource('arn:stack', [], 'MyBucketD5B70704');
 
-      expect(result).toMatchObject({ constructPath: 'MyStack/MyBucket/Resource' });
+      expect(result).toMatchObject({ constructPath: 'MyStack/MyBucket/Resource', templateFile: stack.templateFullPath });
     });
 
     test('finds creation stack trace from artifact metadata', async () => {
@@ -167,7 +167,7 @@ describe('StackArtifactSourceTracer', () => {
       const tracer = new StackArtifactSourceTracer(stack);
       const result = await tracer.traceResource('arn:nested-stack', ['NestedStackResource'], 'InnerBucket');
 
-      expect(result).toMatchObject({ constructPath: 'MyStack/NestedStack/InnerBucket/Resource' });
+      expect(result).toMatchObject({ constructPath: 'MyStack/NestedStack/InnerBucket/Resource', templateFile: nestedTemplatePath });
     });
 
     test('returns undefined when nested stack template cannot be found', async () => {
@@ -238,7 +238,7 @@ describe('StackArtifactSourceTracer', () => {
       const tracer = new StackArtifactSourceTracer(stack);
       const result = await tracer.traceResource('arn:nested-stack', ['Outer', 'Inner'], 'Bucket');
 
-      expect(result).toMatchObject({ constructPath: 'MyStack/Outer/Inner/Bucket/Resource' });
+      expect(result).toMatchObject({ constructPath: 'MyStack/Outer/Inner/Bucket/Resource', templateFile: innerPath });
     });
   });
 
@@ -252,7 +252,7 @@ describe('StackArtifactSourceTracer', () => {
       const tracer = new StackArtifactSourceTracer(stack);
       const result = await tracer.traceStack('arn:stack', []);
 
-      expect(result).toMatchObject({ constructPath: 'MyStack' });
+      expect(result).toMatchObject({ constructPath: 'MyStack', templateFile: stack.templateFullPath });
     });
 
     test('traces nested stack by popping last logicalId and tracing as resource', async () => {

@@ -1,212 +1,198 @@
-import type * as cxapi from '@aws-cdk/cloud-assembly-api';
-import type { PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
+import {
+  INVESTIGATION_METADATA_KEY,
+  PHYSICAL_ID_METADATA_KEY,
+  RESOURCE_LOCATION_METADATA_KEY,
+  RESOURCE_TYPE_METADATA_KEY,
+  stripAnsi,
+  UNSUPPRESSIBLE_RULE_METADATA_KEY,
+} from '@aws-cdk/cloud-assembly-api';
+import type { PluginReportJson, PolicyViolationJson, PolicyViolationSeverity } from '@aws-cdk/cloud-assembly-schema';
 import { ChangeSetStatus } from '@aws-sdk/client-cloudformation';
-import { sideBySide, wrapText } from './format-utils';
 import type { DiagnosedStack, StackDiagnosis, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
-import { sortByKey } from '../../util';
-import type { ActionLessMessage } from '../io/private';
+import type { ActionLessMessage, IoMessageMaker } from '../io/private';
 import { IO } from '../io/private';
+import { formatValidationReports } from '../validate/validate-formatting';
 
 /**
  * Turn the given stack diagnosis result into an IO message, with default message formatting
  *
- * The default message formatting is what the CLI will print.
+ * The default message formatting is what the CLI will print when `cdk diagnose` is run.
  */
-export function hostMessageFromDiagnosis(stack: DiagnosedStack): ActionLessMessage<any> {
-  const diagnosis = stack.result;
+export function diagnoseHostMessageFromDiagnosis(stack: DiagnosedStack, projectRoot: string): ActionLessMessage<any> {
+  const report = violationReportFromDiagnosedStack(stack);
+  const formatted = formatDiagnosisReport(projectRoot, report);
 
+  const messageTemplate = diagnosisMessageTemplate(stack.result);
+  return messageTemplate.msg(formatted, stack);
+}
+
+/**
+ * Format a report made from a diagnosis, for a message that is already about a CloudFormation stack
+ *
+ * The formatter starts the preamble with the plugin name, which in such a message is redundant.
+ */
+export function formatDiagnosisReport(fileRoot: string, report: PluginReportJson): string {
+  const formatted = formatValidationReports(fileRoot, [report]).join('\n\n');
+  // The plugin name may be wrapped in color codes, so check without them and cut after the first ': '
+  return stripAnsi(formatted).startsWith(`${report.pluginName}: `)
+    ? formatted.slice(formatted.indexOf(': ') + 2)
+    : formatted;
+}
+
+/**
+ * The type of message we will send out for this StackDiagnosis, in `cdk diagnose`.
+ */
+function diagnosisMessageTemplate(diagnosis: StackDiagnosis): IoMessageMaker<DiagnosedStack> {
   switch (diagnosis.type) {
+    case 'no-problem': return IO.CDK_TOOLKIT_I9500;
+    case 'problem': return IO.CDK_TOOLKIT_E9500;
+    case 'error-diagnosing': return IO.CDK_TOOLKIT_W9501;
+  }
+}
+
+/**
+ * The preamble we will include for this stack in the policy violation report.
+ *
+ * Only used in the context of `cdk diagnose`.
+ */
+function formatDiagnosisCaption(stack: DiagnosedStack): string {
+  switch (stack.result.type) {
     case 'no-problem':
-      return IO.CDK_TOOLKIT_I9500.msg(formatNoProblemStack(stack, diagnosis), stack);
+      if (stack.result.warnings && stack.result.warnings.length > 0) {
+        return `⚠️ Stack ${stack.stackName}: no errors, but found warnings.`;
+      }
+      return `✅ Stack ${stack.stackName}: no issues found.`;
 
     case 'problem':
-      return IO.CDK_TOOLKIT_E9500.msg(formatProblemStack(stack, diagnosis), stack);
+      return `❌ Stack ${stack.stackName}: ${formatProblemSource(stack.result.detectedBy)}`;
 
     case 'error-diagnosing':
-      return IO.CDK_TOOLKIT_W9501.msg(formatDiagnosisErrorStack(stack, diagnosis), stack);
+      return `⚠️ Could not diagnose stack ${stack.stackName}: ${stack.result.message}`;
   }
 }
 
 /**
- * Render the problem diagnosis as a human readable message
+ * Format the problem source as a human readable message
  */
-export function formatProblemDiagnosis(diag: Extract<StackDiagnosis, { type: 'problem' }>): string {
-  switch (diag.detectedBy.type) {
-    case 'change-set':
-      return formatChangeSetProblems(diag.problems, diag.detectedBy);
+export function formatProblemSource(detectedBy: StackProblemSource): string {
+  switch (detectedBy.type) {
+    case 'change-set': {
+      return `Failed to create change set ${detectedBy.changeSetName}: ${detectedBy.statusReason}`;
+    }
 
-    case 'change-set-not-ready':
-      return formatChangeSetNotReady(diag.detectedBy);
-
-    case 'early-validation':
-      return earlyValidationCaption(diag.detectedBy);
-
-    case 'deployment':
-      return formatDeploymentProblems(diag.problems, diag.detectedBy);
-  }
-}
-
-interface EarlyValidationOptions {
-  displayOnlineWarnings?: boolean;
-}
-
-export function policyViolationFromEarlyValidation(
-  diagnosis: StackDiagnosis,
-  stack: cxapi.CloudFormationStackArtifact,
-  options?: EarlyValidationOptions): PolicyViolationJson[] {
-  const violations: PolicyViolationJson[] = [];
-  const violation = (finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson => ({
-    ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
-    description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
-    severity,
-    violatingConstructs: [{
-      constructPath: finding.sourceTrace?.constructPath ?? (finding.logicalId ? `${stack.hierarchicalId}/${finding.logicalId}` : `${stack.hierarchicalId}`),
-      cloudFormationResource: finding.logicalId ? {
-        templatePath: `${stack.stackName}.template.json`,
-        logicalId: finding.logicalId,
-      } : undefined,
-      stackTraces: finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : undefined,
-    }],
-  });
-
-  if (diagnosis.type === 'problem') {
-    violations.push(...diagnosis.problems.map((p) => violation(p, 'fatal')));
-  }
-  if (diagnosis.warnings && (options?.displayOnlineWarnings ?? true)) {
-    violations.push(...diagnosis.warnings.map((w) => violation(w, 'warning')));
-  }
-  return violations;
-}
-
-function formatChangeSetProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'change-set' }>): string {
-  const caption = `Failed to create change set ${detectedBy.changeSetName}`;
-
-  if (problems.length > 0) {
-    return `${caption}:\n${formatResourceErrors(problems)}`;
-  } else {
-    return `${caption}: ${detectedBy.statusReason}`;
-  }
-}
-
-function formatChangeSetNotReady(detectedBy: Extract<StackProblemSource, { type: 'change-set-not-ready' }>): string {
-  const pending: string[] = [ChangeSetStatus.CREATE_PENDING, ChangeSetStatus.CREATE_IN_PROGRESS];
-  if (pending.includes(detectedBy.changeSetStatus)) {
-    return `Change set ${detectedBy.changeSetName} is still being created (${detectedBy.changeSetStatus}). Try again when it's finished.`;
-  }
-
-  const caption = `Change set ${detectedBy.changeSetName} cannot be executed (${detectedBy.changeSetStatus})`;
-  if (detectedBy.statusReason) {
-    return `${caption}: ${detectedBy.statusReason}`;
-  } else {
-    return caption;
-  }
-}
-
-function earlyValidationCaption(detectedBy: Extract<StackProblemSource, { type: 'early-validation' }>): string {
-  return `Early validation failed for change set ${detectedBy.changeSetName}`;
-}
-
-function formatDeploymentProblems(problems: TracedResourceError[], detectedBy: Extract<StackProblemSource, { type: 'deployment' }>): string {
-  const caption = 'Resource updates failed';
-
-  if (problems.length > 0) {
-    return `${caption}:\n${formatResourceErrors(problems)}`;
-  } else {
-    return `${caption} (${detectedBy.stackStatus}): ${detectedBy.statusReason}`;
-  }
-}
-
-function formatNoProblemStack(stack: DiagnosedStack, _m: Extract<StackDiagnosis, { type: 'no-problem' }>) {
-  // TODO: print stack by construct path, not name
-  return `✅ Stack ${stack.stackName}: no issues found.`;
-}
-
-function formatProblemStack(stack: DiagnosedStack, m: Extract<StackDiagnosis, { type: 'problem' }>) {
-  // TODO: print stack by construct path, not name
-  return `❌ Stack ${stack.stackName}:\n${formatProblemDiagnosis(m)}`;
-}
-
-function formatDiagnosisErrorStack(stack: DiagnosedStack, m: Extract<StackDiagnosis, { type: 'error-diagnosing' }>) {
-  // TODO: print stack by construct path, not name
-  return `⚠️ Could not diagnose stack ${stack.stackName}: ${m.message}`;
-}
-
-/**
- * Render the resource errors as a flat list of labeled blocks (one per failed resource),
- * in the same style as policy validation reporting.
- *
- * Each block is the resource location header, the error message, an optional source
- * location, and any additional diagnostic context (e.g. ECS stopped-task reasons,
- * CloudWatch logs) rendered as indented sub-sections. Blocks are separated by a blank
- * line.
- */
-function formatResourceErrors(es: TracedResourceError[]): string {
-  sortByKey(es, (e) => [locateResourceError(e)]);
-
-  // Group by resource location so multiple errors for the same resource render as a single
-  // block.
-  const byLocation = new Map<string, TracedResourceError[]>();
-  for (const e of es) {
-    const key = locateResourceError(e);
-    (byLocation.get(key) ?? byLocation.set(key, []).get(key)!).push(e);
-  }
-
-  const blocks = [...byLocation.values()].map((group) => formatResourceErrorBlock(group));
-  return blocks.join('\n\n');
-}
-
-const CONTEXT_INDENT = '   ';
-
-/**
- * Render one resource's worth of errors as a labeled block: a single location header, an
- * indented line per error message, an optional source location, and any additional
- * diagnostic context (e.g. ECS stopped-task reasons, CloudWatch logs) as indented lines.
- *
- * The context messages are self-describing
- * (e.g. "Task stopped: ..."). Links are prefixed with a short leader word
- * (e.g. "Tasks:", "Logs:") to distinguish them when more than one is present.
- */
-function formatResourceErrorBlock(group: TracedResourceError[]): string {
-  const first = group[0];
-  const lines: string[] = [];
-
-  lines.push(`${locateResourceError(first)}  ${addendum(' ', first.resourceType, first.logicalId)}`.trim());
-
-  for (const e of group) {
-    lines.push(...sideBySide(['  '], '', wrapText(120, e.message)));
-  }
-
-  const sourceTrace = group.find((e) => e.sourceTrace?.creationStackTrace)?.sourceTrace;
-  if (sourceTrace?.creationStackTrace) {
-    lines.push(...sideBySide(['Source Location:'], ' ', sourceTrace.creationStackTrace));
-  }
-
-  for (const e of group) {
-    for (const ctx of e.additionalContext ?? []) {
-      lines.push('');
-      for (const msg of ctx.messages) {
-        lines.push(`${CONTEXT_INDENT}${msg}`);
+    case 'change-set-not-ready': {
+      const pending: string[] = [ChangeSetStatus.CREATE_PENDING, ChangeSetStatus.CREATE_IN_PROGRESS];
+      if (pending.includes(detectedBy.changeSetStatus)) {
+        return `Change set ${detectedBy.changeSetName} is still being created (${detectedBy.changeSetStatus}). Try again when it's finished.`;
       }
-      if (ctx.link) {
-        const leader = ctx.linkLabel ? `${ctx.linkLabel}: ` : '';
-        lines.push(`${CONTEXT_INDENT}${leader}${ctx.link}`);
+
+      const caption = `Change set ${detectedBy.changeSetName} cannot be executed (${detectedBy.changeSetStatus})`;
+      if (detectedBy.statusReason) {
+        return `${caption}: ${detectedBy.statusReason}`;
+      } else {
+        return caption;
       }
     }
-  }
 
-  return lines.join('\n');
+    case 'early-validation': {
+      return `Early validation failed for change set ${detectedBy.changeSetName}`;
+    }
+
+    case 'deployment': {
+      return `Resource updates failed (${detectedBy.stackStatus}): ${detectedBy.statusReason}`;
+    }
+  }
 }
 
 /**
- * Return a /-separated construct path for the given error, or try to build as close a represention as possible if we don't have a construct path
+ * Turns a DiagnosedStack into a policy violation report
  *
- * The root will be the "app"
+ * This function is only used in the `cdk diagnose` command, and prints its caption slightly differently.
+ *
+ * Most of the work is deferred to `violationReportFromDiagnosis`.
+ */
+export function violationReportFromDiagnosedStack(
+  stack: DiagnosedStack,
+): PluginReportJson {
+  return {
+    ...violationReportFromDiagnosis(stack.result),
+    preamble: formatDiagnosisCaption(stack),
+  };
+}
+
+/**
+ * Turns a StackDiagnosis into a policy violation report
+ *
+ * Only adds a preamble for where the information adds value: we have nothing else to
+ * report because we couldn't do the diagnosis.
+ *
+ * In all other cases, all information is already in the report we don't need to summarize it.
+ */
+export function violationReportFromDiagnosis(
+  diagnosis: StackDiagnosis,
+): PluginReportJson {
+  return {
+    pluginName: 'CloudFormation',
+    conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
+    // Only report the "couldn't diagnose" condition in the preamble.
+    preamble: diagnosis.type === 'error-diagnosing' ? `error diagnosing: ${diagnosis.message}` : '',
+    violations: [
+      ...diagnosis.type === 'problem' ? diagnosis.problems.map((p) => toViolation(p, 'fatal')) : [],
+      ...(diagnosis.warnings ?? []).map((w) => toViolation(w, 'warning')),
+    ],
+  };
+
+  function toViolation(finding: TracedResourceError, severity: PolicyViolationSeverity): PolicyViolationJson {
+    return {
+      ruleName: finding.errorCode?.replace(/::/g, '_') ?? 'CloudFormationValidation',
+      description: finding.message.replace(/\s*\(at\s+\/Resources\/[^)]+\)\s*$/, ''),
+      severity,
+      // Diagnosis findings cannot be acknowledged
+      ruleMetadata: { [UNSUPPRESSIBLE_RULE_METADATA_KEY]: 'true' },
+      violatingConstructs: [{
+        constructPath: finding.sourceTrace?.constructPath ?? '',
+        cloudFormationResource: finding.logicalId && finding.sourceTrace?.assemblyRelativeTemplateFile ? {
+          templatePath: finding.sourceTrace.assemblyRelativeTemplateFile,
+          logicalId: finding.logicalId,
+        } : undefined,
+        stackTraces: [
+          ...finding.sourceTrace?.creationStackTrace ? [finding.sourceTrace.creationStackTrace.join('\n')] : [],
+          ...(finding.sourceTrace?.mutationStackTraces ?? []).map(x => x.join('\n')),
+        ],
+        violationMetadata: noEmpty({
+          [INVESTIGATION_METADATA_KEY]: renderAdditionalContext(finding).join('\n'),
+          [RESOURCE_LOCATION_METADATA_KEY]: finding.sourceTrace?.constructPath ? undefined : locateResourceError(finding),
+          [PHYSICAL_ID_METADATA_KEY]: finding.physicalId,
+          [RESOURCE_TYPE_METADATA_KEY]: finding.resourceType,
+        }),
+      }],
+    };
+  }
+}
+
+function renderAdditionalContext(err: TracedResourceError): string[] {
+  const lines = [];
+  for (const ctx of err.additionalContext ?? []) {
+    // A blank line between contexts, then the source as a header
+    if (lines.length > 0) {
+      lines.push('');
+    }
+    lines.push(`${ctx.source}:`);
+    lines.push(...ctx.messages);
+    if (ctx.link) {
+      const leader = ctx.linkLabel ? `${ctx.linkLabel}: ` : '';
+      lines.push(`${leader}${ctx.link}`);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Build a /-separated location for an error we could not trace to a construct path, as close to one as we can
+ *
+ * The root will be the "app".
  */
 function locateResourceError(e: TracedResourceError): string {
-  if (e.sourceTrace?.constructPath) {
-    return e.sourceTrace?.constructPath;
-  }
-
   const nestedStackParts = e.parentStackLogicalIds.map((l) => `Nested stack ${l}`);
   if (e.logicalId) {
     return [e.topLevelStackHierarchicalId, ...nestedStackParts, e.logicalId].join('/');
@@ -215,11 +201,10 @@ function locateResourceError(e: TracedResourceError): string {
   return [e.topLevelStackHierarchicalId, ...nestedStackParts].join('/');
 }
 
-function addendum(sep: string, ...xs: Array<string | undefined>): string {
-  xs = xs.filter(x => x && typeof x === 'string');
-  if (xs.length > 0) {
-    return `(${xs.join(sep)})`;
-  } else {
-    return '';
-  }
+/**
+ * Drop the empty values, and return `undefined` if nothing is left
+ */
+function noEmpty(obj: Record<string, string | undefined>): Record<string, string> | undefined {
+  const ret = Object.fromEntries(Object.entries(obj).filter((kv): kv is [string, string] => !!kv[1]));
+  return Object.keys(ret).length > 0 ? ret : undefined;
 }

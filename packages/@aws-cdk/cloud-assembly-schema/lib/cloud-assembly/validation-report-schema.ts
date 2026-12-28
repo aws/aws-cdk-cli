@@ -213,6 +213,13 @@ export interface ViolatingConstructJson {
    * @default - No stack traces
    */
   readonly stackTraces?: string[];
+
+  /**
+   * Additional violation-specific metadata.
+   *
+   * @default - no metadata
+   */
+  readonly violationMetadata?: { readonly [key: string]: string };
 }
 
 /**

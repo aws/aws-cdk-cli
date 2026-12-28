@@ -186,7 +186,8 @@ describe('validate --online', () => {
     expect(result.pluginReports[0].violations).toHaveLength(1);
     expect(result.pluginReports[0].violations[0].ruleName).toBe('InvalidResourceType');
     expect(result.pluginReports[0].violations[0].description).toBe('Resource type AWS::Fake::DoesNotExist does not exist');
-    expect(result.pluginReports[0].violations[0].violatingConstructs[0].cloudFormationResource?.logicalId).toBe('BadResource');
+    // Untraced, so we don't know the template; the resource is located by stack and logical ID
+    expect(result.pluginReports[0].violations[0].violatingConstructs[0].violationMetadata?.['cfn:resourceLocation']).toBe('Stack1/BadResource');
   });
 
   test('passes when CloudFormation finds no problems', async () => {
@@ -371,6 +372,7 @@ describe('validate --online', () => {
           errorCode: 'NameConflictValidation',
           sourceTrace: {
             constructPath: 'Stack1/MyBucket/Resource',
+            assemblyRelativeTemplateFile: 'Stack1.template.json',
             creationStackTrace: ['at new Bucket (lib/bucket.ts:42)', 'at new Stack1 (lib/stack.ts:10)'],
           },
         },
@@ -387,6 +389,7 @@ describe('validate --online', () => {
         logicalId: 'MyBucket',
       },
       stackTraces: ['at new Bucket (lib/bucket.ts:42)\nat new Stack1 (lib/stack.ts:10)'],
+      violationMetadata: undefined,
     }]);
   });
 
@@ -410,9 +413,10 @@ describe('validate --online', () => {
     const result = await toolkit.validate(cx, { online: true });
 
     expect(result.pluginReports[0].violations[0].violatingConstructs).toEqual([{
-      constructPath: 'Stack1',
+      constructPath: '',
       cloudFormationResource: undefined,
-      stackTraces: undefined,
+      stackTraces: [],
+      violationMetadata: { 'cfn:resourceLocation': 'Stack1' },
     }]);
   });
 
@@ -437,9 +441,11 @@ describe('validate --online', () => {
   describe('onlineWarnings', () => {
     /**
      * An online diagnosis with one fatal problem and one warning on the same stack.
+     *
+     * Like the real diagnoser, only reports the warning if warnings are asked for.
      */
     function givenProblemAndWarning() {
-      jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      jest.spyOn(cfnApi, 'createValidationChangeSet').mockImplementation(async (_ioHelper, options) => ({
         changeSet: { $metadata: {} } as any,
         diagnosis: Diagnosis.problem(
           { type: 'early-validation', changeSetName: 'cdk-validate-change-set' },
@@ -454,7 +460,7 @@ describe('validate --online', () => {
               sourceTrace: undefined,
             },
           ],
-          [
+          options.includeWarnings ? [
             {
               stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
               topLevelStackHierarchicalId: 'Stack1',
@@ -464,18 +470,20 @@ describe('validate --online', () => {
               errorCode: 'NameConflictValidation',
               sourceTrace: undefined,
             },
-          ],
+          ] : [],
         ),
-      });
+      }));
     }
 
     /**
      * An online diagnosis with nothing but a warning.
+     *
+     * Like the real diagnoser, only reports the warning if warnings are asked for.
      */
     function givenWarningOnly() {
-      jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      jest.spyOn(cfnApi, 'createValidationChangeSet').mockImplementation(async (_ioHelper, options) => ({
         changeSet: { $metadata: {} } as any,
-        diagnosis: Diagnosis.noProblem([
+        diagnosis: Diagnosis.noProblem(options.includeWarnings ? [
           {
             stackArn: 'arn:aws:cloudformation:us-east-1:123456789012:stack/Stack1',
             topLevelStackHierarchicalId: 'Stack1',
@@ -485,8 +493,8 @@ describe('validate --online', () => {
             errorCode: 'NameConflictValidation',
             sourceTrace: undefined,
           },
-        ]),
-      });
+        ] : []),
+      }));
     }
 
     test('drops the warnings but keeps the fatal problems', async () => {
@@ -508,6 +516,27 @@ describe('validate --online', () => {
       const result = await toolkit.validate(cx, { online: true, onlineWarnings });
 
       expect(result.pluginReports[0].violations.map((v) => v.severity)).toEqual(['fatal', 'warning']);
+    });
+
+    test('tells once how to hide CloudFormation warnings, instead of offering to acknowledge each one', async () => {
+      givenWarningOnly();
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      await toolkit.validate(cx, { online: true });
+
+      const message = ioHost.notifySpy.mock.calls.map(([m]) => m).find((m) => m.code === 'CDK_TOOLKIT_E9600')?.message;
+      expect(message).toContain("Acknowledge all CloudFormation warnings with '--no-online-warnings'");
+      expect(message).not.toContain("Acknowledge with '");
+    });
+
+    test('does not mention hiding CloudFormation warnings if there are none', async () => {
+      givenProblemAndWarning();
+
+      const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+      await toolkit.validate(cx, { online: true, onlineWarnings: false });
+
+      const message = ioHost.notifySpy.mock.calls.map(([m]) => m).find((m) => m.code === 'CDK_TOOLKIT_E9600')?.message;
+      expect(message).not.toContain('--no-online-warnings');
     });
 
     test('a stack with nothing but hidden warnings produces no report output in the CLI', async () => {

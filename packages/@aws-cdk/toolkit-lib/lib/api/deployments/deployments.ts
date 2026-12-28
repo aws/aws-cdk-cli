@@ -453,6 +453,7 @@ export class Deployments {
         ioHelper: this.ioHelper,
         topLevelStackHierarchicalId: options.stack.hierarchicalId,
         additionalExplorationSdkProvider: async () => (await this.envs.accessStackForLookupBestEffort(options.stack)).sdk,
+        includeWarnings: true,
       }),
       express: options.express,
       stackEventPollingInterval: options.stackEventPollingInterval,
