@@ -81,7 +81,7 @@ export class StackAssembly implements IReadableCloudAssembly {
    */
   public projectRoot?: string;
 
-  constructor(private readonly _asm: IReadableCloudAssembly, ioHelper: IoHelper, projectRoot: string | undefined) {
+  constructor(private readonly _asm: IReadableCloudAssembly, ioHelper: IoHelper, projectRoot?: string) {
     this.assembly = _asm.cloudAssembly;
     this.directory = _asm.cloudAssembly.directory;
     this.ioHelper = ioHelper;

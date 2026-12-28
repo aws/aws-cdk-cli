@@ -58,6 +58,15 @@ export class CachedCloudAssembly implements ICloudAssemblySource, IReadableCloud
   }
 }
 
+/**
+ * Options for a Cached Cloud Assembly
+ */
 export interface CachedCloudAssemblyOptions {
+  /**
+   * The project root that should be advertised on this Cloud Assembly
+   *
+   * Normally this is copied from the underlying Cloud Assembly, or from
+   * the underlying Cloud Assembly's source.
+   */
   readonly projectRoot?: string;
 }
