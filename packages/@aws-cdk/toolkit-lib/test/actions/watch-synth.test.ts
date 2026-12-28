@@ -111,7 +111,7 @@ describe('watchSynth', () => {
 
     // THEN
     // match anything but null or undefined, since we are only testing for options here
-    expect(synthSpy).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.objectContaining({
+    expect(synthSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       validateStacks: true,
       stacks: { patterns: ['Stack1'], strategy: StackSelectionStrategy.PATTERN_MATCH },
     }));

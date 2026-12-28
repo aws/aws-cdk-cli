@@ -114,7 +114,7 @@ describe('watchValidate', () => {
 
     // THEN
     // match anything but null or undefined, since we are only testing for options here
-    expect(validateSpy).toHaveBeenCalledWith(expect.anything(), expect.any(String), expect.objectContaining({
+    expect(validateSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       online: false,
       stacks: { patterns: ['Stack1'], strategy: StackSelectionStrategy.PATTERN_MATCH },
     }));
