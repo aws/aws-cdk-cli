@@ -16,6 +16,7 @@ import { checkForPlatformWarnings } from './platform-warnings';
 import { prettyPrintError } from './pretty-print-error';
 import { normalizeNetworkSetting, ProxyAgentProvider } from './proxy-agent';
 import { GLOBAL_PLUGIN_HOST } from './singleton-plugin-host';
+import { guessCustomEndpoint } from './telemetry/custom-endpoint';
 import { cdkCliErrorName } from './telemetry/error';
 import type { ErrorDetails } from './telemetry/schema';
 import type { Command } from './user-configuration';
@@ -147,6 +148,7 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
   ioHost.telemetry?.attachLoadTime(libraryLoadTime);
   ioHost.telemetry?.attachLanguage(await guessLanguage(process.cwd()));
   ioHost.telemetry?.attachAgent(guessAgent());
+  ioHost.telemetry?.attachCustomEndpoint(guessCustomEndpoint());
 
   /**
    * The default value for displaying (and refreshing) notices on all commands.

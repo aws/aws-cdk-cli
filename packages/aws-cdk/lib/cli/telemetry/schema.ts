@@ -1,3 +1,5 @@
+import type { CustomEndpointKind } from './custom-endpoint';
+
 interface SessionIdentifiers {
   readonly cdkCliVersion: string;
   readonly cdkLibraryVersion?: string;
@@ -40,6 +42,7 @@ export interface SessionEnvironment {
   readonly ci: boolean;
   readonly nodeVersion: string;
   readonly agent?: boolean;
+  readonly customEndpoint?: CustomEndpointKind;
 }
 
 interface Environment extends SessionEnvironment {

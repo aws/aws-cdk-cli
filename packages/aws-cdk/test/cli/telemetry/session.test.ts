@@ -284,6 +284,22 @@ describe('TelemetrySession', () => {
     }));
   });
 
+  test('attach custom endpoint', async () => {
+    session.attachCustomEndpoint('emulator');
+
+    await session.emit({
+      eventType: 'SYNTH',
+      duration: 1234,
+    });
+
+    // THEN
+    expect(clientEmitSpy).toHaveBeenCalledWith(expect.objectContaining({
+      environment: expect.objectContaining({
+        customEndpoint: 'emulator',
+      }),
+    }));
+  });
+
   test('counters can be attached, only to the next event', async () => {
     // WHEN
     session.attachCountersToNextEvent({

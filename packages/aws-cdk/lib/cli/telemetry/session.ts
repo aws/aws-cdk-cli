@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'os';
 import * as pathlib from 'path';
 import { ToolkitError } from '@aws-cdk/toolkit-lib';
+import type { CustomEndpointKind } from './custom-endpoint';
 import { USER_INTERRUPTED_CODE } from './error';
 import { getOrCreateInstallationId } from './installation-id';
 import { getLibraryVersion } from './library-version';
@@ -173,6 +174,17 @@ export class TelemetrySession {
     }
 
     mutable(this.sessionInfo.environment).agent = isAgent;
+  }
+
+  /**
+   * Attach our best guess at which kind of custom AWS endpoint is in use, if any
+   */
+  public attachCustomEndpoint(kind: CustomEndpointKind | undefined) {
+    // Don't want to crash accidentally
+    if (!this._sessionInfo) {
+      return;
+    }
+    mutable(this.sessionInfo.environment).customEndpoint = kind;
   }
 
   /**
