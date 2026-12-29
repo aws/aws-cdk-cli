@@ -97,6 +97,23 @@ describe('Docker', () => {
   });
 
   describe('build', () => {
+    test('missing container client names the binary and CDK_DOCKER', async () => {
+      const missing = 'cdk-docker-missing-binary-xyz';
+      const previous = process.env.CDK_DOCKER;
+      process.env.CDK_DOCKER = missing;
+      try {
+        await expect(docker.build({ directory: __dirname, tag: 'bar' })).rejects.toThrow(
+          new RegExp(`Failed to find and execute '${missing}'.*set the 'CDK_DOCKER' environment variable`),
+        );
+      } finally {
+        if (previous === undefined) {
+          delete process.env.CDK_DOCKER;
+        } else {
+          process.env.CDK_DOCKER = previous;
+        }
+      }
+    });
+
     test('includes BUILDX_NO_DEFAULT_ATTESTATIONS env variable in commands', async () => {
       const spy = makeShellExecuteMock(() => undefined);
 
