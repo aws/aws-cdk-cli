@@ -85,9 +85,10 @@ export class TelemetrySession {
   public async begin() {
     // sanitize the raw cli input
     const { path, parameters } = sanitizeCommandLineArguments(this.props.arguments);
+    const installation = await getOrCreateInstallationId(this.ioHost.asIoHelper());
     this._sessionInfo = {
       identifiers: {
-        installationId: await getOrCreateInstallationId(this.ioHost.asIoHelper()),
+        installationId: installation.id,
         sessionId: randomUUID(),
         telemetryVersion: '2.0',
         cdkCliVersion: versionNumber(),
@@ -140,6 +141,10 @@ export class TelemetrySession {
 
     // Begin the session span
     this._commandSpan = await this.ioHost.asIoHelper().span(CLI_PRIVATE_SPAN.COMMAND).begin({});
+
+    // Lets usage counts leave out installation IDs that only ever live for one run or one day,
+    // such as fresh containers and sandboxes. Emitted with the COMMAND span (the INVOKE event).
+    this._commandSpan.incCounter('installationIdAgeDays', installation.ageDays);
   }
 
   public async attachRegion(region: string) {

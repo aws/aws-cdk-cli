@@ -114,6 +114,9 @@ integTest(
         duration: expect.objectContaining({
           total: expect.anything(),
         }),
+        counters: expect.objectContaining({
+          installationIdAgeDays: expect.any(Number),
+        }),
       }),
     ]);
     fs.unlinkSync(telemetryFile);
