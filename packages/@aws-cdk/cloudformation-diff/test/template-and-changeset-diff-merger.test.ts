@@ -654,7 +654,7 @@ describe('fullDiff tests that include changeset', () => {
       ],
     });
     expect(differences.resources.differenceCount).toBe(1);
-    expect(differences.resources.get('BucketResource')?.changeImpact === ResourceImpact.WILL_IMPORT);
+    expect(differences.resources.get('BucketResource')?.changeImpact).toBe(ResourceImpact.WILL_IMPORT);
   });
 
   test('imports are respected for existing stacks', async () => {
@@ -691,7 +691,7 @@ describe('fullDiff tests that include changeset', () => {
       ],
     });
     expect(differences.resources.differenceCount).toBe(1);
-    expect(differences.resources.get('BucketResource')?.changeImpact === ResourceImpact.WILL_IMPORT);
+    expect(differences.resources.get('BucketResource')?.changeImpact).toBe(ResourceImpact.WILL_IMPORT);
   });
 
   describe('changeset-only resource changes (issue #641)', () => {

@@ -334,7 +334,12 @@ test('correctly identify asset path if path is absolute', async () => {
 
   await pub.publish();
 
-  // THEN: doesn't throw
+  // THEN: the file at the absolute path is uploaded
+  expect(s3).toHaveReceivedCommandWith(PutObjectCommand, {
+    Bucket: 'some_other_bucket',
+    Key: 'some_key',
+    Body: Buffer.from('FILE_CONTENTS'),
+  });
 });
 
 describe('external assets', () => {

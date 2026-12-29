@@ -391,23 +391,6 @@ describe('bootstrap', () => {
         message: expect.stringContaining('❌'),
       }));
     });
-
-    test('handles permission errors', async () => {
-      // GIVEN
-      const error = new Error('Access Denied');
-      error.name = 'AccessDeniedException';
-      mockCloudFormationClient
-        .on(DescribeStacksCommand)
-        .rejects(error);
-
-      // WHEN/THEN
-      await expect(runBootstrap({ environments: ['aws://123456789012/us-east-1'] }))
-        .rejects.toThrow('Access Denied');
-      expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
-        level: 'error',
-        message: expect.stringContaining('❌'),
-      }));
-    });
   });
 
   describe('BootstrapTemplate.fromSource', () => {

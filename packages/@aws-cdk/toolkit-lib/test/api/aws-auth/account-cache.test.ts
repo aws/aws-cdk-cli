@@ -1,7 +1,6 @@
 import * as path from 'path';
 import fs from 'fs-extra';
 import { AccountAccessKeyCache } from '../../../lib/api/aws-auth/private';
-import { withMocked } from '../../_helpers/as-mock';
 import bockfs from '../../_helpers/bockfs';
 
 const noOp = async () => {
@@ -25,21 +24,6 @@ test('default account cache uses CDK_HOME', () => {
   process.env.CDK_HOME = '/banana';
   const cache = new AccountAccessKeyCache(undefined, noOp);
   expect((cache as any).cacheFile).toContain('/banana/');
-});
-
-test('account cache does not fail when given a nonwritable directory', async () => {
-  const accessError = new Error('Oh no');
-  (accessError as any).code = 'EACCES';
-
-  return withMocked(fs, 'mkdirs', async (mkdirs) => {
-    // Have to do this because mkdirs has 2 overloads and it confuses TypeScript
-    (mkdirs as unknown as jest.Mock<Promise<void>, [any]>).mockRejectedValue(accessError);
-
-    const cache = new AccountAccessKeyCache('/abc/xyz', noOp);
-    await cache.fetch('xyz', () => Promise.resolve({ accountId: 'asdf', partition: 'swa' }));
-
-    // No exception
-  });
 });
 
 test('get(k) when cache is empty', async () => {

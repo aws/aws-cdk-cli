@@ -435,7 +435,17 @@ describe('Bootstrapping v2', () => {
         trustedAccounts: ['123456789012'],
       },
     });
-    // Did not throw
+
+    // THEN: did not throw, and the existing policy is kept
+    expect(mockDeployStack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: expect.objectContaining({
+          TrustedAccounts: '123456789012',
+          CloudFormationExecutionPolicies: 'arn:aws:something',
+        }),
+      }),
+      expect.anything(),
+    );
   });
 
   test('removes trusted account when it is listed as untrusted', async () => {

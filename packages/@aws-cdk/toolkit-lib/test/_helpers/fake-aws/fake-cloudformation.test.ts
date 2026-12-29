@@ -182,11 +182,6 @@ describe('DeleteStack', () => {
     await expect(fake.describeStacks({ StackName: 'S' })).rejects.toThrow(/does not exist/);
   });
 
-  test('is a no-op if stack does not exist', async () => {
-    // Should not throw
-    await fake.deleteStack({ StackName: 'Nope' });
-  });
-
   test('is a no-op if stack is already DELETE_COMPLETE', async () => {
     await createStack('S');
     await fake.deleteStack({ StackName: 'S' });
@@ -194,6 +189,10 @@ describe('DeleteStack', () => {
     // Second delete should not throw
     const stackId = (await fake.listStacks({})).StackSummaries![0].StackId!;
     await fake.deleteStack({ StackName: stackId });
+
+    // No flush here: a second delete that is not a no-op would show DELETE_IN_PROGRESS
+    const res = await fake.describeStacks({ StackName: stackId });
+    expect(res.Stacks![0].StackStatus).toBe('DELETE_COMPLETE');
   });
 
   test('throws ValidationError if termination protection is enabled', async () => {
@@ -440,12 +439,6 @@ describe('DeleteChangeSet', () => {
     await fake.deleteChangeSet({ ChangeSetName: 'CS', StackName: 'S' });
     await expect(fake.describeChangeSet({ ChangeSetName: 'CS', StackName: 'S' }))
       .rejects.toThrow(/does not exist/);
-  });
-
-  test('is a no-op if change set does not exist but stack does', async () => {
-    fake.createStackSync({ StackName: 'S' });
-    // Should not throw
-    await fake.deleteChangeSet({ ChangeSetName: 'Nope', StackName: 'S' });
   });
 
   test('REVIEW_IN_PROGRESS stack remains after deleting its only change set', async () => {

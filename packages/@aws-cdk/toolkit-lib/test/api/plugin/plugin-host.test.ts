@@ -10,16 +10,18 @@ const THE_PLUGIN = 'the-plugin';
 
 test('load a plugin using the PluginHost', () => {
   const host = new PluginHost();
+  const mockInit = jest.fn();
 
   jest.mock(THE_PLUGIN, () => {
     return {
       version: '1',
-      init() {
-      },
+      init: mockInit,
     };
   }, { virtual: true });
 
   host._doLoad(THE_PLUGIN);
+
+  expect(mockInit).toHaveBeenCalledWith(host);
 });
 
 test('fail to load a plugin using the PluginHost', () => {
