@@ -1142,17 +1142,93 @@ describe('BackgroundStackRefresh', () => {
     await expect(waitPromise).resolves.toBeUndefined();
   });
 
-  test('should reject if the refresh takes too long', async () => {
+  test('keeps waiting while a slow refresh is still running', async () => {
     void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync(); // first background refresh lands at T0
 
-    // Run the first timer (which triggers the first refresh)
+    // The next refresh starts at T0+5m and stays in flight.
+    let resolveListStacks: (value: any) => void = () => {
+    };
+    cfnClient.on(ListStacksCommand).callsFake(() => new Promise((resolve) => {
+      resolveListStacks = resolve;
+    }));
+    await jest.advanceTimersByTimeAsync(300_000);
+
+    const waitPromise = backgroundRefresh.noOlderThan(0);
+    let settled = false;
+    void waitPromise.then(() => settled = true, () => settled = true);
+
+    // Well beyond the previous fixed 10 minute limit, the refresh is still running.
+    await jest.advanceTimersByTimeAsync(3_600_000);
+    expect(settled).toBe(false);
+
+    resolveListStacks({ StackSummaries: [] });
+    await expect(waitPromise).resolves.toBeUndefined();
+  });
+
+  test('rejects waiters with the refresh error when the background refresh fails', async () => {
+    void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync(); // first background refresh lands at T0
+
+    let rejectListStacks: (err: any) => void = () => {
+    };
+    cfnClient.on(ListStacksCommand).callsFake(() => new Promise((_resolve, reject) => {
+      rejectListStacks = reject;
+    }));
+    await jest.advanceTimersByTimeAsync(300_000); // next refresh starts
+
+    const waitPromises = Array.from({ length: 3 }, () => backgroundRefresh.noOlderThan(0));
+    rejectListStacks(new Error('Throttling: Rate exceeded'));
+
+    for (const waitPromise of waitPromises) {
+      await expect(waitPromise).rejects.toThrow('Error refreshing stacks: Error: Throttling: Rate exceeded');
+    }
+    expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
+
+    // No further refresh is scheduled after a failure...
+    expect(jest.getTimerCount()).toBe(0);
+    // ...so later callers that need a fresh refresh fail immediately with the same error.
+    await expect(backgroundRefresh.noOlderThan(0)).rejects.toThrow('Error refreshing stacks: Error: Throttling: Rate exceeded');
+  });
+
+  test('a failed background refresh does not cause an unhandled rejection', async () => {
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      cfnClient.on(ListStacksCommand).rejects(new Error('Throttling: Rate exceeded'));
+      void backgroundRefresh.start();
+      await jest.runOnlyPendingTimersAsync();
+      // Give Node a chance to report unhandled rejections.
+      jest.useRealTimers();
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  test('a fresh enough refresh still resolves after a later refresh failed', async () => {
+    void backgroundRefresh.start();
+    await jest.runOnlyPendingTimersAsync(); // first background refresh lands at T0
+
+    cfnClient.on(ListStacksCommand).rejects(new Error('Throttling: Rate exceeded'));
+    await jest.advanceTimersByTimeAsync(300_000); // T0+5m: refresh fails
+
+    await expect(backgroundRefresh.noOlderThan(600_000)).resolves.toBeUndefined();
+  });
+
+  test('stop() rejects pending waiters instead of leaving them hanging', async () => {
+    void backgroundRefresh.start();
     await jest.runOnlyPendingTimersAsync();
-    jest.advanceTimersByTime(120000); // Advance time by 2 minutes
+    jest.advanceTimersByTime(120000);
 
-    const waitPromise = backgroundRefresh.noOlderThan(0); // 0 seconds
-    jest.advanceTimersByTime(120000); // Advance time by 2 minutes
+    const waitPromise = backgroundRefresh.noOlderThan(0);
+    backgroundRefresh.stop();
 
-    await expect(waitPromise).rejects.toThrow('refreshStacks took too long; the background thread likely threw an error');
+    await expect(waitPromise).rejects.toThrow('Background stack refresh was stopped');
+    expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
+    await expect(backgroundRefresh.noOlderThan(0)).rejects.toThrow('Background stack refresh was stopped');
   });
 
   test('stop() prevents rescheduling even if called during an in-flight refresh', async () => {
@@ -1186,52 +1262,18 @@ describe('BackgroundStackRefresh', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  test('noOlderThan() clears its timeout handle once the refresh lands (no leaked timer)', async () => {
+  test('noOlderThan() does not arm a timer of its own', async () => {
     void backgroundRefresh.start();
-    await jest.runOnlyPendingTimersAsync(); // first refresh lands; lastRefreshTime = T0, next refresh scheduled for T0+300000
+    await jest.runOnlyPendingTimersAsync(); // first refresh lands; next refresh scheduled for T0+300000
 
-    jest.advanceTimersByTime(299000); // T0+299000: 1s before the next background refresh fires
-
+    jest.advanceTimersByTime(299000);
     const timerCountBefore = jest.getTimerCount();
 
-    // 100s is shorter than the 299s elapsed since the last refresh, so this must take
-    // the "wait for it" branch rather than resolving immediately -- and it's much
-    // longer than the 1s until the next background refresh, so that refresh (not
-    // this call's own timeout) is what resolves it.
     const waitPromise = backgroundRefresh.noOlderThan(100000);
-    // A new timer was armed for this call's timeout race.
-    expect(jest.getTimerCount()).toBeGreaterThan(timerCountBefore);
+    expect(jest.getTimerCount()).toBe(timerCountBefore);
 
     jest.advanceTimersByTime(1000); // T0+300000: the next background refresh lands and resolves us
     await expect(waitPromise).resolves.toBeUndefined();
-
-    // The timeout side of the race must have been cleared, not left pending.
-    expect(jest.getTimerCount()).toBe(timerCountBefore);
-  });
-
-  test('noOlderThan() does not leave a dangling entry in queuedPromises after it times out', async () => {
-    void backgroundRefresh.start();
-    await jest.runOnlyPendingTimersAsync();
-    jest.advanceTimersByTime(120000);
-
-    const waitPromise = backgroundRefresh.noOlderThan(0);
-    jest.advanceTimersByTime(120000);
-    await expect(waitPromise).rejects.toThrow('refreshStacks took too long; the background thread likely threw an error');
-
-    // A stale resolver left behind here would sit in the queue forever (only
-    // justRefreshedStacks() drains it), growing unboundedly under repeated timeouts.
-    expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
-  });
-
-  test('many concurrent noOlderThan() timeouts do not accumulate in queuedPromises', async () => {
-    void backgroundRefresh.start();
-    await jest.runOnlyPendingTimersAsync();
-    jest.advanceTimersByTime(120000);
-
-    const waitPromises = Array.from({ length: 25 }, () => backgroundRefresh.noOlderThan(0));
-    jest.advanceTimersByTime(120000);
-    await Promise.allSettled(waitPromises);
-
     expect((backgroundRefresh as any).queuedPromises).toHaveLength(0);
   });
 });
