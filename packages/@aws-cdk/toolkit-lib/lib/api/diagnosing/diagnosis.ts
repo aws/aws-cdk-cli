@@ -1,4 +1,5 @@
-import { formatProblemDiagnosis } from './diagnosis-formatting';
+import { stripAnsi } from '@aws-cdk/cloud-assembly-api';
+import { formatDiagnosisReport, formatProblemSource, violationReportFromDiagnosis } from './diagnosis-formatting';
 import type { StackDiagnosis, StackProblemSource, TracedResourceError } from '../../actions/diagnose';
 import { DeploymentError } from '../../toolkit/toolkit-error';
 
@@ -63,8 +64,15 @@ export class Diagnosis {
 
   /**
    * Throw a `DeploymentError` describing the diagnosis, unless there is no problem.
+   *
+   * If `messageStyle` is set to 'summary', only a single line caption describing the type
+   * of errors will be included. This is appropriate if the details of the errors have been
+   * emitted as a host message already.
+   *
+   * Otherwise, `messageStyle` set to `include-errors` will include the full
+   * details of the errors (but not the warnings) in the thrown message.
    */
-  public throwOnError(): void {
+  public throwOnError(messageStyle: ExceptionMessageStyle): void {
     switch (this.result.type) {
       case 'no-problem':
         return;
@@ -96,9 +104,24 @@ export class Diagnosis {
         break;
     }
 
-    throw new DeploymentError(formatProblemDiagnosis(this.result), errorCode ?? defaultErrorCode);
+    let message;
+    switch (messageStyle) {
+      case 'summary':
+        message = formatProblemSource(this.result.detectedBy);
+        break;
+      case 'include-errors':
+        const report = {
+          ...violationReportFromDiagnosis({ ...this.result, warnings: undefined }),
+          preamble: formatProblemSource(this.result.detectedBy),
+        };
+        message = stripAnsi(formatDiagnosisReport(process.cwd(), report));
+    }
+
+    throw new DeploymentError(message, errorCode ?? defaultErrorCode);
   }
 }
+
+export type ExceptionMessageStyle = 'summary' | 'include-errors';
 
 /**
  * Only carry a `warnings` key if there are any warnings.

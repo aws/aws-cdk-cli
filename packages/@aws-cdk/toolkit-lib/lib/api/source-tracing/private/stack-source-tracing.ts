@@ -37,15 +37,16 @@ export class StackArtifactSourceTracer implements ISourceTracer {
     logicalId: string,
     propertyName?: string,
   ): Promise<SourceTrace | undefined> {
-    const containingTemplate = getStackTemplate(this.stack, nestedStackLogicalIds);
+    const containing = getStackTemplate(this.stack, nestedStackLogicalIds);
 
-    const constructPath = containingTemplate?.Resources?.[logicalId]?.Metadata?.[cxapi.PATH_METADATA_KEY];
+    const constructPath = containing?.template?.Resources?.[logicalId]?.Metadata?.[cxapi.PATH_METADATA_KEY];
     if (!constructPath) {
       return undefined;
     }
 
     return {
       constructPath,
+      ...this.templateFileFields(containing.templateFile),
       creationStackTrace: findCreationStackTrace(this.stack, constructPath),
       mutationStackTraces: propertyName ? findMutationStackTraces(this.stack, constructPath, propertyName) : undefined,
     };
@@ -62,7 +63,15 @@ export class StackArtifactSourceTracer implements ISourceTracer {
     const constructPath = this.stack.hierarchicalId;
     return {
       constructPath,
+      ...this.templateFileFields(this.stack.templateFullPath),
       creationStackTrace: findCreationStackTrace(this.stack, constructPath),
+    };
+  }
+
+  private templateFileFields(templateFile: string): Pick<SourceTrace, 'templateFile' | 'assemblyRelativeTemplateFile'> {
+    return {
+      templateFile,
+      assemblyRelativeTemplateFile: path.relative(this.stack.assembly.rootAssemblyDirectory, templateFile),
     };
   }
 }
@@ -130,11 +139,14 @@ function resourceMetadata(stack: cxapi.CloudFormationStackArtifact, constructPat
 }
 
 /**
- * Find the stack template given a root stack and a logical ID path into nested stacks
+ * Find the stack template (and its absolute file path) given a root stack and a logical ID path into nested stacks
  *
  * Returns `undefined` if a nested stack template cannot be found or read: source tracing is best-effort.
  */
-function getStackTemplate(stack: cxapi.CloudFormationStackArtifact, logicalIdPath: readonly string[]): any | undefined {
+function getStackTemplate(
+  stack: cxapi.CloudFormationStackArtifact,
+  logicalIdPath: readonly string[],
+): { template: any; templateFile: string } | undefined {
   let template = stack.template;
   let templateFile = stack.templateFullPath;
   const segments = [...logicalIdPath];
@@ -157,7 +169,7 @@ function getStackTemplate(stack: cxapi.CloudFormationStackArtifact, logicalIdPat
     }
   }
 
-  return template;
+  return { template, templateFile };
 }
 
 interface PropertyAssignmentData {

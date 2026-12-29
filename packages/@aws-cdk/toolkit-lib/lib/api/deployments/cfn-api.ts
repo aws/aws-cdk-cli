@@ -171,7 +171,7 @@ interface PreparedChangeSetEnv {
 
 async function prepareChangeSetEnv(
   ioHelper: IoHelper,
-  options: { stack: cxapi.CloudFormationStackArtifact; deployments: Deployments },
+  options: { stack: cxapi.CloudFormationStackArtifact; deployments: Deployments; includeWarnings?: boolean },
 ): Promise<PreparedChangeSetEnv> {
   const env = await options.deployments.envs.accessStackForMutableStackOperations(options.stack);
   await uploadStackTemplateAssets(options.stack, options.deployments);
@@ -194,6 +194,7 @@ async function prepareChangeSetEnv(
     sourceTracer: new StackArtifactSourceTracer(options.stack),
     ioHelper,
     topLevelStackHierarchicalId: options.stack.hierarchicalId,
+    includeWarnings: options.includeWarnings,
   });
 
   return { cfn, bodyParameter, exists, stackExistedBefore: stack.exists, executionRoleArn, diagnoser, deployedStack: stack };
@@ -269,9 +270,8 @@ async function createChangeSetAndCleanup(
       stackNameOrArn: stackId,
       changeSetNameOrArn: changeSetId,
       templates: { deployed: options.deployedTemplate, generated: options.stack.template },
-    }).reportAndPossiblyThrow({
+    }).waitAndThrowOnProblem({
       diagnoser: options.diagnoser,
-      stackArtifact: options.stack,
     });
   } catch (e) {
     // Surface why the change set failed. createDiffChangeSet (the only caller)
@@ -318,7 +318,7 @@ async function createChangeSetAndCleanup(
  */
 export async function createValidationChangeSet(
   ioHelper: IoHelper,
-  options: Omit<PrepareChangeSetOptions, 'includeNestedStacks' | 'diagnoser' | 'sdkProvider' | 'changeSetName' | 'deployedTemplate'>,
+  options: Omit<PrepareChangeSetOptions, 'includeNestedStacks' | 'diagnoser' | 'sdkProvider' | 'changeSetName' | 'deployedTemplate'> & { includeWarnings: boolean },
 ): Promise<ChangeSetReport> {
   const { cfn, bodyParameter, exists, stackExistedBefore, executionRoleArn, diagnoser, deployedStack } = await prepareChangeSetEnv(ioHelper, options);
   const changeSetName = `cdk-validate-${options.uuid}`;

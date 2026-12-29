@@ -1,12 +1,21 @@
 /**
+ * Rule metadata key that marks a violation as not suppressible by acknowledging it
+ *
+ * Set it to `'true'`.
+ */
+export const UNSUPPRESSIBLE_RULE_METADATA_KEY = 'cdk:unsuppressible';
+
+/**
  * Report whether it is possible to suppress this violation.
  *
- * Violations that are reported as "fatal", or that have been converted from annotations, cannot be suppressed.
+ * Violations that are reported as "fatal", that have been converted from error annotations,
+ * or that are marked with `UNSUPPRESSIBLE_RULE_METADATA_KEY` cannot be suppressed.
  */
 export function isSuppressibleViolation(violation: { severity?: string; ruleMetadata?: { [key: string]: string } }): boolean {
   const isFatal = violation.severity?.toLowerCase() === 'fatal';
   const isErrorAnnotation = violation.ruleMetadata?.['cdk:annotation'] && violation.severity?.toLowerCase() === 'error';
-  return !isFatal && !isErrorAnnotation;
+  const isUnsuppressible = violation.ruleMetadata?.[UNSUPPRESSIBLE_RULE_METADATA_KEY] === 'true';
+  return !isFatal && !isErrorAnnotation && !isUnsuppressible;
 }
 
 export interface ValidationId {
