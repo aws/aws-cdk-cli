@@ -263,5 +263,6 @@ describe('renderForDisplay', () => {
 
   test('defaults to the current platform', () => {
     expect(renderForDisplay(['plain'])).toEqual('plain');
+    expect(renderForDisplay(['a b'])).toEqual(process.platform === 'win32' ? '"a b"' : "'a b'");
   });
 });

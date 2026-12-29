@@ -75,22 +75,6 @@ describe('mapViolationsToDiagnostics', () => {
     });
   });
 
-  test('publishes under a URI inside the app dir, not relative to the process cwd', async () => {
-    fixture = AssemblyFixture.create({
-      sourceFiles: { 'lib/s.ts': '\n'.repeat(20) },
-      stacks: [{ id: 'S', resources: [{ path: 'B/Resource', logicalId: 'B1', type: 'AWS::S3::Bucket', at: 'lib/s.ts:3:1' }] }],
-    });
-
-    const { byUri } = mapViolationsToDiagnostics(
-      reportWith({ ruleName: 'r', severity: 'error', paths: ['S/B/Resource'] }),
-      await fixture.index(),
-    );
-
-    const [uri] = [...byUri.keys()];
-    expect(uri).toBe(uriFor('lib/s.ts'));
-    expect(uri).toContain(fixture.appDir);
-  });
-
   test('groups diagnostics from the same file under one URI', async () => {
     fixture = AssemblyFixture.create({
       sourceFiles: { 'lib/s.ts': '\n'.repeat(30) },

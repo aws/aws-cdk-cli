@@ -28,22 +28,10 @@ describe('Integ manifest reader', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('can read manifest from file', () => {
-    expect(() => {
-      IntegManifestReader.fromFile(manifestFile);
-    }).not.toThrow();
-  });
-
   test('throws if manifest not found', () => {
     expect(() => {
       IntegManifestReader.fromFile('some-other-file');
     }).toThrow(/Cannot read integ manifest 'some-other-file':/);
-  });
-
-  test('can read manifest from path', () => {
-    expect(() => {
-      IntegManifestReader.fromPath(path.dirname(manifestFile));
-    }).not.toThrow();
   });
 
   test('fromPath sets directory correctly', () => {

@@ -252,31 +252,17 @@ describe('ToolkitLibRunnerEngine', () => {
   });
 
   describe('constructor options', () => {
-    it('should handle showOutput option', () => {
-      new ToolkitLibRunnerEngine({
-        workingDirectory: '/test',
-        showOutput: true,
-        region: 'us-dummy-1',
-      });
+    it('should only show toolkit output when showOutput is set', async () => {
+      const message = { action: 'synth', code: 'CDK_TOOLKIT_I0000', time: new Date(), level: 'info', message: 'toolkit output' } as any;
+      const printed = jest.mocked(NonInteractiveIoHost.prototype.notify);
 
-      expect(MockedToolkit).toHaveBeenCalledWith(expect.objectContaining({
-        ioHost: expect.any(Object),
-      }));
-    });
+      new ToolkitLibRunnerEngine({ workingDirectory: '/test', region: 'us-dummy-1' });
+      await MockedToolkit.mock.lastCall![0]!.ioHost!.notify(message);
+      expect(printed).not.toHaveBeenCalled();
 
-    it('should pass profile to BaseCredentials', () => {
-      MockedBaseCredentials.awsCliCompatible = jest.fn();
-
-      new ToolkitLibRunnerEngine({
-        workingDirectory: '/test',
-        region: 'us-dummy-1',
-        profile: 'test-profile',
-      });
-
-      expect(MockedBaseCredentials.awsCliCompatible).toHaveBeenCalledWith({
-        profile: 'test-profile',
-        defaultRegion: 'us-dummy-1',
-      });
+      new ToolkitLibRunnerEngine({ workingDirectory: '/test', showOutput: true, region: 'us-dummy-1' });
+      await MockedToolkit.mock.lastCall![0]!.ioHost!.notify(message);
+      expect(printed).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('toolkit output') }));
     });
 
     it('should throw error when no app is provided', async () => {

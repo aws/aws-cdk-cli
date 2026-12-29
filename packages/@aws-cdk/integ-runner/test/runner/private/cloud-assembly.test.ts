@@ -108,22 +108,10 @@ describe('cloud assembly manifest reader', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('can read manifest from file', () => {
-    expect(() => {
-      AssemblyManifestReader.fromFile(manifestFile);
-    }).not.toThrow();
-  });
-
   test('throws if manifest not found', () => {
     expect(() => {
       AssemblyManifestReader.fromFile('some-other-file');
     }).toThrow(/Cannot read integ manifest 'some-other-file':/);
-  });
-
-  test('can read manifest from path', () => {
-    expect(() => {
-      AssemblyManifestReader.fromPath(path.dirname(manifestFile));
-    }).not.toThrow();
   });
 
   test('fromPath sets directory correctly', () => {

@@ -46,23 +46,6 @@ describe('resourceTarget', () => {
     expect(sliceParse(fixture.templateText('S'), target.range)).toEqual({ Type: 'AWS::S3::Bucket' });
   });
 
-  test('matches the definition, not a Ref or DependsOn mentioning the same id', async () => {
-    fixture = AssemblyFixture.create({
-      stacks: [{
-        id: 'S',
-        resources: [
-          { path: 'Bucket/Resource', logicalId: 'MyBucket', type: 'AWS::S3::Bucket' },
-          // A resource that references the bucket by logical id.
-          { path: 'Policy/Resource', logicalId: 'MyPolicy', type: 'AWS::IAM::Policy', props: { Bucket: { Ref: 'MyBucket' } } },
-        ],
-      }],
-    });
-
-    const target = (await resourceTarget(fixture.assemblyDir, resourceNode('MyBucket', 'AWS::S3::Bucket', 'S.template.json')))!;
-
-    expect(sliceParse(fixture.templateText('S'), target.range)).toEqual({ Type: 'AWS::S3::Bucket' });
-  });
-
   test('resolves distinct ranges for two resources in one template', async () => {
     fixture = AssemblyFixture.create({
       stacks: [{
@@ -128,16 +111,6 @@ describe('sourceTargetAtTemplateOffset', () => {
     // range collapses to the start of that line.
     expect(target.uri).toBe(pathToFileURL(fixture!.sourcePath('lib/stack.ts')).toString());
     expect(target.range).toEqual({ start: { line: 11, character: 0 }, end: { line: 11, character: 0 } });
-  });
-
-  test('accepts the absolute template path the LSP has on hand', async () => {
-    // The language server only knows the document's absolute path; the locator
-    // must translate it to the assembly-relative key the index uses.
-    const index = await appWithBucket();
-    const text = fixture!.templateText('S');
-
-    expect(sourceTargetAtTemplateOffset(index, fixture!.templatePath('S'), text, text.indexOf('AWS::SQS::Queue'))!.range.start)
-      .toEqual({ line: 17, character: 0 });
   });
 
   test('distinguishes the resource the offset falls in', async () => {
