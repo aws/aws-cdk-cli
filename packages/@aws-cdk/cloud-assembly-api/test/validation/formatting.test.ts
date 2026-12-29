@@ -111,6 +111,17 @@ WARNING Test violation (CloudFormation)
 `);
 });
 
+test('renders plugin preamble', () => {
+  const output = defaultFormatValidateReports([{
+    conclusion: 'success',
+    pluginName: 'Some Plugin',
+    preamble: 'OMG there are warnings',
+    violations: [],
+  }]);
+
+  expect(stripAnsi(output)).toEqual('Some Plugin: OMG there are warnings');
+});
+
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {
   return new ValidationReportFormatter({
     fileLocationRenderer: relativeFileLocationRenderer('/root'),

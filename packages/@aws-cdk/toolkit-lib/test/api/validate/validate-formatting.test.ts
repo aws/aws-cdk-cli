@@ -237,7 +237,7 @@ describe('formatValidateResult', () => {
     }]);
 
     const output = formatValidateResult(result);
-    expect(output).toMatchSnapshot();
+    expect(output).toContain('OMG there are warnings');
   });
 });
 
