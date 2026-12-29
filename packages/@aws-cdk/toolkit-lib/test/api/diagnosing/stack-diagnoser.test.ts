@@ -34,12 +34,13 @@ beforeEach(() => {
   fakeTracer = new FakeSourceTracer();
 });
 
-function makeDiagnoser(topLevelStackHierarchicalId = 'TestStack') {
+function makeDiagnoser(topLevelStackHierarchicalId = 'TestStack', includeWarnings = false) {
   return new CloudFormationStackDiagnoser({
     sdk,
     sourceTracer: fakeTracer,
     ioHelper: ioHost.asHelper('diagnose'),
     topLevelStackHierarchicalId,
+    includeWarnings,
   });
 }
 
@@ -617,7 +618,7 @@ describe('CloudFormationStackDiagnoser', () => {
       expect(problem.problems[0].additionalContext).toEqual([
         expect.objectContaining({ source: 'CloudFormation quota' }),
       ]);
-      expect(() => diagnosis.throwOnError()).toThrow(/Split the change into several smaller deployments/);
+      expect(() => diagnosis.throwOnError('include-errors')).toThrow(/Split the change into several smaller deployments/);
     });
 
     test('does not add quota context to other nested change set failures', async () => {
@@ -932,7 +933,7 @@ describe('CloudFormationStackDiagnoser', () => {
 
   describe('early validation warnings', () => {
     function diagnoseCreateComplete() {
-      return makeDiagnoser().diagnoseChangeSet({
+      return makeDiagnoser('TestStack', true).diagnoseChangeSet({
         ChangeSetName: 'my-cs',
         StackName: 'MyStack',
         StackId: VALIDATION_STACK_ARN,
@@ -959,6 +960,19 @@ describe('CloudFormationStackDiagnoser', () => {
         stackArn: VALIDATION_STACK_ARN,
         topLevelStackHierarchicalId: 'TestStack',
       }]);
+    });
+
+    test('warnings are only collected when asked for', async () => {
+      givenChangeSetEvents(validationEvent('WARN'));
+
+      const result = await makeDiagnoser().diagnoseChangeSet({
+        ChangeSetName: 'my-cs',
+        StackName: 'MyStack',
+        StackId: VALIDATION_STACK_ARN,
+        Status: ChangeSetStatus.CREATE_COMPLETE,
+      });
+
+      expect(result.warnings).toEqual([]);
     });
 
     test('a successfully created change set without validation events has no warnings', async () => {
@@ -1004,7 +1018,7 @@ describe('CloudFormationStackDiagnoser', () => {
         validationEvent('WARN'),
       );
 
-      const result = await makeDiagnoser().diagnoseChangeSet({
+      const result = await makeDiagnoser('TestStack', true).diagnoseChangeSet({
         ChangeSetName: 'my-cs',
         StackName: 'MyStack',
         StackId: VALIDATION_STACK_ARN,

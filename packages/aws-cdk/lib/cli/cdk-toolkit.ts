@@ -14,7 +14,7 @@ import { CliIoHost, suppressMessages } from './io-host';
 import type { Configuration } from './user-configuration';
 import { PROJECT_CONFIG } from './user-configuration';
 import type { ActionLessRequest, IMessageSpan, IoHelper } from '../../lib/api-private';
-import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration } from '../../lib/api-private';
+import { asIoHelper, cfnApi, createIgnoreMatcher, formatExpressStabilizationWarning, IO, tagsForStack, toCloudFormationRollbackConfiguration, watchDirectories } from '../../lib/api-private';
 import type { AssetBuildNode, AssetPublishNode, ChangeCheck, Concurrency, MarkerNode, StackNode, Template, WorkGraph, WorkGraphActions } from '../api';
 import {
   ChangeAllowance,
@@ -1008,7 +1008,7 @@ export class CdkToolkit {
     const outputsFile = options.outputsFile ? path.resolve(options.outputsFile) : undefined;
 
     chokidar
-      .watch('.', {
+      .watch(watchDirectories(watchIncludes), {
         ignored: (filePath, stats) =>
           path.resolve(rootDir, filePath) === outputsFile ||
           shouldIgnore(filePath, stats),
@@ -1651,7 +1651,7 @@ export class CdkToolkit {
    */
   private async validateStacks(stacks: StackCollection) {
     const failAt = this.validateMetadataFailAt();
-    await stacks.reportValidationFailuresAndThrow(failAt, this.ioHost.asIoHelper());
+    await stacks.reportValidationFailuresAndThrow(failAt, this.ioHost.asIoHelper(), process.cwd());
   }
 
   private validateMetadataFailAt(): 'warn' | 'error' | 'none' {

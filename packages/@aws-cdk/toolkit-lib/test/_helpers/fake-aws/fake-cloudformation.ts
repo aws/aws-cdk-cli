@@ -129,6 +129,7 @@ interface InMemoryChangeSet {
   creationTime: Date;
   changeSetFailureEvents: OperationEvent[];
   earlyValidationErrors: EarlyValidationErrorPrime[];
+  earlyValidationWarnings: EarlyValidationErrorPrime[];
 }
 
 interface InMemoryStack {
@@ -220,6 +221,12 @@ export class FakeCloudFormation {
    * Auto-clears after use.
    */
   public overrideEarlyValidationErrors?: EarlyValidationErrorPrime[];
+
+  /**
+   * If set, the next createChangeSet call will succeed, but the given validations
+   * will be returned by DescribeEvents as warnings. Auto-clears after use.
+   */
+  public overrideEarlyValidationWarnings?: EarlyValidationErrorPrime[];
 
   /**
    * Error events for the next change set operation
@@ -489,6 +496,7 @@ export class FakeCloudFormation {
       creationTime: new Date(),
       changeSetFailureEvents: [],
       earlyValidationErrors: [],
+      earlyValidationWarnings: [],
     };
     stack.changeSets.push(cs);
     stack.lastChangeSetTemplate = template;
@@ -763,17 +771,8 @@ export class FakeCloudFormation {
 
     const events: OperationEvent[] = [
       ...cs.changeSetFailureEvents,
-      ...cs.earlyValidationErrors.map((err) => ({
-        EventId: uid(),
-        StackId: cs.stackId,
-        EventType: 'VALIDATION_ERROR' as const,
-        LogicalResourceId: err.logicalId,
-        ResourceType: err.resourceType,
-        ValidationStatusReason: err.validationStatusReason,
-        ValidationPath: err.validationPath,
-        ValidationName: err.validationName ?? 'NAME_CONFLICT_VALIDATION',
-        Timestamp: new Date(),
-      })),
+      ...cs.earlyValidationErrors.map((err) => validationEvent(cs, err, 'FAIL')),
+      ...cs.earlyValidationWarnings.map((err) => validationEvent(cs, err, 'WARN')),
     ];
 
     return {
@@ -899,6 +898,7 @@ export class FakeCloudFormation {
       creationTime: new Date(),
       changeSetFailureEvents: [],
       earlyValidationErrors: [],
+      earlyValidationWarnings: [],
     };
     stack.changeSets.push(cs);
     stack.lastChangeSetTemplate = template;
@@ -926,6 +926,10 @@ export class FakeCloudFormation {
       cs.earlyValidationErrors = this.overrideEarlyValidationErrors;
       this.overrideEarlyValidationErrors = undefined;
       return;
+    }
+    if (this.overrideEarlyValidationWarnings) {
+      cs.earlyValidationWarnings = this.overrideEarlyValidationWarnings;
+      this.overrideEarlyValidationWarnings = undefined;
     }
     if (this.overrideChangeSetErrorEvents) {
       cs.status = 'FAILED';
@@ -1233,4 +1237,19 @@ export class FakeCloudFormation {
   private scheduleAsync(fn: () => void) {
     setTimeout(fn, this.asyncDelay);
   }
+}
+
+function validationEvent(cs: InMemoryChangeSet, err: EarlyValidationErrorPrime, failureMode: 'FAIL' | 'WARN'): OperationEvent {
+  return {
+    EventId: uid(),
+    StackId: cs.stackId,
+    EventType: 'VALIDATION_ERROR',
+    LogicalResourceId: err.logicalId,
+    ResourceType: err.resourceType,
+    ValidationStatusReason: err.validationStatusReason,
+    ValidationPath: err.validationPath,
+    ValidationName: err.validationName ?? 'NAME_CONFLICT_VALIDATION',
+    ValidationFailureMode: failureMode,
+    Timestamp: new Date(),
+  };
 }

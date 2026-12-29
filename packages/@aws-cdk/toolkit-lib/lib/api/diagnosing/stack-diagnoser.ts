@@ -49,6 +49,13 @@ export interface CloudFormationStackDiagnoserProps {
    * @default false
    */
   readonly fetchHookFailureDetails?: boolean;
+
+  /**
+   * Whether or not to include warnings in the diagnosis.
+   *
+   * @default false
+   */
+  readonly includeWarnings?: boolean;
 }
 
 export type SdkProvider = () => Promise<SDK>;
@@ -385,7 +392,7 @@ export class CloudFormationStackDiagnoser {
   private async _diagnoseChangeSetProblems(changeSet: ChangeSetSummary): Promise<Diagnosis> {
     if (changeSet.Status !== ChangeSetStatus.FAILED) {
       // check for warnings on successfully created changesets
-      return changeSet.Status === 'CREATE_COMPLETE'
+      return changeSet.Status === 'CREATE_COMPLETE' && this.props.includeWarnings
         ? Diagnosis.noProblem(await this._checkForChangeSetWarnings(changeSet))
         : Diagnosis.noProblem();
     }
@@ -451,7 +458,7 @@ export class CloudFormationStackDiagnoser {
       return Diagnosis.problem(
         detectedBy,
         await this.tracedChangeSetIssues(changeSet, ev.errors),
-        await this.tracedChangeSetIssues(changeSet, ev.warnings),
+        this.props.includeWarnings ? await this.tracedChangeSetIssues(changeSet, ev.warnings) : [],
       );
     }
 

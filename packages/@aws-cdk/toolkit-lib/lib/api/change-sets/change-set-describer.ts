@@ -1,16 +1,15 @@
 import { format } from 'node:util';
-import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import { propertiesHiddenByChangeSet } from '@aws-cdk/cloudformation-diff';
 import type { Change, DescribeChangeSetCommandOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import { ChangeSetStatus } from '@aws-sdk/client-cloudformation';
-import type { PluginReportJson, StackDiagnosis } from '../../actions';
+import type { StackDiagnosis } from '../../actions';
 import { DeploymentError } from '../../toolkit/toolkit-error';
 import { changeSetNameFromArn, stackNameFromArn } from '../../util/cloudformation';
 import { waitFor } from '../../util/promises';
 import type { ICloudFormationClient } from '../aws-auth/private';
 import type { Template } from '../cloudformation';
 import type { Diagnosis } from '../diagnosing/diagnosis';
-import { policyViolationFromEarlyValidation } from '../diagnosing/diagnosis-formatting';
+import { violationReportFromDiagnosis } from '../diagnosing/diagnosis-formatting';
 import type { CloudFormationStackDiagnoser } from '../diagnosing/stack-diagnoser';
 import { IO, type IoHelper } from '../io/private';
 import { formatValidationReports } from '../validate/validate-formatting';
@@ -57,11 +56,6 @@ export interface ChangeSetTemplates {
 
 export interface WaitForChangeSetOptions {
   readonly diagnoser: CloudFormationStackDiagnoser;
-}
-
-export interface ChangeSetReportOptions {
-  readonly diagnoser: CloudFormationStackDiagnoser;
-  readonly stackArtifact: cxapi.CloudFormationStackArtifact;
 }
 
 /**
@@ -160,16 +154,16 @@ export class ChangeSetDescriber {
    */
   public async waitAndThrowOnProblem(options: WaitForChangeSetOptions): Promise<ChangeSetReport> {
     const report = await this.waitForReport(options);
-    report.diagnosis.throwOnError();
+    report.diagnosis.throwOnError('include-errors');
     return report;
   }
 
-  public async reportAndPossiblyThrow(options: ChangeSetReportOptions): Promise<ChangeSetReport> {
+  public async reportAndPossiblyThrow(options: WaitForChangeSetOptions): Promise<ChangeSetReport> {
     const report = await this.waitForReport(options);
     if (report.diagnosis.hasIssuesToReport) {
-      await createAndPrintValidationReport(report.diagnosis.result, options.stackArtifact, this.ioHelper);
+      await createAndPrintValidationReport(report.diagnosis.result, this.ioHelper);
     }
-    report.diagnosis.throwOnError();
+    report.diagnosis.throwOnError('summary');
     return report;
   }
 
@@ -184,7 +178,7 @@ export class ChangeSetDescriber {
   public async describeForExecution(options: WaitForChangeSetOptions): Promise<ChangeSetReport> {
     const changeSet = await this.describeCurrentState();
     const diagnosis = await options.diagnoser.diagnoseChangeSet(changeSet, { requireExecutable: true });
-    diagnosis.throwOnError();
+    diagnosis.throwOnError('include-errors');
     return { changeSet, diagnosis };
   }
 
@@ -397,17 +391,13 @@ export async function describeAllChangeSetPages(
 
 export async function createAndPrintValidationReport(
   diagnosis: StackDiagnosis,
-  stackArtifact: cxapi.CloudFormationStackArtifact,
   ioHelper: IoHelper,
-  showWarnings?: boolean): Promise<void> {
-  const violations: PluginReportJson[] = [{
-    pluginName: 'CloudFormation',
-    conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
-    violations: policyViolationFromEarlyValidation(diagnosis, stackArtifact, { displayOnlineWarnings: showWarnings }),
-  }];
+): Promise<void> {
+  const report = violationReportFromDiagnosis(diagnosis);
 
-  await ioHelper.notify(IO.CDK_TOOLKIT_E9600.msg(formatValidationReports(process.cwd(), violations).join('\n\n'), {
-    conclusion: diagnosis.type === 'problem' ? 'failure' : 'success',
-    pluginReports: violations,
+  const rendered = formatValidationReports(process.cwd(), [report]).join('\n\n');
+  await ioHelper.notify(IO.CDK_TOOLKIT_E9600.msg(rendered, {
+    conclusion: report.conclusion,
+    pluginReports: [report],
   }));
 }

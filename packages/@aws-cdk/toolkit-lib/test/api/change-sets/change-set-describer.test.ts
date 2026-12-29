@@ -6,7 +6,6 @@ import type { ChangeSetDescriberProps } from '../../../lib/api/change-sets';
 import { ChangeSetDescriber } from '../../../lib/api/change-sets';
 import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
 import type { CloudFormationStackDiagnoser } from '../../../lib/api/diagnosing/stack-diagnoser';
-import { testStack } from '../../_helpers/assembly';
 import { jsonWithStackName, parameterValueChange } from '../../_helpers/json-parameter';
 import { MockSdk, mockCloudFormationClient, restoreSdkMocksToDefault } from '../../_helpers/mock-sdk';
 import { TestIoHost } from '../../_helpers/test-io-host';
@@ -411,8 +410,6 @@ describe('ChangeSetDescriber', () => {
   });
 
   describe('reportAndPossiblyThrow', () => {
-    const stackArtifact = testStack({ stackName: 'my-stack' });
-
     const failedChangeSet: Partial<DescribeChangeSetCommandOutput> = {
       Status: 'FAILED',
       StatusReason: '(AWS::EarlyValidation::SomeError). Blah blah blah.',
@@ -459,18 +456,16 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
-        stackArtifact,
       })).rejects.toThrow();
 
       // THEN - the finding, at fatal severity, attributed to the resource it came from
       expect(reportedViolations()).toContain('FATAL Required property [QueueName] not found (CloudFormation)');
-      expect(reportedViolations()).toContain('my-stack/MyQueue (MyQueue)');
+      expect(reportedViolations()).toContain('my-stack/MyQueue (AWS::SQS::Queue)');
     });
 
     test('throws the caption only, because the details went out in the report', async () => {
       await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
-        stackArtifact,
       })).rejects.toThrow(expect.objectContaining({
         message: 'Early validation failed for change set my-change-set',
         deploymentErrorCode: 'PropertyValidation',
@@ -481,7 +476,6 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem([warning])),
-        stackArtifact,
       })).rejects.toThrow();
 
       // THEN - both severities, the fatal one first
@@ -496,7 +490,6 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.noProblem([warning])),
-        stackArtifact,
       })).resolves.toBeDefined();
 
       // THEN
@@ -510,7 +503,6 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(problem()),
-        stackArtifact,
       }).catch(() => {
         notifiedBeforeThrow = reportHost.notifySpy.mock.calls.some(([m]) => m.code === 'CDK_TOOLKIT_E9600');
       });
@@ -526,7 +518,6 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.noProblem()),
-        stackArtifact,
       });
 
       // THEN
@@ -537,7 +528,6 @@ describe('ChangeSetDescriber', () => {
       // WHEN
       await expect(reportingDescriber().reportAndPossiblyThrow({
         diagnoser: diagnoserReturning(Diagnosis.errorDiagnosing('could not reach DescribeEvents')),
-        stackArtifact,
       })).rejects.toThrow('could not reach DescribeEvents');
 
       // THEN

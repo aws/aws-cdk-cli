@@ -5,11 +5,31 @@
  * Same formatting is used for both the CLI and the CDK app.
  */
 import path from 'path';
-import type { PluginReportJson, PolicyViolationJson, PolicyViolationSeverity, ViolatingConstructJson } from '@aws-cdk/cloud-assembly-schema';
+import type { PluginReportJson, PolicyViolationJson, PolicyViolationSeverity, SuppressedViolationJson, ViolatingConstructJson } from '@aws-cdk/cloud-assembly-schema';
 import { Colorize } from '../private/color';
 import type { IStackFrameFinder } from '../stack-trace';
 import { DEFAULT_USER_CODE_FINDER, StackTrace } from '../stack-trace';
 import { isSuppressibleViolation, namespaceFromPluginName, normalizeValidationId, parseValidationId, pluginNameFromNamespace } from './parsing';
+
+/**
+ * `violationMetadata` key: the results of investigating the violation further, rendered under it
+ */
+export const INVESTIGATION_METADATA_KEY = 'cdk:investigation';
+
+/**
+ * `violationMetadata` key: where the violating resource is, for when there is no construct path
+ */
+export const RESOURCE_LOCATION_METADATA_KEY = 'cfn:resourceLocation';
+
+/**
+ * `violationMetadata` key: the CloudFormation resource type of the violating resource
+ */
+export const RESOURCE_TYPE_METADATA_KEY = 'cfn:resourceType';
+
+/**
+ * `violationMetadata` key: the physical ID of the violating resource
+ */
+export const PHYSICAL_ID_METADATA_KEY = 'cfn:physicalId';
 
 export interface ValidationReportFormatterOptions {
   /**
@@ -35,6 +55,8 @@ export class ValidationReportFormatter {
   }
 
   public formatReports(reports: PluginReportJson[]): string[] {
+    reports = reports.map(sanitizeReport);
+
     const successfullyExecutedPlugins = reports.filter((r) => isPluginFailure(r) === undefined);
     const pluginFailures = reports.map(isPluginFailure).filter((e) => e !== undefined);
 
@@ -48,6 +70,7 @@ export class ValidationReportFormatter {
 
     return [
       ...pluginFailures.map(formatPluginFailure),
+      ...successfullyExecutedPlugins.flatMap((r) => r.preamble ? [`${Colorize.underline(r.pluginName)}: ${r.preamble}`] : []),
       ...violations.map((v) => this.formatViolationBlock(v)),
     ];
   }
@@ -61,7 +84,7 @@ export class ValidationReportFormatter {
 
     let additional = false;
     for (const location of locations.slice(0, maxTraces)) {
-      lines.push(`${additional ? 'or ' : ''}${Colorize.underline(sanitize(location))}`);
+      lines.push(`${additional ? 'or ' : ''}${Colorize.underline(location)}`);
       additional = true;
     }
     if (locations.length > maxTraces) {
@@ -72,26 +95,29 @@ export class ValidationReportFormatter {
     const parsed = parseValidationId(v.ruleName);
 
     lines.push([
-      Colorize.bold(getSeverityColor(v.severity)(sanitize(v.severity))),
-      Colorize.bold(stripAckTag(sanitize(v.description))),
-      Colorize.grey(`(${sanitize(parsed.namespace ? pluginNameFromNamespace(parsed.namespace) : v.pluginName)})`),
+      Colorize.bold(getSeverityColor(v.severity)(v.severity)),
+      Colorize.bold(stripAckTag(v.description)),
+      Colorize.grey(`(${parsed.namespace ? pluginNameFromNamespace(parsed.namespace) : v.pluginName})`),
     ].join(' '));
 
     const constructInfo = this.formatConstructInfo(v.construct);
     lines.push(`   ${constructInfo}`);
 
+    const investigation = v.construct.violationMetadata?.[INVESTIGATION_METADATA_KEY];
+    if (investigation) {
+      lines.push(indent(investigation));
+    }
+
     if (v.suggestedFix) {
-      lines.push(`   Suggested fix: ${sanitize(v.suggestedFix).replace(/\n/g, '\n   ')}`);
+      lines.push(indent(`Suggested fix: ${v.suggestedFix}`));
     }
 
     const ackId = normalizeValidationId(v.ruleName, pluginNs);
     if (isSuppressibleViolation(v)) {
-      lines.push(`   ${Colorize.grey(v.pluginName === 'CloudFormation' ?
-        `Acknowledge all ${v.pluginName} warnings with '--no-online-warnings'` :
-        `Acknowledge with '${sanitize(ackId)}'`)}`);
+      lines.push(`   ${Colorize.grey(`Acknowledge with '${ackId}'`)}`);
     } else {
       // If not acknowledgeable, we should still show the rule name for reference.
-      lines.push(`   ${Colorize.grey(`Rule ${sanitize(ackId)}`)}`);
+      lines.push(`   ${Colorize.grey(`Rule ${ackId}`)}`);
     }
 
     return lines.join('\n');
@@ -115,26 +141,47 @@ export class ValidationReportFormatter {
 
   private formatConstructInfo(construct: ViolatingConstructJson): string {
     const parts: string[] = [];
-    const logicalId = sanitize(construct.cloudFormationResource?.logicalId);
+    const logicalId = construct.cloudFormationResource?.logicalId;
 
-    if (construct.constructPath) {
-      const cPath = sanitize(construct.constructPath);
-      parts.push(logicalId ? `${Colorize.bold(cPath)} (${logicalId})` : Colorize.bold(cPath));
+    const cPath = construct.constructPath || construct.violationMetadata?.[RESOURCE_LOCATION_METADATA_KEY];
+    const resourceType = construct.violationMetadata?.[RESOURCE_TYPE_METADATA_KEY];
+
+    if (cPath) {
+      parts.push([Colorize.bold(cPath), addendum(logicalId, resourceType)].filter(Boolean).join(' '));
     } else {
       // No construct information, show template path and logical ID
       if (construct.cloudFormationResource?.templatePath) {
-        parts.push(this.fileLocationRenderer.renderAbsoluteFilePath(sanitize(construct.cloudFormationResource.templatePath)));
+        parts.push(this.fileLocationRenderer.renderAbsoluteFilePath(construct.cloudFormationResource.templatePath));
       }
       if (logicalId) {
         parts.push(Colorize.bold(logicalId));
       }
+      if (resourceType) {
+        parts.push(resourceType);
+      }
     }
 
     if (construct.constructFqn) {
-      parts.push(Colorize.grey(sanitize(construct.constructFqn)));
+      parts.push(Colorize.grey(construct.constructFqn));
     }
 
     return parts.join(' ');
+  }
+}
+
+/**
+ * Indent every line of a multi-line string, leaving blank lines empty
+ */
+function indent(text: string): string {
+  return text.split('\n').map((l) => l ? `   ${l}` : '').join('\n');
+}
+
+function addendum(...xs: Array<string | undefined>): string {
+  xs = xs.filter(x => x && typeof x === 'string');
+  if (xs.length > 0) {
+    return `(${xs.join(' ')})`;
+  } else {
+    return '';
   }
 }
 
@@ -181,16 +228,74 @@ function stripAckTag(description: string): string {
 }
 
 function formatPluginFailure(f: PluginError): string {
-  return `${Colorize.orange('ERROR')} ${sanitize(f.error)}`;
+  return `${Colorize.orange('ERROR')} ${f.error}`;
+}
+
+/**
+ * Remove ANSI control characters from all fields in the report
+ */
+function sanitizeReport(r: PluginReportJson): PluginReportJson {
+  return {
+    conclusion: r.conclusion,
+    pluginName: sanitize(r.pluginName),
+    preamble: sanitize(r.preamble),
+    metadata: r.metadata ? Object.fromEntries(
+      Object.entries(r.metadata).map(([k, v]) => [sanitize(k), sanitize(v)]),
+    ) : undefined,
+    pluginVersion: sanitize(r.pluginVersion),
+    violations: r.violations.map(sanitizeV),
+    suppressedViolations: r.suppressedViolations ? r.suppressedViolations.map(sanitizeS) : undefined,
+  };
+
+  function sanitizeV(x: PolicyViolationJson): PolicyViolationJson {
+    return {
+      description: sanitize(x.description),
+      ruleName: sanitize(x.ruleName),
+      suggestedFix: sanitize(x.suggestedFix),
+      severity: sanitize(x.severity),
+      customSeverity: sanitize(x.customSeverity),
+      ruleMetadata: x.ruleMetadata ? Object.fromEntries(
+        Object.entries(x.ruleMetadata).map(([k, v]) => [sanitize(k), sanitize(v)]),
+      ) : undefined,
+      violatingConstructs: x.violatingConstructs.map(vc => ({
+        constructPath: sanitize(vc.constructPath),
+        constructFqn: sanitize(vc.constructFqn),
+        libraryVersion: sanitize(vc.libraryVersion),
+        cloudFormationResource: vc.cloudFormationResource ? {
+          logicalId: sanitize(vc.cloudFormationResource.logicalId),
+          templatePath: sanitize(vc.cloudFormationResource.templatePath),
+          propertyPaths: vc.cloudFormationResource.propertyPaths?.map(sanitize),
+        } : undefined,
+        stackTraces: vc.stackTraces?.map(sanitize),
+        violationMetadata: vc.violationMetadata ? Object.fromEntries(
+          Object.entries(vc.violationMetadata).map(([k, v]) => [sanitize(k), sanitize(v)]),
+        ) : undefined,
+      })),
+    };
+  }
+
+  function sanitizeS(x: SuppressedViolationJson): SuppressedViolationJson {
+    return {
+      ...sanitizeV(x),
+      acknowledgedId: sanitize(x.acknowledgedId),
+      reason: sanitize(x.reason),
+      acknowledgedAt: sanitize(x.acknowledgedAt),
+      acknowledgedStackTrace: sanitize(x.acknowledgedStackTrace),
+    };
+  }
+
+  function sanitize<A extends string | undefined>(s: A): A {
+    if (s === undefined) {
+      return s;
+    }
+    return s.replace(CONTROL_CHARS, '�') as any;
+  }
 }
 
 // Matches C0 control chars (except \t and \n), DEL, and CSI (8-bit mode).
 // Strips ANSI escape sequences, carriage returns, backspaces, BEL, and
 // bidirectional overrides that could spoof terminal output.
 const CONTROL_CHARS = /[\x00-\x08\x0B-\x1F\x7F\x9B]/g;
-function sanitize(s: string | undefined): string {
-  return (s ?? '').replace(CONTROL_CHARS, '�');
-}
 
 type FlattenedViolation =
   & Pick<PluginReportJson, 'pluginName'>

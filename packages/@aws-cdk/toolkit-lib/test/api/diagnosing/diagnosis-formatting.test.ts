@@ -1,6 +1,6 @@
 import type { DiagnosedStack, StackDiagnosis, TracedResourceError } from '../../../lib/actions/diagnose';
 import { Diagnosis } from '../../../lib/api/diagnosing/diagnosis';
-import { hostMessageFromDiagnosis } from '../../../lib/api/diagnosing/diagnosis-formatting';
+import { diagnoseHostMessageFromDiagnosis as _diagnoseHostMessageFromDiagnosis, formatDiagnosisReport } from '../../../lib/api/diagnosing/diagnosis-formatting';
 import type { ActionLessMessage } from '../../../lib/api/io/private';
 import { DeploymentError } from '../../../lib/toolkit/toolkit-error';
 
@@ -34,13 +34,13 @@ function tracedError(overrides: Partial<TracedResourceError> = {}): TracedResour
 
 describe('hostMessageFromDiagnosis', () => {
   test('no-problem', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', { type: 'no-problem' }));
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', { type: 'no-problem' }));
     expect(redactTime(msg)).toMatchSnapshot();
     expect(msg.code).toBe('CDK_TOOLKIT_I9500');
   });
 
   test('error-diagnosing', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'error-diagnosing',
       message: 'Something went wrong',
     }));
@@ -49,7 +49,7 @@ describe('hostMessageFromDiagnosis', () => {
   });
 
   test('deployment failure with resource errors', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
       problems: [
@@ -62,7 +62,7 @@ describe('hostMessageFromDiagnosis', () => {
   });
 
   test('deployment failure with additional diagnostic context', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'CREATE_FAILED', statusReason: 'Resource creation failed' },
       problems: [
@@ -93,13 +93,13 @@ describe('hostMessageFromDiagnosis', () => {
     expect(msg.message).toContain('Task stopped: CannotPullContainerError: image not found');
     expect(msg.message).toContain('Tasks: https://us-east-1.console.aws.amazon.com/ecs/v2/clusters/c/services/s/tasks');
     expect(msg.message).toContain('No CloudWatch Logs found.');
-    // ...but the structured `source` identifiers must NOT be rendered as headers.
-    expect(msg.message).not.toContain('ECS Stopped Tasks');
-    expect(msg.message).not.toContain('CloudWatch Logs:');
+    // ...under their source as a header.
+    expect(msg.message).toContain('ECS Stopped Tasks:');
+    expect(msg.message).toContain('CloudWatch Logs:');
   });
 
   test('deployment failure without resource errors', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
       problems: [],
@@ -108,7 +108,7 @@ describe('hostMessageFromDiagnosis', () => {
   });
 
   test('change set failure with resource errors', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'change-set', changeSetName: 'cdk-deploy-cs', changeSetStatus: 'FAILED', statusReason: 'Template error' },
       problems: [
@@ -154,7 +154,7 @@ describe('hostMessageFromDiagnosis', () => {
     } satisfies StackDiagnosis;
 
     // THEN
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', diagnosis));
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', diagnosis));
     // Want to see both errors represented in the output
     expect(msg.message).toMatchSnapshot();
     expect(msg.message).toContain('[PolicyDocument]');
@@ -162,7 +162,7 @@ describe('hostMessageFromDiagnosis', () => {
   });
 
   test('change set failure without resource errors', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'change-set', changeSetName: 'cdk-deploy-cs', changeSetStatus: 'FAILED', statusReason: 'Template format error' },
       problems: [],
@@ -170,10 +170,8 @@ describe('hostMessageFromDiagnosis', () => {
     expect(redactTime(msg)).toMatchSnapshot();
   });
 
-  test('early validation failure renders the caption only', () => {
-    // GIVEN - early validation findings go out separately as a validation report, so repeating
-    // them here would print every one of them twice
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+  test('early validation failure renders its findings and warnings', () => {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'early-validation', changeSetName: 'cdk-deploy-cs' },
       problems: [
@@ -183,12 +181,12 @@ describe('hostMessageFromDiagnosis', () => {
     }));
 
     expect(redactTime(msg)).toMatchSnapshot();
-    expect(msg.message).not.toContain('Resource already exists');
-    expect(msg.message).not.toContain('Bucket name may already be taken');
+    expect(msg.message).toContain('Resource already exists');
+    expect(msg.message).toContain('Bucket name may already be taken');
   });
 
   test('resource error with source trace', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'failed' },
       problems: [
@@ -206,7 +204,7 @@ describe('hostMessageFromDiagnosis', () => {
   });
 
   test('resource error in nested stack without source trace', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'failed' },
       problems: [
@@ -221,18 +219,18 @@ describe('hostMessageFromDiagnosis', () => {
     expect(redactTime(msg)).toMatchSnapshot();
   });
 
-  test('warnings are not rendered for a healthy stack', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+  test('warnings are rendered for a healthy stack', () => {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'no-problem',
       warnings: [tracedError({ message: 'Bucket name may already be taken' })],
     }));
 
     expect(msg.code).toBe('CDK_TOOLKIT_I9500');
-    expect(msg.message).not.toContain('Bucket name may already be taken');
+    expect(msg.message).toContain('Bucket name may already be taken');
   });
 
-  test('warnings are not rendered among the problems of a failed stack', () => {
-    const msg = hostMessageFromDiagnosis(diagnosedStack('MyStack', {
+  test('warnings are rendered among the problems of a failed stack', () => {
+    const msg = diagnoseHostMessageFromDiagnosis(diagnosedStack('MyStack', {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'Resource update failed' },
       problems: [tracedError({ message: 'Required property [PolicyDocument] not found' })],
@@ -241,7 +239,7 @@ describe('hostMessageFromDiagnosis', () => {
 
     expect(msg.code).toBe('CDK_TOOLKIT_E9500');
     expect(msg.message).toContain('Required property [PolicyDocument] not found');
-    expect(msg.message).not.toContain('Bucket name may already be taken');
+    expect(msg.message).toContain('Bucket name may already be taken');
   });
 });
 
@@ -314,14 +312,14 @@ describe('StackDiagnosis.hasIssuesToReport', () => {
 
 describe('StackDiagnosis.throwOnError', () => {
   test('does not throw for no-problem', () => {
-    expect(() => toDiagnosis({ type: 'no-problem' }).throwOnError()).not.toThrow();
+    expect(() => toDiagnosis({ type: 'no-problem' }).throwOnError('summary')).not.toThrow();
   });
 
   test('throws DeploymentError for error-diagnosing', () => {
     expect(() => toDiagnosis({
       type: 'error-diagnosing',
       message: 'Could not diagnose',
-    }).throwOnError()).toThrow(DeploymentError);
+    }).throwOnError('summary')).toThrow(DeploymentError);
   });
 
   test('throws DeploymentError with correct error code for deployment failure', () => {
@@ -329,7 +327,7 @@ describe('StackDiagnosis.throwOnError', () => {
       type: 'problem',
       detectedBy: { type: 'deployment', stackStatus: 'UPDATE_FAILED', statusReason: 'failed' },
       problems: [tracedError({ errorCode: 'S3:AccessDenied' })],
-    }).throwOnError()).toThrow(expect.objectContaining({
+    }).throwOnError('summary')).toThrow(expect.objectContaining({
       deploymentErrorCode: 'S3:AccessDenied',
     }));
   });
@@ -339,7 +337,7 @@ describe('StackDiagnosis.throwOnError', () => {
       type: 'problem',
       detectedBy: { type: 'change-set', changeSetName: 'cs', changeSetStatus: 'FAILED', statusReason: 'err' },
       problems: [tracedError()],
-    }).throwOnError()).toThrow(expect.objectContaining({
+    }).throwOnError('summary')).toThrow(expect.objectContaining({
       deploymentErrorCode: 'ChangeSetCreationFailed',
     }));
   });
@@ -349,7 +347,7 @@ describe('StackDiagnosis.throwOnError', () => {
       type: 'problem',
       detectedBy: { type: 'early-validation', changeSetName: 'cs' },
       problems: [tracedError()],
-    }).throwOnError()).toThrow(expect.objectContaining({
+    }).throwOnError('summary')).toThrow(expect.objectContaining({
       deploymentErrorCode: 'EarlyValidationFailure',
     }));
   });
@@ -357,7 +355,7 @@ describe('StackDiagnosis.throwOnError', () => {
   test('does not throw for no-problem with warnings', () => {
     const diagnosis = Diagnosis.noProblem([tracedError({ message: 'Bucket name may already be taken' })]);
 
-    expect(() => diagnosis.throwOnError()).not.toThrow();
+    expect(() => diagnosis.throwOnError('summary')).not.toThrow();
   });
 
   test('throws for a problem with warnings, and keeps the warnings out of the error message', () => {
@@ -367,9 +365,9 @@ describe('StackDiagnosis.throwOnError', () => {
       [tracedError({ message: 'Bucket name may already be taken' })],
     );
 
-    expect(() => diagnosis.throwOnError()).toThrow(DeploymentError);
+    expect(() => diagnosis.throwOnError('include-errors')).toThrow(DeploymentError);
     try {
-      diagnosis.throwOnError();
+      diagnosis.throwOnError('include-errors');
     } catch (e: any) {
       expect(e.message).toContain('Required property [PolicyDocument] not found');
       expect(e.message).not.toContain('Bucket name may already be taken');
@@ -377,7 +375,39 @@ describe('StackDiagnosis.throwOnError', () => {
   });
 });
 
+describe('formatDiagnosisReport', () => {
+  const report = { pluginName: 'CloudFormation', conclusion: 'failure' as const, preamble: '❌ Stack MyStack: failed', violations: [] };
+
+  test('drops the plugin name from the preamble', () => {
+    expect(formatDiagnosisReport('/', report)).toEqual('❌ Stack MyStack: failed');
+  });
+
+  test('drops the plugin name from the preamble when it is colored', () => {
+    const env = { ...process.env };
+    const tty = [process.stdout.isTTY, process.stderr.isTTY];
+    delete process.env.FORCE_COLOR;
+    delete process.env.NO_COLOR;
+    process.stdout.isTTY = process.stderr.isTTY = true;
+    try {
+      expect(formatDiagnosisReport('/', report)).toEqual('❌ Stack MyStack: failed');
+    } finally {
+      process.env = env;
+      [process.stdout.isTTY, process.stderr.isTTY] = tty;
+    }
+  });
+
+  test('leaves a report without a preamble alone', () => {
+    expect(formatDiagnosisReport('/', { ...report, preamble: undefined })).toEqual('');
+  });
+});
+
 function redactTime<A extends ActionLessMessage<any>>(msg: A): A {
   (msg as any).time = new Date(0);
   return msg;
+}
+
+function diagnoseHostMessageFromDiagnosis(
+  diagnosis: DiagnosedStack,
+): any {
+  return _diagnoseHostMessageFromDiagnosis(diagnosis, '/');
 }

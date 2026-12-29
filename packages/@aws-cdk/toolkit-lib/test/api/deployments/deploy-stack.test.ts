@@ -1502,7 +1502,7 @@ describe('import-existing-resources', () => {
     } as CreateChangeSetCommandInput);
   });
 
-  test('enhances error message with construct paths when changeset fails', async () => {
+  test('reports construct paths when changeset fails on import', async () => {
     // GIVE
     const stack = testStack({
       stackName: 'import-error-stack',
@@ -1539,20 +1539,13 @@ describe('import-existing-resources', () => {
           importExistingResources: true,
         },
       }),
-    ).rejects.toMatchInlineSnapshot(`
-      [DeploymentError: Failed to create change set cdk-deploy-change-set:
-      import-error-stack/Dashboards/MyRole/Resource  (DashboardsMyRoleABC123)
-        Automatic import of existing resource DashboardsMyRoleABC123 ({RoleName=CloudWatchDashboards}) needs a DeletionPolicy of
-        'Retain' or 'RetainExceptOnCreate'. Set the removal policy to 'RemovalPolicy.RETAIN' or
-        'RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE' (See
-        https://docs.aws.amazon.com/cdk/v2/guide/resources.html#resources-removal)
+    ).rejects.toThrow(/Failed to create change set cdk-deploy-change-set/);
 
-      import-error-stack/MyService/AnotherResource/Resource  (AnotherResourceABC123)
-        Automatic import of existing resource AnotherResourceABC123 ({BucketName=my-bucket}) needs a DeletionPolicy of 'Retain'
-        or 'RetainExceptOnCreate'. Set the removal policy to 'RemovalPolicy.RETAIN' or
-        'RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE' (See
-        https://docs.aws.amazon.com/cdk/v2/guide/resources.html#resources-removal)]
-    `);
+    // The details go out in the validation report, located by construct path
+    const report = ioHost.notifySpy.mock.calls.map(([m]) => m).find((m) => m.code === 'CDK_TOOLKIT_E9600');
+    expect(report?.message).toContain('import-error-stack/Dashboards/MyRole/Resource');
+    expect(report?.message).toContain('import-error-stack/MyService/AnotherResource/Resource');
+    expect(report?.message).toContain("Set the removal policy to 'RemovalPolicy.RETAIN'");
   });
 
   test('falls back to logical ID when no construct path metadata exists', async () => {

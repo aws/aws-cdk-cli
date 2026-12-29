@@ -655,7 +655,6 @@ class FullCloudFormationDeployment {
       templates: await this.changeSetTemplates(),
     }).reportAndPossiblyThrow({
       diagnoser: this.diagnoser,
-      stackArtifact: this.stackArtifact,
     });
   }
 
@@ -824,7 +823,7 @@ class FullCloudFormationDeployment {
     const diagnosis = await this.diagnoser.diagnoseFromErrorCollection(errors, deployedState, true, {
       rollbackEnabled: this.options.rollback !== false,
     });
-    diagnosis.throwOnError();
+    diagnosis.throwOnError('include-errors');
   }
 
   /**

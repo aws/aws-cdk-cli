@@ -1,4 +1,5 @@
 import type { Stats } from 'fs';
+import * as path from 'path';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 import picomatch = require('picomatch');
 
@@ -73,6 +74,20 @@ function directoryPrefixGlobs(pattern: string): string[] {
 }
 
 /**
+ * Returns the directories that chokidar has to start from to discover all files a pattern can match.
+ *
+ * That's the root directory, and every parent directory that a pattern like `../shared/**` starts in.
+ * The matcher from `createIgnoreMatcher()` prunes everything in these directories that isn't included.
+ *
+ * @param patterns - The patterns, relative to the root directory
+ * @returns The directories relative to the root directory, from the innermost to the outermost
+ */
+export function watchDirectories(patterns: string[]): string[] {
+  const parents = patterns.flatMap((pattern) => pattern.match(/^\.\.(\/\.\.)*(?![^/])/)?.[0] ?? []);
+  return [...new Set(['.', ...parents])].sort();
+}
+
+/**
  * Creates a function that returns true if a path should be ignored by chokidar.
  *
  * The function is used as chokidar v4's `ignored` callback, which is consulted
@@ -101,6 +116,15 @@ export function createIgnoreMatcher(options: GlobMatcherOptions): (filePath: str
   const excludePatterns = (options.exclude ?? []).map(normalizePattern);
   const rootDir = options.rootDir ? options.rootDir.replace(/\\/g, '/').replace(/\/+$/, '') : undefined;
 
+  // The directories that patterns start in. A path can have a name relative to each of them:
+  // if the root directory is '/project/infra', '../**' has to match its files 'src/a.ts' as '../infra/src/a.ts'.
+  const startDirs = rootDir
+    ? watchDirectories([...includePatterns, ...excludePatterns]).map((dir) => ({
+      prefix: dir === '.' ? '' : `${dir}/`,
+      absolute: path.posix.join(rootDir, dir).replace(/\/+$/, ''),
+    }))
+    : [];
+
   // Compile patterns into matchers for better performance
   const picomatchOptions: picomatch.PicomatchOptions = {
     dot: true, // Match dotfiles when pattern explicitly includes them
@@ -113,25 +137,30 @@ export function createIgnoreMatcher(options: GlobMatcherOptions): (filePath: str
   const excludeMatcher = excludePatterns.length > 0
     ? picomatch(excludePatterns, picomatchOptions)
     : () => false;
+  // '**' doesn't match '..'. To apply excludes like '**/node_modules/**' outside of the root directory
+  // as well, they are matched without the leading '../'.
+  const excludeAnywhereMatcher = picomatch(excludePatterns.filter((pattern) => pattern.startsWith('**/')), picomatchOptions);
 
   return (filePath: string, stats?: Stats): boolean => {
     // Normalize path separators for cross-platform compatibility
-    let normalizedPath = filePath.replace(/\\/g, '/');
+    const normalizedPath = filePath.replace(/\\/g, '/');
+
+    // The root directory itself or one of its parents - don't ignore it
+    if (rootDir && `${rootDir}/`.startsWith(`${normalizedPath}/`)) {
+      return false;
+    }
 
     // If rootDir is provided and the path appears to be absolute, make it relative
     // This is necessary because chokidar v4 passes absolute paths to the
     // ignored callback even when a cwd is specified
-    if (rootDir) {
-      if (normalizedPath.startsWith(rootDir + '/')) {
-        normalizedPath = normalizedPath.slice(rootDir.length + 1);
-      } else if (normalizedPath === rootDir) {
-        // The root directory itself - don't ignore it
-        return false;
-      }
-    }
+    const relativePaths = startDirs
+      .filter(({ absolute }) => normalizedPath.startsWith(`${absolute}/`))
+      .map(({ prefix, absolute }) => prefix + normalizedPath.slice(absolute.length + 1));
+    const names = relativePaths.length > 0 ? relativePaths : [normalizedPath];
+    const matches = (matcher: (name: string) => boolean) => names.some((name) => matcher(name));
 
     // Excludes always take precedence, for both files and directories.
-    if (excludeMatcher(normalizedPath)) {
+    if (matches(excludeMatcher) || excludeAnywhereMatcher(names[0].replace(/^(\.\.\/)+/, ''))) {
       return true; // Ignore: matches exclude
     }
 
@@ -140,17 +169,17 @@ export function createIgnoreMatcher(options: GlobMatcherOptions): (filePath: str
     // never pruned merely for failing the file-level include filter (it can't
     // match a pattern like 'src/**\/*.ts'), which would drop the entire subtree.
     if (stats?.isDirectory()) {
-      return !directoryMatcher(normalizedPath);
+      return !matches(directoryMatcher);
     }
 
     // Files must match an include pattern.
     if (stats?.isFile()) {
-      return !includeMatcher(normalizedPath);
+      return !matches(includeMatcher);
     }
 
     // No stats available: chokidar consults the callback both with and without
     // stats during traversal. Keep the path if it matches a file include
     // pattern, or if it could be an ancestor directory of an included file.
-    return !(includeMatcher(normalizedPath) || directoryMatcher(normalizedPath));
+    return !(matches(includeMatcher) || matches(directoryMatcher));
   };
 }

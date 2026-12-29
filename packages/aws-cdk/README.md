@@ -1005,6 +1005,7 @@ To end a `cdk watch` session, interrupt the process by pressing Ctrl+C.
 What files are observed is determined by the `"watch"` setting in your `cdk.json` file.
 It has two sub-keys, `"include"` and `"exclude"`, each of which can be either a single string, or an array of strings.
 Each entry is interpreted as a path relative to the location of the `cdk.json` file.
+To observe files outside of that directory, start the entry with `../`, for example `../shared/**`.
 Globs, both `*` and `**`, are allowed to be used.
 Example:
 

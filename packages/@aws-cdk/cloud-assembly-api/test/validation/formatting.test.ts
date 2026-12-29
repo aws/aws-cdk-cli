@@ -1,5 +1,6 @@
 import type { PluginReportJson } from '@aws-cdk/cloud-assembly-schema';
 import { relativeFileLocationRenderer, stripAnsi, ValidationReportFormatter } from '../../lib/validation/formatting';
+import { UNSUPPRESSIBLE_RULE_METADATA_KEY } from '../../lib/validation/parsing';
 
 test('renders multiple source locations capped at 5', () => {
   const output = defaultFormatValidateReports([
@@ -80,16 +81,17 @@ ERROR Test violation (test-plugin)
 `);
 });
 
-test('CloudFormation warnings are acknowledged with a flag instead of a rule name', () => {
+test('unsuppressible warnings show the rule instead of an acknowledgement', () => {
   const output = defaultFormatValidateReports([
     {
-      conclusion: 'failure',
+      conclusion: 'success',
       pluginName: 'CloudFormation',
       violations: [
         {
           severity: 'warning',
           description: 'Test violation',
           ruleName: 'NAME_CONFLICT_VALIDATION_ERROR',
+          ruleMetadata: { [UNSUPPRESSIBLE_RULE_METADATA_KEY]: 'true' },
           violatingConstructs: [
             {
               constructPath: 'Stack/MyConstruct',
@@ -107,8 +109,19 @@ test('CloudFormation warnings are acknowledged with a flag instead of a rule nam
 "src/file1.ts:10:20
 WARNING Test violation (CloudFormation)
    Stack/MyConstruct
-   Acknowledge all CloudFormation warnings with '--no-online-warnings'"
+   Rule CloudFormation::NAME_CONFLICT_VALIDATION_ERROR"
 `);
+});
+
+test('renders plugin preamble', () => {
+  const output = defaultFormatValidateReports([{
+    conclusion: 'success',
+    pluginName: 'Some Plugin',
+    preamble: 'OMG there are warnings',
+    violations: [],
+  }]);
+
+  expect(stripAnsi(output)).toEqual('Some Plugin: OMG there are warnings');
 });
 
 function defaultFormatValidateReports(reports: PluginReportJson[]): string {

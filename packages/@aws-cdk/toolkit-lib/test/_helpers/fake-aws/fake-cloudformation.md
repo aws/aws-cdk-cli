@@ -207,7 +207,9 @@ and `GetTemplate` (when the `ChangeSetName` parameter is used).
    `ChangeSetName`, or `StackName` + `OperationId`. Any other combination
    throws `ValidationError`.
 2. With `ChangeSetName`, returns `OperationEvents` containing early validation
-   errors that were primed on the change set via `overrideEarlyValidationErrors`.
+   errors that were primed on the change set via `overrideEarlyValidationErrors`
+   (with `ValidationFailureMode: FAIL`), and warnings primed via
+   `overrideEarlyValidationWarnings` (with `ValidationFailureMode: WARN`).
 3. With `StackName` + `OperationId`, returns the events in the stack's
    `operationEvents` array (set it directly on `accessStack(name)`) that have
    the given `OperationId`. This models a stack operation that failed validation.
@@ -263,4 +265,8 @@ The fake exposes:
   fails with `AWS::EarlyValidation` status and the given errors are stored
   on the change set. These errors are returned by `DescribeEvents` when
   queried with `ChangeSetName` + `Filters.FailedEvents=true`. Auto-clears
+  after use.
+- `overrideEarlyValidationWarnings`: if set, the next `createChangeSet` call
+  succeeds as usual, but the given validations are stored on the change set as
+  warnings, returned by `DescribeEvents` like the errors above. Auto-clears
   after use.

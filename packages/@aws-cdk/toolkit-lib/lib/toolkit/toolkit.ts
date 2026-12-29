@@ -83,7 +83,7 @@ import { CloudAssemblySourceBuilder } from '../api/cloud-assembly/source-builder
 import { combineConclusions, type StackCollection } from '../api/cloud-assembly/stack-collection';
 import { Deployments } from '../api/deployments';
 import { createValidationChangeSet } from '../api/deployments/cfn-api';
-import { hostMessageFromDiagnosis, policyViolationFromEarlyValidation } from '../api/diagnosing/diagnosis-formatting';
+import { diagnoseHostMessageFromDiagnosis, violationReportFromDiagnosis } from '../api/diagnosing/diagnosis-formatting';
 import { CloudFormationStackDiagnoser } from '../api/diagnosing/stack-diagnoser';
 import { ChangeAllowance, DiffFormatter, findDestructiveChanges, parseAllowChange } from '../api/diff';
 import { detectStackDrift } from '../api/drift';
@@ -109,14 +109,14 @@ import { ResourceMigrator } from '../api/resource-import';
 import { StackArtifactSourceTracer } from '../api/source-tracing/private/stack-source-tracing';
 import { tagsForStack } from '../api/tags/private';
 import { DEFAULT_TOOLKIT_STACK_NAME } from '../api/toolkit-info';
-import { hostMessageFromValidation } from '../api/validate/validate-formatting';
+import { formatValidateResult } from '../api/validate/validate-formatting';
 import type { AssetBuildNode, AssetPublishNode, Concurrency, StackNode } from '../api/work-graph';
 import { WorkGraph, WorkGraphBuilder, buildDestroyWorkGraph } from '../api/work-graph';
 import type { AssemblyData, RefactorResult, StackDetails, SuccessfulDeployStackResult } from '../payloads';
 import { PermissionChangeType } from '../payloads';
 import { formatErrorMessage, formatExpressStabilizationWarning, formatTime, obscureTemplate, serializeStructure, toCloudFormationRollbackConfiguration, validateSnsTopicArn } from '../util';
 import { pLimit } from '../util/concurrency';
-import { createIgnoreMatcher } from '../util/glob-matcher';
+import { createIgnoreMatcher, watchDirectories } from '../util/glob-matcher';
 import { promiseWithResolvers } from '../util/promises';
 
 export interface ToolkitOptions {
@@ -414,7 +414,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
     await using assembly = new AsyncDisposableBox(await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort));
     await this._synth(assembly.value, options);
-    return new CachedCloudAssembly(assembly.take());
+    return new CachedCloudAssembly(assembly.take(), { projectRoot: cx.projectRoot });
   }
 
   /**
@@ -428,7 +428,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const autoValidateStacks = options.validateStacks ? [assembly.selectStacksForValidation()] : [];
 
     const allStacksToValidate = stacks.concat(...autoValidateStacks);
-    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     // if we have a single stack, print it to STDOUT
     const message = `Successfully synthesized to ${chalk.blue(path.resolve(stacks.assembly.directory))}`;
@@ -613,7 +613,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     await using assembly = await synthAndMeasure(ioHelper, cx, selectStacks, options.abort);
 
     const stackCollection = await assembly.selectStacks(selectStacks);
-    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, cx.projectRoot ?? process.cwd());
 
     if (stackCollection.stackCount === 0) {
       await ioHelper.notify(IO.CDK_TOOLKIT_E5001.msg('No stacks selected'));
@@ -726,6 +726,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         topLevelStackHierarchicalId: stack.hierarchicalId,
         additionalExplorationSdkProvider: () => Promise.resolve(stackEnv.sdk),
         fetchHookFailureDetails: true,
+        includeWarnings: true,
       });
       const diagnosis = await diagnoser.diagnoseFromFresh(stack.stackName);
 
@@ -735,17 +736,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         result: diagnosis.result,
       };
 
-      // FIXME: Non-early validation problems are reported below in `hostMessageFromDiagnosis`.
-      // For early validation, that will only print a summarized error, and not the details,
-      // which we print here.
-      // TODO: Combine those two, because this is silly.
-      if (ret.result.type === 'problem' && ret.result.detectedBy.type === 'early-validation') {
-        await createAndPrintValidationReport(ret.result, stack, ioHelper, false);
-      }
-
       await this.ioHost.notify({
         action: 'diagnose',
-        ...hostMessageFromDiagnosis(ret),
+        ...diagnoseHostMessageFromDiagnosis(ret, cx.projectRoot ?? process.cwd()),
       });
 
       return ret;
@@ -779,16 +772,18 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const reports = await stacks.unifiedValidationReport();
 
     // Online validation: submit templates to CloudFormation for early validation
+    let hasOnlineWarnings = false;
     if (options.online ?? true) {
       const deployments = await this.deploymentsForAction('validate');
 
       const onlineReport = await this.validateOnline(ioHelper, stacks, deployments, options);
       if (onlineReport) {
         reports.push(onlineReport);
+        hasOnlineWarnings = onlineReport.violations.some((v) => v.severity === 'warning');
       }
     }
 
-    const hasAnyViolations = reports.some(report => report.violations && report.violations.length > 0);
+    const hasAnythingToReport = reports.some(report => (report.violations && report.violations.length > 0) || report.preamble);
 
     const result: ValidateResult = {
       conclusion: combineConclusions(reports),
@@ -796,10 +791,13 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       pluginReports: reports,
     };
 
-    if (!hasAnyViolations) {
+    if (!hasAnythingToReport) {
       await ioHelper.notify(IO.CDK_TOOLKIT_I9600.msg('Validation did not find any problems.', result));
     } else {
-      await ioHelper.notify(hostMessageFromValidation(process.cwd(), result));
+      const projectRoot = assembly.projectRoot ?? process.cwd();
+      // CloudFormation warnings can't be acknowledged one by one, only all of them at once
+      const hint = hasOnlineWarnings ? ["Acknowledge all CloudFormation warnings with '--no-online-warnings'"] : [];
+      await ioHelper.notify(IO.CDK_TOOLKIT_E9600.msg([formatValidateResult(projectRoot, result), ...hint].join('\n\n'), result));
     }
 
     return result;
@@ -811,8 +809,8 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     deployments: Deployments,
     validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
-    const violations: PluginReportJson['violations'] = [];
-    let fatalViolations = false;
+    const reports: PluginReportJson[] = [];
+    const preambles: string[] = [];
 
     for (const stack of stacks.stackArtifacts) {
       try {
@@ -822,28 +820,27 @@ export class Toolkit extends CloudAssemblySourceBuilder {
           parameters: {},
           uuid: randomUUID(),
           failOnError: true,
+          includeWarnings: validateOptions.onlineWarnings ?? true,
         });
 
-        const diagnosis = report.diagnosis.result;
-        if (diagnosis.type === 'problem') {
-          fatalViolations = true;
+        const stackReport = violationReportFromDiagnosis(report.diagnosis.result);
+        reports.push(stackReport);
+        if (stackReport.preamble) {
+          preambles.push(`Stack ${stack.hierarchicalId}: ${stackReport.preamble}`);
         }
-
-        violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { displayOnlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
         await ioHelper.notify(IO.CDK_TOOLKIT_W9602.msg(`Online validation could not be completed for stack '${stack.hierarchicalId}': ${e.message}`));
       }
     }
 
-    if (violations.length === 0) {
-      return undefined;
-    }
-
-    return {
+    const mergedReport: PluginReportJson = {
       pluginName: 'CloudFormation',
-      conclusion: fatalViolations ? 'failure' : 'success',
-      violations,
+      violations: reports.flatMap(report => report.violations ?? []),
+      conclusion: reports.some(report => report.conclusion === 'failure') ? 'failure' : 'success',
+      ...(preambles.length > 0 ? { preamble: preambles.join('\n') } : {}),
     };
+
+    return mergedReport.violations.length > 0 || mergedReport.preamble ? mergedReport : undefined;
   }
 
   /**
@@ -868,7 +865,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const selectStacks = stacksOpt(options);
     const allowChange = options.allowChange ? new ChangeAllowance(options.allowChange) : undefined;
     const stackCollection = await assembly.selectStacks(selectStacks);
-    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, process.cwd());
 
     const ret: DeployResult = {
       stacks: [],
@@ -1396,12 +1393,16 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       watchIncludes.push('**');
     }
 
+    // Usually only the rootDir, unless patterns like '../shared/**' include files outside of it
+    const watchedDirs = watchDirectories(watchIncludes);
+
     // For the "exclude" setting, the behavior is to add some default excludes in addition to
     // patterns specified by the user sensible default patterns:
     const watchExcludes = fileOptions.exclude ?? [...WATCH_EXCLUDE_DEFAULTS];
-    // 1. The CDK output directory, if it is under the rootDir
-    const relativeOutDir = path.relative(rootDir, assemblyOutDir);
-    if (Boolean(relativeOutDir && !relativeOutDir.startsWith('..' + path.sep) && !path.isAbsolute(relativeOutDir))) {
+    // 1. The CDK output directory, if it is under the rootDir or files outside of the rootDir are watched
+    const relativeOutDir = path.relative(rootDir, assemblyOutDir).replace(/\\/g, '/');
+    const canBeWatched = !relativeOutDir.startsWith('../') || watchedDirs.length > 1;
+    if (Boolean(relativeOutDir && canBeWatched && !path.isAbsolute(relativeOutDir))) {
       watchExcludes.push(`${relativeOutDir}/**`);
     }
     // 2. Any file whose name starts with a dot.
@@ -1497,7 +1498,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     });
 
     const watcher = chokidar
-      .watch('.', {
+      .watch(watchedDirs, {
         ignored: shouldIgnore,
         cwd: rootDir,
       })
@@ -1577,7 +1578,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const ioHelper = asIoHelper(this.ioHost, action);
 
     const stacks = await assembly.selectStacks(selectStacks);
-    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     const ret: RollbackResult = {
       stacks: [],
