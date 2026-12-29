@@ -4,6 +4,7 @@ import type {
   StackResourceSummary,
 } from '@aws-sdk/client-cloudformation';
 import {
+  ListExportsCommand,
   ListStackResourcesCommand,
   StackStatus,
 } from '@aws-sdk/client-cloudformation';
@@ -122,6 +123,109 @@ test('add log groups from lambda function when using custom LoggingConfig using 
     },
   });
   pushStackResourceSummaries(stackSummaryOf('Func', 'AWS::Lambda::Function', 'my-function'));
+
+  // WHEN
+  const result = await findCloudWatchLogGroups(logsMockSdkProvider, ioHelper, cdkStackArtifact);
+
+  // THEN
+  expect(result.logGroupNames).toEqual(['/this/custom/my-custom-log-group']);
+});
+
+test.each([
+  ['Fn::Join', { 'Fn::Join': ['', ['/this/', { Ref: 'AWS::Region' }, '/my-custom-log-group']] }],
+  ['Fn::Sub', { 'Fn::Sub': '/this/${AWS::Region}/my-custom-log-group' }],
+])('add log groups from lambda function when the name of the referenced log group uses %s', async (_, logGroupName) => {
+  // GIVEN
+  const cdkStackArtifact = cdkStackArtifactOf({
+    template: {
+      Resources: {
+        MyCustomLogGroupLogicalId: {
+          Type: 'AWS::Logs::LogGroup',
+          Properties: {
+            LogGroupName: logGroupName,
+          },
+        },
+        Func: lambdaFunctionLoggingTo({ Ref: 'MyCustomLogGroupLogicalId' }),
+      },
+    },
+  });
+  pushStackResourceSummaries(stackSummaryOf('Func', 'AWS::Lambda::Function', 'my-function'));
+
+  // WHEN
+  const result = await findCloudWatchLogGroups(logsMockSdkProvider, ioHelper, cdkStackArtifact);
+
+  // THEN
+  expect(result.logGroupNames).toEqual(['/this/here/my-custom-log-group']);
+});
+
+test('add log groups from lambda function when the name of the referenced log group depends on a parameter', async () => {
+  // GIVEN
+  const cdkStackArtifact = cdkStackArtifactOf({
+    template: {
+      Parameters: {
+        Name: {
+          Type: 'AWS::SSM::Parameter::Value<String>',
+          Default: '/parameter/with/the/name',
+        },
+      },
+      Resources: {
+        MyCustomLogGroupLogicalId: {
+          Type: 'AWS::Logs::LogGroup',
+          Properties: {
+            LogGroupName: { Ref: 'Name' },
+          },
+        },
+        Func: lambdaFunctionLoggingTo({ Ref: 'MyCustomLogGroupLogicalId' }),
+      },
+    },
+  });
+  pushStackResourceSummaries(stackSummaryOf('MyCustomLogGroupLogicalId', 'AWS::Logs::LogGroup', '/this/custom/my-custom-log-group'));
+  pushStackResourceSummaries(stackSummaryOf('Func', 'AWS::Lambda::Function', 'my-function'));
+
+  // WHEN
+  const result = await findCloudWatchLogGroups(logsMockSdkProvider, ioHelper, cdkStackArtifact);
+
+  // THEN
+  expect(new Set(result.logGroupNames)).toEqual(new Set(['/this/custom/my-custom-log-group']));
+});
+
+test.each([
+  ['a name with tokens', { 'Fn::Join': ['', ['/this/', { Ref: 'AWS::Region' }, '/my-custom-log-group']] }, '/this/here/my-custom-log-group'],
+  ['the name exported by another stack', { 'Fn::ImportValue': 'other-stack:LogGroupName' }, '/this/other/my-custom-log-group'],
+  ['the ARN exported by another stack', {
+    'Fn::Select': [6, { 'Fn::Split': [':', { 'Fn::ImportValue': 'other-stack:LogGroupArn' }] }],
+  }, '/this/other/my-custom-log-group'],
+])('add log groups from lambda function when using custom LoggingConfig using %s', async (_, logGroup, expected) => {
+  // GIVEN
+  mockCloudFormationClient.on(ListExportsCommand).resolves({
+    Exports: [
+      { Name: 'other-stack:LogGroupName', Value: '/this/other/my-custom-log-group' },
+      { Name: 'other-stack:LogGroupArn', Value: 'arn:aws:logs:here:123456789012:log-group:/this/other/my-custom-log-group:*' },
+    ],
+  });
+  const cdkStackArtifact = cdkStackArtifactOf({ template: { Resources: { Func: lambdaFunctionLoggingTo(logGroup) } } });
+  pushStackResourceSummaries(stackSummaryOf('Func', 'AWS::Lambda::Function', 'my-function'));
+
+  // WHEN
+  const result = await findCloudWatchLogGroups(logsMockSdkProvider, ioHelper, cdkStackArtifact);
+
+  // THEN
+  expect(result.logGroupNames).toEqual([expected]);
+});
+
+test('a log group that cannot be determined does not hide the other log groups', async () => {
+  // GIVEN
+  mockCloudFormationClient.on(ListExportsCommand).rejects(new Error('not authorized to perform: cloudformation:ListExports'));
+  const cdkStackArtifact = cdkStackArtifactOf({
+    template: {
+      Resources: {
+        Func: lambdaFunctionLoggingTo({ 'Fn::ImportValue': 'other-stack:LogGroupName' }),
+        Func2: lambdaFunctionLoggingTo('/this/custom/my-custom-log-group'),
+      },
+    },
+  });
+  pushStackResourceSummaries(stackSummaryOf('Func', 'AWS::Lambda::Function', 'my-function'));
+  pushStackResourceSummaries(stackSummaryOf('Func2', 'AWS::Lambda::Function', 'my-function2'));
 
   // WHEN
   const result = await findCloudWatchLogGroups(logsMockSdkProvider, ioHelper, cdkStackArtifact);
@@ -356,6 +460,17 @@ function stackSummaryOf(logicalId: string, resourceType: string, physicalResourc
     ResourceType: resourceType,
     ResourceStatus: StackStatus.CREATE_COMPLETE,
     LastUpdatedTimestamp: new Date(),
+  };
+}
+
+function lambdaFunctionLoggingTo(logGroup: any) {
+  return {
+    Type: 'AWS::Lambda::Function',
+    Properties: {
+      LoggingConfig: {
+        LogGroup: logGroup,
+      },
+    },
   };
 }
 

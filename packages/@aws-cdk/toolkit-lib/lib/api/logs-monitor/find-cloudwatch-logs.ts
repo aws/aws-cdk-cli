@@ -54,6 +54,8 @@ export async function findCloudWatchLogGroups(
   const evaluateCfnTemplate = new EvaluateCloudFormationTemplate({
     stackArtifact,
     parameters: {},
+    // The deployed values of the parameters are not looked up, and their defaults can be different
+    unavailableParameters: Object.keys(stackArtifact.template.Parameters ?? {}),
     account: resolvedEnv.account,
     region: resolvedEnv.region,
     partition: (await sdk.currentAccount()).partition,
@@ -61,7 +63,7 @@ export async function findCloudWatchLogGroups(
   });
 
   const stackResources = await listStackResources.listStackResources();
-  const logGroupNames = findAllLogGroupNames(stackResources, evaluateCfnTemplate);
+  const logGroupNames = await findAllLogGroupNames(stackResources, evaluateCfnTemplate, ioHelper);
 
   return {
     env: resolvedEnv,
@@ -87,10 +89,10 @@ function isReferencedFromIgnoredResource(
 type CloudWatchLogsResolver = (
   resource: StackResourceSummary,
   evaluateCfnTemplate: EvaluateCloudFormationTemplate,
-) => string | undefined;
+) => Promise<string | undefined>;
 
 const cloudWatchLogsResolvers: Record<string, CloudWatchLogsResolver> = {
-  'AWS::Logs::LogGroup': (resource, evaluateCfnTemplate) => {
+  'AWS::Logs::LogGroup': async (resource, evaluateCfnTemplate) => {
     if (isReferencedFromIgnoredResource(resource, evaluateCfnTemplate)) {
       return undefined;
     }
@@ -100,23 +102,20 @@ const cloudWatchLogsResolvers: Record<string, CloudWatchLogsResolver> = {
   // Resource types that will create a CloudWatch log group with a specific name if one is not provided.
   // The keys are CFN resource types, and the values are the name of the physical name property of that resource
   // and the service name that is used in the automatically created CloudWatch log group.
-  'AWS::Lambda::Function': (resource, evaluateCfnTemplate) => {
-    const loggingConfig = evaluateCfnTemplate.getResourceProperty(resource.LogicalResourceId!, 'LoggingConfig');
-    if (loggingConfig?.LogGroup) {
-      // if LogGroup is a string then use it as the LogGroupName as it is referred by LogGroup.fromLogGroupArn in CDK
-      if (typeof loggingConfig.LogGroup === 'string') {
-        return loggingConfig.LogGroup;
-      }
-
-      // if { Ref: '...' } is used then try to resolve the LogGroupName from the referenced resource in the template
-      if (typeof loggingConfig.LogGroup === 'object') {
-        if (loggingConfig.LogGroup.Ref) {
-          return evaluateCfnTemplate.getResourceProperty(loggingConfig.LogGroup.Ref, 'LogGroupName');
-        }
-      }
+  'AWS::Lambda::Function': async (resource, evaluateCfnTemplate) => {
+    const logGroup = evaluateCfnTemplate.getResourceProperty(resource.LogicalResourceId!, 'LoggingConfig')?.LogGroup;
+    if (!logGroup) {
+      return `/aws/lambda/${resource.PhysicalResourceId}`;
     }
 
-    return `/aws/lambda/${resource.PhysicalResourceId}`;
+    // if { Ref: '...' } is used then try to resolve the LogGroupName from the referenced resource in the template
+    if (logGroup.Ref) {
+      const nameInTemplate = evaluateCfnTemplate.getResourceProperty(logGroup.Ref, 'LogGroupName');
+      return evaluateCfnTemplate.establishResourcePhysicalName(logGroup.Ref, nameInTemplate);
+    }
+
+    // a string or an expression, as it is referred by LogGroup.fromLogGroupArn in CDK or exported by another stack
+    return evaluateCfnTemplate.evaluateCfnExpression(logGroup);
   },
 };
 
@@ -125,18 +124,24 @@ const cloudWatchLogsResolvers: Record<string, CloudWatchLogsResolver> = {
  * This will find both explicitly created Log Groups (excluding those associated with ignored resources)
  * and Log Groups created implicitly (i.e. Lambda Functions)
  */
-function findAllLogGroupNames(
+async function findAllLogGroupNames(
   stackResources: StackResourceSummary[],
   evaluateCfnTemplate: EvaluateCloudFormationTemplate,
-): string[] {
+  ioHelper: IoHelper,
+): Promise<string[]> {
   const logGroupNames: string[] = [];
 
   for (const resource of stackResources) {
     const logGroupResolver = cloudWatchLogsResolvers[resource.ResourceType!];
     if (logGroupResolver) {
-      const logGroupName = logGroupResolver(resource, evaluateCfnTemplate);
-      if (logGroupName) {
-        logGroupNames.push(logGroupName);
+      try {
+        const logGroupName = await logGroupResolver(resource, evaluateCfnTemplate);
+        if (logGroupName) {
+          logGroupNames.push(logGroupName);
+        }
+      } catch (e: any) {
+        // An unknown log group must neither fail the deployment nor hide the other log groups
+        await ioHelper.defaults.debug(`Failed to find the log group of ${resource.LogicalResourceId}: ${formatErrorMessage(e)}`);
       }
     }
   }
