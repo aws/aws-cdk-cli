@@ -136,6 +136,10 @@ test('outdir defaults to a temporary directory', () => {
   expect(assembly.outdir.startsWith(path.join(realTmpDir, 'cdk.out'))).toBe(true);
 });
 
+test('empty outdir is rejected', () => {
+  expect(() => new cxapi.CloudAssemblyBuilder('')).toThrow('outdir cannot be an empty string');
+});
+
 test('duplicate missing values with the same key are only reported once', () => {
   const outdir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-assembly-builder-tests'));
   const session = new cxapi.CloudAssemblyBuilder(outdir);
