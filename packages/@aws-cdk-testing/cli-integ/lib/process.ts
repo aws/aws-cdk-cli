@@ -2,13 +2,21 @@
 import type * as child from 'child_process';
 import type { Readable, Writable } from 'stream';
 import { spawn } from 'cross-spawn';
-import * as pty from 'node-pty';
+import type * as pty from 'node-pty';
 import { isWindows } from './platform';
 
 /**
  * IProcess provides an interface to work with a subprocess.
  */
 export interface IProcess {
+
+  /**
+   * The pid of the spawned process, undefined if it failed to start.
+   *
+   * On Windows this can be the pid of the `cmd.exe` that runs the command rather than of the
+   * command itself: always for a TTY, and for commands that are not `.exe`/`.com` files (such as npm `.cmd` shims).
+   */
+  readonly pid?: number;
 
   /**
    * Register a callback to be invoked when a chunk is written to stdout.
@@ -21,9 +29,11 @@ export interface IProcess {
   onStderr(callback: (chunk: Buffer) => void): void;
 
   /**
-   * Register a callback to be invoked when the process exists.
+   * Register a callback to be invoked when the process exits.
+   *
+   * The exit code is null when a signal ended the process; the signal is not reported for a TTY.
    */
-  onExit(callback: (exitCode: number) => void): void;
+  onExit(callback: (exitCode: number | null, signal?: NodeJS.Signals | null) => void): void;
 
   /**
    * Register a callback to be invoked if the process failed to start.
@@ -58,7 +68,9 @@ export class Process {
       args = ['/c', command, ...args];
       command = process.env.ComSpec ?? 'cmd.exe';
     }
-    const ptyProcess = pty.spawn(command, args, {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- loaded here so that importing this module does not need the native module
+    const nodePty: typeof pty = require('node-pty');
+    const ptyProcess = nodePty.spawn(command, args, {
       name: 'xterm-color',
       // Wide enough that no output line ever hits the terminal width: ConPTY
       // (unlike Unix ptys) renders the screen buffer and inserts hard line
@@ -88,6 +100,10 @@ class PtyProcess implements IProcess {
   public constructor(private readonly process: pty.IPty) {
   }
 
+  public get pid() {
+    return this.process.pid;
+  }
+
   public endStdin(_?: number): void {
     // not needed because all streams are the same in tty.
   }
@@ -105,10 +121,8 @@ class PtyProcess implements IProcess {
     throw new Error('Cannot register callback for \'stderr\'. A tty does not have separate output and error channels');
   }
 
-  public onExit(callback: (exitCode: number) => void): void {
-    this.process.onExit((e) => {
-      callback(e.exitCode);
-    });
+  public onExit(callback: (exitCode: number | null, signal?: NodeJS.Signals | null) => void): void {
+    this.process.onExit((e) => callback(e.signal ? null : e.exitCode));
   }
 
   public writeStdin(data: string): void {
@@ -119,6 +133,10 @@ class PtyProcess implements IProcess {
 
 class NonPtyProcess implements IProcess {
   public constructor(private readonly process: child.ChildProcess) {
+  }
+
+  public get pid() {
+    return this.process.pid;
   }
 
   public onError(callback: (error: Error) => void): void {
@@ -135,7 +153,7 @@ class NonPtyProcess implements IProcess {
     this.process.stderr.on('data', callback);
   }
 
-  public onExit(callback: (exitCode: number) => void): void {
+  public onExit(callback: (exitCode: number | null, signal: NodeJS.Signals | null) => void): void {
     this.process.on('close', callback);
   }
 

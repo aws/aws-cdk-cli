@@ -33,6 +33,13 @@ export interface ITestCliSource {
   makeCliAvailable(): Promise<void>;
 
   /**
+   * The absolute directory that holds the CLI's executables, the one `makeCliAvailable` puts on the $PATH
+   *
+   * @default - not known: callers that run the CLI by its path cannot use this source
+   */
+  binDir?(): string;
+
+  /**
    * The CLI version
    */
   requestedVersion(): string;

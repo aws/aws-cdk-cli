@@ -23,6 +23,16 @@ export async function writeFile(filename: string, contents: string) {
   await fs.writeFile(filename, contents, { encoding: 'utf-8' });
 }
 
+/**
+ * Prepare a target dir by replicating a source directory
+ */
+export async function cloneDirectory(source: string, target: string, output?: NodeJS.WritableStream) {
+  output?.write(`Cloning ${source} into ${target}\n`);
+  await fs.promises.rm(target, { recursive: true, force: true });
+  await fs.promises.mkdir(target, { recursive: true });
+  await fs.promises.cp(source, target, { recursive: true });
+}
+
 export async function copyDirectoryContents(dir: string, target: string) {
   for (const file of await fs.readdir(path.join(dir), { encoding: 'utf-8' })) {
     await fs.copyFile(path.join(dir, file), path.join(target, file));

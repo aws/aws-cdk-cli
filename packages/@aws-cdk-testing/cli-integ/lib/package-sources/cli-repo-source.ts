@@ -39,7 +39,11 @@ export class TestCliRepoSource implements ITestCliSource {
   }
 
   public async makeCliAvailable() {
-    addToShellPath(path.resolve(this.cliPath));
+    addToShellPath(this.binDir());
+  }
+
+  public binDir() {
+    return path.resolve(this.cliPath);
   }
 
   public requestedVersion() {
