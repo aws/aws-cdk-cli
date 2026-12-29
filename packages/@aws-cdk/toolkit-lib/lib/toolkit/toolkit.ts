@@ -357,7 +357,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
 
     await using assembly = new AsyncDisposableBox(await synthAndMeasure(ioHelper, cx, stacksOpt(options), options.abort));
     await this._synth(assembly.value, options);
-    return new CachedCloudAssembly(assembly.take());
+    return new CachedCloudAssembly(assembly.take(), { projectRoot: cx.projectRoot });
   }
 
   /**
@@ -371,7 +371,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const autoValidateStacks = options.validateStacks ? [assembly.selectStacksForValidation()] : [];
 
     const allStacksToValidate = stacks.concat(...autoValidateStacks);
-    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await allStacksToValidate.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     // if we have a single stack, print it to STDOUT
     const message = `Successfully synthesized to ${chalk.blue(path.resolve(stacks.assembly.directory))}`;
@@ -556,7 +556,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     await using assembly = await synthAndMeasure(ioHelper, cx, selectStacks, options.abort);
 
     const stackCollection = await assembly.selectStacks(selectStacks);
-    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, cx.projectRoot ?? process.cwd());
 
     if (stackCollection.stackCount === 0) {
       await ioHelper.notify(IO.CDK_TOOLKIT_E5001.msg('No stacks selected'));
@@ -742,7 +742,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     if (!hasAnyViolations) {
       await ioHelper.notify(IO.CDK_TOOLKIT_I9600.msg('Validation did not find any problems.', result));
     } else {
-      await ioHelper.notify(hostMessageFromValidation(process.cwd(), result));
+      await ioHelper.notify(hostMessageFromValidation(assembly.projectRoot ?? process.cwd(), result));
     }
 
     return result;
@@ -811,7 +811,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const selectStacks = stacksOpt(options);
     const allowChange = options.allowChange ? new ChangeAllowance(options.allowChange) : undefined;
     const stackCollection = await assembly.selectStacks(selectStacks);
-    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stackCollection.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, process.cwd());
 
     const ret: DeployResult = {
       stacks: [],
@@ -1524,7 +1524,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     const ioHelper = asIoHelper(this.ioHost, action);
 
     const stacks = await assembly.selectStacks(selectStacks);
-    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper);
+    await stacks.reportValidationFailuresAndThrow(this.assemblyFailureAt, ioHelper, assembly.projectRoot ?? process.cwd());
 
     const ret: RollbackResult = {
       stacks: [],

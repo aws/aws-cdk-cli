@@ -170,6 +170,7 @@ export class StackCollection {
   public async reportValidationFailuresAndThrow(
     failAt: MinimumSeverity,
     ioHelper: IoHelper,
+    projectRoot: string,
   ): Promise<void> {
     const pluginReports = await this.unifiedValidationReport();
     if (pluginReports.length === 0) {
@@ -178,7 +179,7 @@ export class StackCollection {
 
     const conclusion = combineConclusions(pluginReports);
     const result: ValidateResult = { conclusion, pluginReports };
-    await ioHelper.notify(hostMessageFromValidation(process.cwd(), result));
+    await ioHelper.notify(hostMessageFromValidation(projectRoot, result));
 
     switch (failAt) {
       case 'error':

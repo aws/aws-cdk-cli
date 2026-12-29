@@ -59,6 +59,10 @@ export class ContextAwareCloudAssemblySource implements ICloudAssemblySource {
     this.ioHelper = props.services.ioHelper;
   }
 
+  public get projectRoot() {
+    return this.source.projectRoot;
+  }
+
   /**
    * Produce a Cloud Assembly, i.e. a set of stacks
    */
