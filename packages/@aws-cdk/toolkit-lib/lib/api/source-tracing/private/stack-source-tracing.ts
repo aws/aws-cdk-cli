@@ -55,8 +55,7 @@ export class StackArtifactSourceTracer implements ISourceTracer {
     // This can either be a stack or nested stack. If it's a nested stack, trace the resource
     // in the parent stack.
     if (nestedStackLogicalIds.length > 0) {
-      const lastLogicalId = nestedStackLogicalIds.pop()!;
-      return this.traceResource(_stackName, nestedStackLogicalIds, lastLogicalId);
+      return this.traceResource(_stackName, nestedStackLogicalIds.slice(0, -1), nestedStackLogicalIds[nestedStackLogicalIds.length - 1]);
     }
 
     // Must be the root stack
@@ -132,22 +131,30 @@ function resourceMetadata(stack: cxapi.CloudFormationStackArtifact, constructPat
 
 /**
  * Find the stack template given a root stack and a logical ID path into nested stacks
+ *
+ * Returns `undefined` if a nested stack template cannot be found or read: source tracing is best-effort.
  */
 function getStackTemplate(stack: cxapi.CloudFormationStackArtifact, logicalIdPath: readonly string[]): any | undefined {
   let template = stack.template;
+  let templateFile = stack.templateFullPath;
   const segments = [...logicalIdPath];
   while (segments.length > 0) {
     const next = segments.shift()!;
 
     // The nested stack resource has metadata to tell us which (local) file
     // we are looking for: "aws:asset:path".
-    const nextTemplateFile = template.Resources[next]?.Metadata?.[cxapi.ASSET_RESOURCE_METADATA_PATH_KEY];
+    const nextTemplateFile = template?.Resources?.[next]?.Metadata?.[cxapi.ASSET_RESOURCE_METADATA_PATH_KEY];
     if (!nextTemplateFile) {
       return undefined;
     }
 
-    const nextTemplatePath = path.join(path.dirname(stack.templateFullPath), nextTemplateFile);
-    template = JSON.parse(fs.readFileSync(nextTemplatePath, 'utf-8'));
+    // Relative to the template that references it, same as AssemblyIndex in cloud-assembly-api
+    templateFile = path.join(path.dirname(templateFile), nextTemplateFile);
+    try {
+      template = JSON.parse(fs.readFileSync(templateFile, 'utf-8'));
+    } catch {
+      return undefined;
+    }
   }
 
   return template;

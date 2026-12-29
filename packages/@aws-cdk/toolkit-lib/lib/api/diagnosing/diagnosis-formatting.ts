@@ -212,7 +212,7 @@ function locateResourceError(e: TracedResourceError): string {
     return [e.topLevelStackHierarchicalId, ...nestedStackParts, e.logicalId].join('/');
   }
   // No logical ID means we are targeting the stack itself
-  return [e.topLevelStackHierarchicalId, nestedStackParts].join('/');
+  return [e.topLevelStackHierarchicalId, ...nestedStackParts].join('/');
 }
 
 function addendum(sep: string, ...xs: Array<string | undefined>): string {

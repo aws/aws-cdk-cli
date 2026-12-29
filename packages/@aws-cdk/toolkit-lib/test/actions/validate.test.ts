@@ -416,6 +416,24 @@ describe('validate --online', () => {
     }]);
   });
 
+  test('reports a stack that could not be diagnosed', async () => {
+    jest.spyOn(cfnApi, 'createValidationChangeSet').mockResolvedValue({
+      changeSet: { $metadata: {} } as any,
+      diagnosis: Diagnosis.errorDiagnosing('could not read the events'),
+    });
+
+    const cx = await cdkOutFixture(toolkit, 'stack-with-bucket');
+    const result = await toolkit.validate(cx, { online: true });
+
+    expect(result.pluginReports).toEqual([expect.objectContaining({
+      pluginName: 'CloudFormation',
+      preamble: 'Stack Stack1: error diagnosing: could not read the events',
+      violations: [],
+    })]);
+    const message = ioHost.notifySpy.mock.calls.map(([m]) => m).find((m) => m.code === 'CDK_TOOLKIT_E9600')?.message;
+    expect(message).toContain('Stack Stack1: error diagnosing: could not read the events');
+  });
+
   describe('onlineWarnings', () => {
     /**
      * An online diagnosis with one fatal problem and one warning on the same stack.

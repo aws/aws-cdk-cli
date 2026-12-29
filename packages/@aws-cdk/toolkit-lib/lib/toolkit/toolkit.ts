@@ -731,7 +731,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       }
     }
 
-    const hasAnyViolations = reports.some(report => report.violations && report.violations.length > 0);
+    const hasAnythingToReport = reports.some(report => (report.violations && report.violations.length > 0) || report.preamble);
 
     const result: ValidateResult = {
       conclusion: combineConclusions(reports),
@@ -739,7 +739,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       pluginReports: reports,
     };
 
-    if (!hasAnyViolations) {
+    if (!hasAnythingToReport) {
       await ioHelper.notify(IO.CDK_TOOLKIT_I9600.msg('Validation did not find any problems.', result));
     } else {
       await ioHelper.notify(hostMessageFromValidation(assembly.projectRoot ?? process.cwd(), result));
@@ -755,6 +755,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
     validateOptions: ValidateOptions,
   ): Promise<PluginReportJson | undefined> {
     const violations: PluginReportJson['violations'] = [];
+    const preambles: string[] = [];
     let fatalViolations = false;
 
     for (const stack of stacks.stackArtifacts) {
@@ -771,6 +772,9 @@ export class Toolkit extends CloudAssemblySourceBuilder {
         if (diagnosis.type === 'problem') {
           fatalViolations = true;
         }
+        if (diagnosis.type === 'error-diagnosing') {
+          preambles.push(`Stack ${stack.hierarchicalId}: error diagnosing: ${diagnosis.message}`);
+        }
 
         violations.push(...policyViolationFromEarlyValidation(diagnosis, stack, { displayOnlineWarnings: validateOptions.onlineWarnings }));
       } catch (e: any) {
@@ -778,7 +782,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       }
     }
 
-    if (violations.length === 0) {
+    if (violations.length === 0 && preambles.length === 0) {
       return undefined;
     }
 
@@ -786,6 +790,7 @@ export class Toolkit extends CloudAssemblySourceBuilder {
       pluginName: 'CloudFormation',
       conclusion: fatalViolations ? 'failure' : 'success',
       violations,
+      ...(preambles.length > 0 ? { preamble: preambles.join('\n') } : {}),
     };
   }
 
