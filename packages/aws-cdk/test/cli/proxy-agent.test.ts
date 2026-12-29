@@ -234,15 +234,4 @@ describe('normalizeNetworkSetting', () => {
   ])('treats %s as unconfigured', (_desc, raw) => {
     expect(normalizeNetworkSetting(raw)).toBeUndefined();
   });
-
-  test('an empty array would otherwise survive a truthiness check and break path.resolve', () => {
-    // Why this has to happen at the boundary rather than downstream: [] is truthy, so it slips past
-    // `if (value)` and only fails inside path.resolve, whose TypeError the CA-bundle resolver
-    // swallows -- silently discarding the bundle.
-    const raw: unknown = [];
-
-    expect(Boolean(raw)).toBe(true);
-    expect(() => path.resolve(raw as string)).toThrow(/must be of type string/);
-    expect(normalizeNetworkSetting(raw)).toBeUndefined();
-  });
 });

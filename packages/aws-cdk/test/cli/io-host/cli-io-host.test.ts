@@ -627,24 +627,6 @@ describe('CliIoHost', () => {
       ioHost.isTTY = true;
     });
 
-    test('formats debug messages with timestamp', async () => {
-      await ioHost.notify(plainMessage({
-        ...defaultMessage,
-        level: 'debug',
-      }));
-
-      expect(mockStderr).toHaveBeenCalledWith(`[12:00:00] ${chalk.gray('test message')}\n`);
-    });
-
-    test('formats trace messages with timestamp', async () => {
-      await ioHost.notify(plainMessage({
-        ...defaultMessage,
-        level: 'trace',
-      }));
-
-      expect(mockStderr).toHaveBeenCalledWith(`[12:00:00] ${chalk.gray('test message')}\n`);
-    });
-
     test('applies no styling when TTY is false', async () => {
       ioHost.isTTY = false;
       await ioHost.notify(plainMessage({

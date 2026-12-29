@@ -41,44 +41,7 @@ describe('publish-assets', () => {
     jest.restoreAllMocks();
   });
 
-  test('publishes with correct stack selector and force option', async () => {
-    // WHEN
-    await toolkit.publishAssets({
-      stacks: {
-        patterns: ['Stack1'],
-        strategy: StackSelectionStrategy.PATTERN_MATCH,
-        expand: ExpandStackSelection.UPSTREAM,
-      },
-      force: true,
-    });
-
-    // THEN
-    expect((toolkit as any).toolkit.publishAssets).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        stacks: expect.objectContaining({
-          patterns: ['Stack1'],
-        }),
-        force: true,
-      }),
-    );
-  });
-
-  test('publishes successfully', async () => {
-    // WHEN
-    await toolkit.publishAssets({
-      stacks: {
-        patterns: ['Stack1'],
-        strategy: StackSelectionStrategy.PATTERN_MATCH,
-        expand: ExpandStackSelection.UPSTREAM,
-      },
-    });
-
-    // THEN
-    expect((toolkit as any).toolkit.publishAssets).toHaveBeenCalled();
-  });
-
-  test('passes all options correctly', async () => {
+  test('forwards the stack selector, force and concurrency options', async () => {
     // WHEN
     await toolkit.publishAssets({
       stacks: {
@@ -93,10 +56,15 @@ describe('publish-assets', () => {
     // THEN
     expect((toolkit as any).toolkit.publishAssets).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({
+      {
+        stacks: {
+          patterns: ['Stack1'],
+          strategy: StackSelectionStrategy.PATTERN_MATCH,
+          expand: ExpandStackSelection.UPSTREAM,
+        },
         force: true,
         concurrency: 5,
-      }),
+      },
     );
   });
 });

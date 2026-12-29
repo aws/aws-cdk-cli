@@ -9,6 +9,13 @@ import * as npm from '../../lib/cli/util/npm';
 import { isDeveloperBuildVersion } from '../../lib/cli/version';
 import { getVersionMessages, shouldDisplayVersionMessage, VersionCheckTTL } from '../../lib/cli/display-version';
 
+// Points the CLI root at a directory with a package.json of the test's choosing, when set
+let mockRootDir: string | undefined;
+jest.mock('../../lib/cli/root-dir', () => {
+  const actual = jest.requireActual('../../lib/cli/root-dir');
+  return { ...actual, cliRootDir: (...args: any[]) => mockRootDir ?? actual.cliRootDir(...args) };
+});
+
 jest.setTimeout(10_000);
 
 const setTimeout = promisify(_setTimeout);
@@ -172,12 +179,35 @@ describe('version message', () => {
   });
 });
 
-test('isDeveloperBuild call does not throw an error', () => {
-  // To be frank: this is just to shut CodeCov up. It don't want to make an assertion
-  // that the value is `true` when running tests, because I won't want to make too
-  // many assumptions for no good reason.
+describe('isDeveloperBuildVersion', () => {
+  afterEach(() => {
+    if (mockRootDir) {
+      fs.removeSync(mockRootDir);
+    }
+    mockRootDir = undefined;
+    jest.restoreAllMocks();
+  });
 
-  isDeveloperBuildVersion();
+  function cliRootWithVersion(version?: string) {
+    mockRootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdk-version-'));
+    if (version !== undefined) {
+      fs.writeJsonSync(path.join(mockRootDir, 'package.json'), { version });
+    }
+  }
 
-  // THEN: should not explode
+  test('a 0.0.0 package version is a developer build', () => {
+    cliRootWithVersion('0.0.0');
+    expect(isDeveloperBuildVersion()).toBe(true);
+  });
+
+  test('a released package version is not a developer build', () => {
+    cliRootWithVersion('2.1000.0');
+    expect(isDeveloperBuildVersion()).toBe(false);
+  });
+
+  test('an unreadable package manifest is not a developer build', () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    cliRootWithVersion(undefined);
+    expect(isDeveloperBuildVersion()).toBe(false);
+  });
 });

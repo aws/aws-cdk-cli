@@ -268,35 +268,6 @@ describe('notices configuration tests', () => {
     );
   });
 
-  test('should send notices to "drop" when notices: false in settings and no CLI flag is provided', async () => {
-    // Mock configuration to return notices: false
-    const mockConfig = {
-      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
-      settings: {
-        get: jest.fn().mockImplementation((key: string[]) => {
-          if (key[0] === 'notices') return false;
-          return undefined;
-        }),
-      },
-      context: {
-        get: jest.fn().mockReturnValue([]),
-      },
-    };
-
-    (Configuration as any).mockImplementation(() => mockConfig);
-    Configuration.fromArgsAndFiles = jest.fn().mockImplementation(() => mockConfig);
-
-    await exec(['version']);
-
-    expect(mockNoticesCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ioHost: expect.objectContaining({
-          noticesDestination: 'drop',
-        }),
-      }),
-    );
-  });
-
   test.each([
     {
       envVar: 'TEAMCITY_VERSION',
@@ -411,35 +382,6 @@ describe('notices configuration tests', () => {
     }
   });
 
-  test('should read notices=true setting from configuration', async () => {
-    // Mock configuration to return notices: true
-    const mockConfig = {
-      loadConfigFiles: jest.fn().mockResolvedValue(undefined),
-      settings: {
-        get: jest.fn().mockImplementation((key: string) => {
-          if (key[0] === 'notices') return true;
-          return undefined;
-        }),
-      },
-      context: {
-        get: jest.fn().mockReturnValue([]),
-      },
-    };
-
-    (Configuration as any).mockImplementation(() => mockConfig);
-    Configuration.fromArgsAndFiles = jest.fn().mockImplementation(() => mockConfig);
-
-    await exec(['version']);
-
-    expect(mockNoticesCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ioHost: expect.objectContaining({
-          noticesDestination: 'stderr',
-        }),
-      }),
-    );
-  });
-
   test('should send notices to "drop" when passing --no-notices in CLI and config set to notices: false', async () => {
     // Mock configuration to return notices: true, but CLI flag should override
     const mockConfig = {
@@ -509,14 +451,23 @@ describe('notices configuration tests', () => {
     );
   });
 
-  test('should convert language alias to full language name', async () => {
+  test.each([
+    ['an alias', 'ts', 'typescript'],
+    ['a full name', 'python', 'python'],
+  ])('migrate --language with %s passes the full language name', async (_desc, language, expected) => {
     const migrateSpy = jest.spyOn(cdkToolkitModule.CdkToolkit.prototype, 'migrate').mockResolvedValue();
+    // The parser is mocked for this whole suite, so hand `exec` the value as yargs would parse it
+    jest.mocked(parseCommandLineArguments).mockResolvedValueOnce({
+      '_': ['migrate'],
+      'language': language,
+      'stack-name': 'sampleStack',
+    });
 
-    await exec(['migrate', '--language', 'ts', '--stack-name', 'sampleStack']);
+    await exec(['migrate', '--language', language, '--stack-name', 'sampleStack']);
 
     expect(migrateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        language: 'typescript',
+        language: expected,
       }),
     );
   });

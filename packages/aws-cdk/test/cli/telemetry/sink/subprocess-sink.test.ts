@@ -3,7 +3,7 @@ import type * as childProcess from 'node:child_process';
 import * as fs from 'node:fs';
 import * as https from 'node:https';
 import type * as net from 'node:net';
-import { createServer } from 'node:net';
+import { createServer, Socket } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { cleanupTestCas, generateTestCa, type TestCa } from '../test-tls';
@@ -175,15 +175,25 @@ describe('SubprocessTelemetrySink', () => {
       expect(traces.some((t) => t.includes(DISPATCHED_TRACE) && t.includes('pid 4242'))).toBe(true);
     });
 
-    test('dispatches without first probing the network', async () => {
+    test('dispatches without making a network request of its own', async () => {
       // Any connectivity check would itself be a network call on the CLI's exit path, which is the
-      // thing this sink exists to avoid.
-      const client = sink();
-      await client.emit(createTestEvent('INVOKE'));
-      await client.flush();
-      written.push((spawn as jest.Mock).mock.calls[0][1][1]);
+      // thing this sink exists to avoid. Every outbound connection (http, https, fetch, tls) goes
+      // through a socket connect, so block and record those.
+      const connect = jest.spyOn(Socket.prototype, 'connect').mockImplementation(function (this: Socket) {
+        this.destroy();
+        return this;
+      });
+      try {
+        const client = sink();
+        await client.emit(createTestEvent('INVOKE'));
+        await client.flush();
+        written.push((spawn as jest.Mock).mock.calls[0][1][1]);
 
-      expect(traces.some((t) => t.includes('connectivity'))).toBe(false);
+        expect(connect).not.toHaveBeenCalled();
+        expect(traces.some((t) => t.includes('connectivity'))).toBe(false);
+      } finally {
+        connect.mockRestore();
+      }
     });
   });
 

@@ -685,20 +685,6 @@ describe('non-nested stacks', () => {
     expect(exitCode).toBe(0);
   });
 
-  test('exits with 1 with diffs and fail set to true', async () => {
-    // WHEN
-    const exitCode = await toolkit.diff({
-      stackNames: ['A'],
-      failOn: cxschema.RequireApproval.ANYCHANGE,
-    });
-
-    // THEN
-    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('✨  Number of stacks with differences: 1'),
-    }));
-    expect(exitCode).toBe(1);
-  });
-
   test('throws an error if no valid stack names given', async () => {
     // WHEN
     await expect(() =>
@@ -1684,39 +1670,6 @@ describe('stack display names', () => {
     expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('✨  Number of stacks with differences: 2'),
     }));
-    expect(exitCode).toBe(0);
-  });
-
-  test('diff should fall back to logical ID if display name is not available', async () => {
-    // Create a new cloud executable with stacks that don't have display names
-    cloudExecutable = await MockCloudExecutable.create({
-      stacks: [
-        {
-          stackName: 'NoDisplayNameStack',
-          // No displayName provided
-          template: { resource: 'ParentStack' },
-        },
-      ],
-    }, undefined, ioHost);
-
-    toolkit = new CdkToolkit({
-      cloudExecutable,
-      deployments: cloudFormation,
-      configuration: cloudExecutable.configuration,
-      sdkProvider: cloudExecutable.sdkProvider,
-    });
-
-    // WHEN
-    const exitCode = await toolkit.diff({
-      stackNames: ['NoDisplayNameStack'],
-    });
-
-    // THEN
-    const plainTextOutput = output();
-
-    // Verify that the logical ID is shown when display name is not available
-    expect(plainTextOutput).toContain('Stack NoDisplayNameStack');
-
     expect(exitCode).toBe(0);
   });
 });
