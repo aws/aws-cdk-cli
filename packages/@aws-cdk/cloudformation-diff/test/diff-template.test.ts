@@ -404,6 +404,61 @@ test('versions are correctly detected as not numbers', () => {
   const differences = fullDiff(currentTemplate, newTemplate);
   expect(differences.resources.differenceCount).toBe(1);
 });
+
+test('strings that parse to the same number are still different', () => {
+  const currentTemplate = {
+    Resources: {
+      Param: {
+        Type: 'AWS::SSM::Parameter',
+        Properties: {
+          Type: 'String',
+          Value: '1.10',
+        },
+      },
+    },
+  };
+  const newTemplate = {
+    Resources: {
+      Param: {
+        Type: 'AWS::SSM::Parameter',
+        Properties: {
+          Type: 'String',
+          Value: '1.1',
+        },
+      },
+    },
+  };
+
+  const differences = fullDiff(currentTemplate, newTemplate);
+  expect(differences.resources.differenceCount).toBe(1);
+});
+
+test('a string is not equal to a boolean that converts to the same number', () => {
+  const currentTemplate = {
+    Resources: {
+      Bucket: {
+        Type: 'AWS::S3::Bucket',
+        Properties: {
+          ObjectLockEnabled: '1',
+        },
+      },
+    },
+  };
+  const newTemplate = {
+    Resources: {
+      Bucket: {
+        Type: 'AWS::S3::Bucket',
+        Properties: {
+          ObjectLockEnabled: true,
+        },
+      },
+    },
+  };
+
+  const differences = fullDiff(currentTemplate, newTemplate);
+  expect(differences.resources.differenceCount).toBe(1);
+});
+
 test('boolean properties are considered equal with their stringified counterparts', () => {
   // GIVEN
   const currentTemplate = {
