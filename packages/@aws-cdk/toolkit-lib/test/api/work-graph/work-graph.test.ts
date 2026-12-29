@@ -1,5 +1,6 @@
 import { WorkGraph, DeploymentState } from '../../../lib/api/work-graph';
 import type { AssetBuildNode, AssetPublishNode, StackNode } from '../../../lib/api/work-graph';
+import { advanceTime } from '../../_helpers/fake-time';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
 const DUMMY: any = 'DUMMY';
@@ -255,7 +256,7 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await runWithTimers(graph.doParallel(concurrency, callbacks));
+    await advanceTime(graph.doParallel(concurrency, callbacks));
 
     expect(actionedAssets).toStrictEqual(expected);
   });
@@ -270,7 +271,7 @@ describe('WorkGraph', () => {
 
     // Remove 'b' from the graph
     await graph.removeUnnecessaryAssets(node => Promise.resolve(node.id.startsWith('b')));
-    await runWithTimers(graph.doParallel(1, callbacks));
+    await advanceTime(graph.doParallel(1, callbacks));
 
     // We expect to only see 'a' and 'A'
     expect(actionedAssets).toEqual(['a-build', 'a-publish', 'A']);
@@ -387,7 +388,7 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await runWithTimers(expect(graph.doParallel(concurrency, callbacks)).rejects.toThrow(expectedError));
+    await expect(advanceTime(graph.doParallel(concurrency, callbacks))).rejects.toThrow(expectedError);
 
     expect(actionedAssets).toStrictEqual(expected);
   });
@@ -423,17 +424,9 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await runWithTimers(expect(graph.doParallel(1, callbacks)).rejects.toThrow(new RegExp(`Unable to make progress.*${expectedError}`)));
+    await expect(advanceTime(graph.doParallel(1, callbacks))).rejects.toThrow(new RegExp(`Unable to make progress.*${expectedError}`));
   });
 });
-
-/**
- * Wait for the work to finish while running the fake timers it sleeps on
- */
-async function runWithTimers(work: Promise<void>) {
-  await jest.runAllTimersAsync();
-  await work;
-}
 
 interface TestArtifact {
   stackDependencies?: string[];
