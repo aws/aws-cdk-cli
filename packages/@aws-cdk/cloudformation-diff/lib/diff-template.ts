@@ -51,7 +51,7 @@ export function propertiesHiddenByChangeSet(
   newTemplate: { [key: string]: any },
   changeSet: DescribeChangeSetOutput,
 ): Array<{ resourceLogicalId: string; propertyName: string }> {
-  const resources = diffNormalizedTemplates(currentTemplate, newTemplate).resources;
+  const resources = diffNormalizedTemplates(currentTemplate, newTemplate, { directReferencesOnly: true }).resources;
   const merger = new TemplateAndChangeSetDiffMerger({ changeSet });
   return resources.logicalIds.flatMap((logicalId) =>
     merger.hiddenPropertyNames(logicalId, resources.get(logicalId)).map((propertyName) => ({ resourceLogicalId: logicalId, propertyName })),
@@ -77,7 +77,9 @@ export function fullDiff(
   changeSet?: DescribeChangeSetOutput,
   isImport?: boolean,
 ): types.TemplateDiff {
-  const theDiff = diffNormalizedTemplates(currentTemplate, newTemplate);
+  // A change set lists the resources that are replaced because of a reference in a function like
+  // `Fn::Join`, and knows their new values.
+  const theDiff = diffNormalizedTemplates(currentTemplate, newTemplate, { directReferencesOnly: changeSet !== undefined });
   if (changeSet) {
     // These methods mutate the state of theDiff, using the changeSet.
     const changeSetDiff = new TemplateAndChangeSetDiffMerger({ changeSet });
@@ -109,6 +111,23 @@ export function diffTemplate(
   currentTemplate: { [key: string]: any },
   newTemplate: { [key: string]: any },
 ): types.TemplateDiff {
+  return diffTemplateWithOptions(currentTemplate, newTemplate, {});
+}
+
+interface PropagateReplacementsOptions {
+  /**
+   * Only follow a `Ref` or `Fn::GetAtt` that is not an argument of another function.
+   *
+   * @default false
+   */
+  readonly directReferencesOnly?: boolean;
+}
+
+function diffTemplateWithOptions(
+  currentTemplate: { [key: string]: any },
+  newTemplate: { [key: string]: any },
+  options: PropagateReplacementsOptions,
+): types.TemplateDiff {
   // Base diff
   const theDiff = calculateTemplateDiff(currentTemplate, newTemplate);
 
@@ -121,16 +140,13 @@ export function diffTemplate(
     diffWithReplacements = calculateTemplateDiff(currentTemplate, newTemplateCopy);
 
     // Propagate replacements for replaced resources
-    didPropagateReferenceChanges = false;
-    if (diffWithReplacements.resources) {
-      diffWithReplacements.resources.forEachDifference((logicalId, change) => {
-        if (change.changeImpact === types.ResourceImpact.WILL_REPLACE) {
-          if (propagateReplacedReferences(newTemplateCopy, logicalId)) {
-            didPropagateReferenceChanges = true;
-          }
-        }
-      });
-    }
+    const replacedIds = new Set<string>();
+    diffWithReplacements.resources.forEachDifference((logicalId, change) => {
+      if (change.changeImpact === types.ResourceImpact.WILL_REPLACE) {
+        replacedIds.add(logicalId);
+      }
+    });
+    didPropagateReferenceChanges = propagateReplacedReferences(newTemplateCopy, replacedIds, options);
   } while (didPropagateReferenceChanges);
 
   // Copy "replaced" states from `diffWithReplacements` to `theDiff`.
@@ -184,22 +200,21 @@ function calculateTemplateDiff(currentTemplate: { [key: string]: any }, newTempl
 }
 
 /**
- * Replace all references to the given logicalID on the given template, in-place
+ * Replace all references to the given logicalIDs on the given template, in-place
  *
  * Returns true if any references were replaced.
  */
-function propagateReplacedReferences(template: object, logicalId: string): boolean {
+function propagateReplacedReferences(template: object, logicalIds: Set<string>, options: PropagateReplacementsOptions): boolean {
   let ret = false;
 
   function recurse(obj: any) {
-    if (Array.isArray(obj)) {
-      obj.forEach(recurse);
+    if (typeof obj !== 'object' || obj === null) {
+      return;
     }
 
-    if (typeof obj === 'object' && obj !== null) {
-      if (!replaceReference(obj)) {
-        Object.values(obj).forEach(recurse);
-      }
+    const isFunction = replaceReference(obj);
+    if (!isFunction || !options.directReferencesOnly) {
+      Object.values(obj).forEach(recurse);
     }
   }
 
@@ -209,24 +224,48 @@ function propagateReplacedReferences(template: object, logicalId: string): boole
       return false;
     }
     const key = keys[0];
+    const args = obj[key];
 
     if (key === 'Ref') {
-      if (obj.Ref === logicalId) {
-        obj.Ref = logicalId + ' (replaced)';
+      if (logicalIds.has(args)) {
+        obj.Ref = args + ' (replaced)';
         ret = true;
       }
       return true;
     }
 
-    if (key.startsWith('Fn::')) {
-      if (Array.isArray(obj[key]) && obj[key].length > 0 && obj[key][0] === logicalId) {
-        obj[key][0] = logicalId + '(replaced)';
+    if (key === 'Fn::GetAtt') {
+      if (Array.isArray(args) && logicalIds.has(args[0])) {
+        args[0] = args[0] + '(replaced)';
         ret = true;
       }
       return true;
     }
 
-    return false;
+    if (key === 'Fn::Sub' && !options.directReferencesOnly) {
+      if (typeof args === 'string') {
+        obj[key] = replacePlaceholders(args, []);
+      } else if (Array.isArray(args) && typeof args[0] === 'string') {
+        args[0] = replacePlaceholders(args[0], Object.keys(args[1] ?? {}));
+      }
+      return true;
+    }
+
+    return key.startsWith('Fn::');
+  }
+
+  /**
+   * Replace `${LogicalId}` and `${LogicalId.Attribute}`, unless a variable of the `Fn::Sub` has this name
+   */
+  function replacePlaceholders(text: string, variables: string[]) {
+    return text.replace(/\$\{([^}]*)\}/g, (placeholder, name) => {
+      const [id, ...attribute] = name.split('.');
+      if (!logicalIds.has(id) || variables.includes(name)) {
+        return placeholder;
+      }
+      ret = true;
+      return '${' + [id + ' (replaced)', ...attribute].join('.') + '}';
+    });
   }
 
   recurse(template);
@@ -236,7 +275,11 @@ function propagateReplacedReferences(template: object, logicalId: string): boole
 /**
  * Diff normalized copies of two templates.
  */
-function diffNormalizedTemplates(currentTemplate: { [key: string]: any }, newTemplate: { [key: string]: any }): types.TemplateDiff {
+function diffNormalizedTemplates(
+  currentTemplate: { [key: string]: any },
+  newTemplate: { [key: string]: any },
+  options: PropagateReplacementsOptions,
+): types.TemplateDiff {
   // `normalize` mutates the templates it is given (it sorts `DependsOn` arrays and rewrites
   // `Fn::GetAtt` short form, among other things). We must not mutate the caller's objects,
   // because they may be reused for other purposes (e.g. `cdk import` reuses the deployed
@@ -247,7 +290,7 @@ function diffNormalizedTemplates(currentTemplate: { [key: string]: any }, newTem
   const newTemplateCopy = deepCopy(newTemplate);
   normalize(currentTemplateCopy);
   normalize(newTemplateCopy);
-  return diffTemplate(currentTemplateCopy, newTemplateCopy);
+  return diffTemplateWithOptions(currentTemplateCopy, newTemplateCopy, options);
 }
 
 function deepCopy(x: any): any {

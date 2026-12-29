@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { arbitraryTemplate } from './test-arbitraries';
+import type { DescribeChangeSetOutput } from '../lib/diff-template';
 import { fullDiff, propertiesHiddenByChangeSet, ResourceImpact } from '../lib/diff-template';
 
 const POLICY_DOCUMENT = { foo: 'Bar' }; // Obviously a fake one!
@@ -322,6 +323,79 @@ test('resource replacement is tracked through references', () => {
 
   // THEN
   expect(differences.resources.differenceCount).toBe(3);
+});
+
+describe('resource replacement is tracked through references in functions', () => {
+  const template = (bucketName: string, queueName: any) => ({
+    Resources: {
+      Bucket: {
+        Type: 'AWS::S3::Bucket',
+        Properties: { BucketName: bucketName }, // Immutable prop
+      },
+      Queue: {
+        Type: 'AWS::SQS::Queue',
+        Properties: { QueueName: queueName }, // Immutable prop
+      },
+    },
+  });
+
+  test.each([
+    [{ 'Fn::Join': ['-', ['queue', { Ref: 'Bucket' }]] }],
+    [{ 'Fn::Join': ['-', ['queue', { 'Fn::Select': [0, { 'Fn::Split': ['.', { 'Fn::GetAtt': ['Bucket', 'DomainName'] }] }] }]] }],
+    [{ 'Fn::If': ['Condition', { Ref: 'Bucket' }, 'queue'] }],
+    [{ 'Fn::Sub': 'queue-${Bucket}' }],
+    [{ 'Fn::Sub': 'queue-${Bucket.Arn}' }],
+    [{ 'Fn::Sub': ['queue-${Name}', { Name: { Ref: 'Bucket' } }] }],
+    [{ 'Fn::Sub': ['queue-${Name}-${Bucket}', { Name: 'name' }] }],
+  ])('%j', (queueName) => {
+    // WHEN
+    const differences = fullDiff(template('Name1', queueName), template('Name2', queueName));
+
+    // THEN
+    expect(differences.resources.get('Queue').changeImpact).toBe(ResourceImpact.WILL_REPLACE);
+  });
+
+  test.each([
+    [{ 'Fn::Join': ['Bucket', ['queue', { Ref: 'OtherBucket' }]] }],
+    [{ 'Fn::Sub': 'queue-${!Bucket}' }],
+    [{ 'Fn::Sub': 'queue-${BucketName}' }],
+    [{ 'Fn::Sub': ['queue-${Bucket}', { Bucket: 'name' }] }],
+  ])('%j is not a reference to the resource', (queueName) => {
+    // WHEN
+    const differences = fullDiff(template('Name1', queueName), template('Name2', queueName));
+
+    // THEN
+    expect(differences.resources.logicalIds).toEqual(['Bucket']);
+  });
+
+  test('but the values of a change set are used if there is one', () => {
+    // GIVEN
+    const queueName = { 'Fn::Join': ['-', ['queue', { Ref: 'Bucket' }]] };
+    const changeSet: DescribeChangeSetOutput = {
+      Changes: [{
+        ResourceChange: {
+          Action: 'Modify',
+          LogicalResourceId: 'Queue',
+          ResourceType: 'AWS::SQS::Queue',
+          Replacement: 'True',
+          BeforeContext: '{"Properties":{"QueueName":"queue-Name1"}}',
+          AfterContext: '{"Properties":{"QueueName":"queue-Name2"}}',
+          Details: [{
+            Evaluation: 'Static',
+            Target: { Attribute: 'Properties', Name: 'QueueName', RequiresRecreation: 'Always' },
+          }],
+        },
+      }],
+    };
+
+    // WHEN
+    const differences = fullDiff(template('Name1', queueName), template('Name2', queueName), changeSet);
+
+    // THEN
+    const queue = differences.resources.get('Queue');
+    expect(queue.changeImpact).toBe(ResourceImpact.WILL_REPLACE);
+    expect(queue.propertyUpdates.QueueName).toMatchObject({ oldValue: 'queue-Name1', newValue: 'queue-Name2' });
+  });
 });
 
 test('adding and removing quotes from a numeric property causes no changes', () => {
