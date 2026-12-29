@@ -45,6 +45,19 @@ describe('fromAssemblyBuilder', () => {
     expect(assembly.stacksRecursively.map(s => s.hierarchicalId)).toEqual(['Stack1', 'Stack2']);
   });
 
+  test('assemblies from another copy of cx-api get rootAssemblyDirectory, including nested ones', async () => {
+    // WHEN
+    const cx = await builderFixture(toolkit, 'stack-with-stage');
+    await using result = await cx.produce();
+    const assembly = result.cloudAssembly;
+
+    // THEN
+    const stackInStage = assembly.stacksRecursively.find(s => s.hierarchicalId === 'Stage/StackInStage')!;
+    expect(stackInStage.assembly.directory).not.toEqual(assembly.directory);
+    expect(stackInStage.assembly.rootAssemblyDirectory).toEqual(assembly.directory);
+    expect(assembly.rootAssemblyDirectory).toEqual(assembly.directory);
+  });
+
   test('can provide context', async () => {
     // WHEN
     const cx = await builderFixture(toolkit, 'external-context', {
