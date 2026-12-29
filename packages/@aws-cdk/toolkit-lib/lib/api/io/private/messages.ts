@@ -283,6 +283,14 @@ export const IO = {
     code: 'CDK_TOOLKIT_I5315',
     description: 'Queued watch deployment started',
   }),
+  CDK_TOOLKIT_I5316: make.info({
+    code: 'CDK_TOOLKIT_I5316',
+    description: 'Deployment skipped because the assembly went stale during synthesis',
+  }),
+  CDK_TOOLKIT_W5317: make.warn({
+    code: 'CDK_TOOLKIT_W5317',
+    description: 'Repeated file changes during synthesis are preventing watch deployments',
+  }),
 
   // Hotswap (54xx)
   CDK_TOOLKIT_I5400: make.trace<HotswapDeploymentAttempt>({

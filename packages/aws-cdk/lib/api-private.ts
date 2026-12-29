@@ -15,3 +15,4 @@ export * from '../../@aws-cdk/toolkit-lib/lib/api/cloud-assembly/private/borrowe
 export * from '../../@aws-cdk/toolkit-lib/lib/toolkit/private/count-assembly-results';
 export { isCI, isCiForReporting, ciSystemIsStdErrSafe } from '../../@aws-cdk/toolkit-lib/lib/toolkit/ci-systems';
 export { detectAiAgent, guessAgent } from '../../@aws-cdk/toolkit-lib/lib/toolkit/ai-agents';
+export { watchDeployNotifications } from '../../@aws-cdk/toolkit-lib/lib/toolkit/private/watch-deploy-notifications';

@@ -156,17 +156,17 @@ beforeEach(async () => {
   requestSpy = jest.spyOn(ioHost, 'requestResponse').mockResolvedValue(true);
 });
 
-function defaultToolkitSetup() {
+function defaultToolkitSetup(deployments = new FakeCloudFormation({
+  'Test-Stack-A': { Foo: 'Bar' },
+  'Test-Stack-B': { Baz: 'Zinga!' },
+  'Test-Stack-C': { Baz: 'Zinga!' },
+})) {
   return new CdkToolkit({
     ioHost,
     cloudExecutable,
     configuration: cloudExecutable.configuration,
     sdkProvider: cloudExecutable.sdkProvider,
-    deployments: new FakeCloudFormation({
-      'Test-Stack-A': { Foo: 'Bar' },
-      'Test-Stack-B': { Baz: 'Zinga!' },
-      'Test-Stack-C': { Baz: 'Zinga!' },
-    }),
+    deployments,
   });
 }
 
@@ -2005,6 +2005,112 @@ describe('import', () => {
 });
 
 describe('watch', () => {
+  test('deploys only the latest assembly when files change during synthesis', async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const deployments = new FakeCloudFormation();
+    const toolkit = defaultToolkitSetup(deployments);
+    const assemble = toolkit.assembly.bind(toolkit);
+    const deployStack = jest.spyOn(deployments, 'deployStack');
+    const assembly = jest.spyOn(toolkit, 'assembly').mockImplementationOnce(async (cache) => {
+      await fakeChokidarWatcherOn.fileEventCallback('change', 'src/app.ts');
+      await fakeChokidarWatcherOn.fileEventCallback('change', 'src/another.ts');
+      return assemble(cache);
+    });
+
+    await toolkit.watch({ selector: selectWithUpstream('Test-Stack-A-Display-Name'), deploymentMethod: { method: 'direct' } });
+    await fakeChokidarWatcherOn.readyCallback();
+
+    expect(assembly).toHaveBeenCalledTimes(2);
+    expect(deployStack).toHaveBeenCalledTimes(1);
+    expect(deployStack.mock.invocationCallOrder[0]).toBeGreaterThan(assembly.mock.invocationCallOrder[1]);
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'watch',
+      code: 'CDK_TOOLKIT_I5316',
+      level: 'info',
+    }));
+  });
+
+  test('warns once per streak of repeated stale assemblies', async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const deployments = new FakeCloudFormation();
+    const toolkit = defaultToolkitSetup(deployments);
+    const assemble = toolkit.assembly.bind(toolkit);
+    const deployStack = jest.spyOn(deployments, 'deployStack');
+    const assembly = jest.spyOn(toolkit, 'assembly');
+
+    const queueChangesDuringSynthesis = (count: number) => {
+      for (let i = 0; i < count; i++) {
+        assembly.mockImplementationOnce(async (cache) => {
+          await fakeChokidarWatcherOn.fileEventCallback('change', 'generated.js');
+          return assemble(cache);
+        });
+      }
+    };
+
+    queueChangesDuringSynthesis(4);
+    await toolkit.watch({ selector: selectWithUpstream('Test-Stack-A-Display-Name'), deploymentMethod: { method: 'direct' } });
+    await fakeChokidarWatcherOn.readyCallback();
+
+    const warnings = () => notifySpy.mock.calls.filter(([message]) => message.code === 'CDK_TOOLKIT_W5317');
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0][0]).toEqual(expect.objectContaining({
+      action: 'watch',
+      level: 'warn',
+      message: expect.stringMatching(/watch\.exclude.*watch\.include/),
+    }));
+    expect(deployStack).toHaveBeenCalledTimes(1);
+
+    queueChangesDuringSynthesis(2);
+    await fakeChokidarWatcherOn.fileEventCallback('change', 'app.ts');
+    expect(warnings()).toHaveLength(1);
+    expect(deployStack).toHaveBeenCalledTimes(2);
+  });
+
+  test('queues a new deployment when a file changes after deployment starts', async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const deployments = new FakeCloudFormation();
+    const toolkit = defaultToolkitSetup(deployments);
+    const deploy = deployments.deployStack.bind(deployments);
+    const deployStack = jest.spyOn(deployments, 'deployStack').mockImplementationOnce(async (options) => {
+      await fakeChokidarWatcherOn.fileEventCallback('change', 'src/app.ts');
+      return deploy(options);
+    });
+
+    await toolkit.watch({ selector: selectWithUpstream('Test-Stack-A-Display-Name'), deploymentMethod: { method: 'direct' } });
+    await fakeChokidarWatcherOn.readyCallback();
+
+    expect(deployStack).toHaveBeenCalledTimes(2);
+  });
+
+  test('waits for another edit when synthesis of the latest change fails', async () => {
+    cloudExecutable.configuration.settings.set(['watch'], {});
+    const deployments = new FakeCloudFormation();
+    const toolkit = defaultToolkitSetup(deployments);
+    const assemble = toolkit.assembly.bind(toolkit);
+    const deployStack = jest.spyOn(deployments, 'deployStack');
+    const assembly = jest.spyOn(toolkit, 'assembly')
+      .mockImplementationOnce(async (cache) => {
+        await fakeChokidarWatcherOn.fileEventCallback('change', 'src/app.ts');
+        return assemble(cache);
+      })
+      .mockRejectedValueOnce(new Error('latest synthesis failed'));
+
+    await toolkit.watch({ selector: selectWithUpstream('Test-Stack-A-Display-Name'), deploymentMethod: { method: 'direct' } });
+    await fakeChokidarWatcherOn.readyCallback();
+
+    expect(assembly).toHaveBeenCalledTimes(2);
+    expect(deployStack).not.toHaveBeenCalled();
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'error',
+      message: expect.stringContaining('latest synthesis failed'),
+    }));
+
+    await fakeChokidarWatcherOn.fileEventCallback('change', 'src/app.ts');
+
+    expect(assembly).toHaveBeenCalledTimes(3);
+    expect(deployStack).toHaveBeenCalledTimes(1);
+  });
+
   test('reports a missing required parameter during hotswap deployment', async () => {
     const template = {
       Parameters: { Foo: { Type: 'String' } },
