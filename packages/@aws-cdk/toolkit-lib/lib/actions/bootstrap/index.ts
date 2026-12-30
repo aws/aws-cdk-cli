@@ -212,6 +212,20 @@ export interface BootstrapResult {
 }
 
 /**
+ * Options for the bootstrap destroy action
+ */
+export interface BootstrapDestroyOptions {
+  /**
+   * The qualifier the bootstrap stack must have
+   *
+   * Nothing is destroyed if the bootstrap stack has a different qualifier.
+   *
+   * @default - the qualifier is not checked
+   */
+  readonly qualifier?: string;
+}
+
+/**
  * Parameters of the bootstrapping template with flexible configuration options
  */
 export class BootstrapStackParameters {

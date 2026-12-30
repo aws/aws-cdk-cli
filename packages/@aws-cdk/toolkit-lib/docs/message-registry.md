@@ -144,11 +144,16 @@ Please let us know by [opening an issue](https://github.com/aws/aws-cdk-cli/issu
 | `CDK_TOOLKIT_W8010` | Refactor execution not yet supported | `warn` | n/a |
 | `CDK_TOOLKIT_I8810` | Confirm orphan resources | `info` | {@link ConfirmationRequest} |
 | `CDK_TOOLKIT_I9000` | Provides bootstrap times | `info` | {@link Duration} |
+| `CDK_TOOLKIT_I9010` | Provides bootstrap destroy times | `info` | {@link Duration} |
 | `CDK_TOOLKIT_I9100` | Bootstrap progress | `info` | {@link BootstrapEnvironmentProgress} |
+| `CDK_TOOLKIT_I9101` | Bootstrap destroy progress | `info` | {@link BootstrapEnvironmentProgress} |
+| `CDK_TOOLKIT_I9110` | Confirm destroying the bootstrap stack and its assets | `info` | {@link ConfirmationRequest} |
 | `CDK_TOOLKIT_I9210` | Confirm the deletion of a batch of assets | `info` | {@link AssetBatchDeletionRequest} |
 | `CDK_TOOLKIT_I9900` | Bootstrap results on success | `result` | [cxapi.Environment](https://docs.aws.amazon.com/cdk/api/v2/docs/@aws-cdk_cx-api.Environment.html) |
 | `CDK_TOOLKIT_W9902` | Bootstrap completed with Express Mode, resources still stabilizing | `warn` | n/a |
 | `CDK_TOOLKIT_E9900` | Bootstrap failed | `error` | {@link ErrorPayload} |
+| `CDK_TOOLKIT_I9910` | Bootstrap destroy results on success | `result` | [cxapi.Environment](https://docs.aws.amazon.com/cdk/api/v2/docs/@aws-cdk_cx-api.Environment.html) |
+| `CDK_TOOLKIT_E9910` | Bootstrap destroy failed | `error` | {@link ErrorPayload} |
 | `CDK_TOOLKIT_I9300` | Confirm the feature flag configuration changes | `info` | {@link FeatureFlagChangeRequest} |
 | `CDK_TOOLKIT_I9400` | All assets are already published | `info` | n/a |
 | `CDK_TOOLKIT_I9401` | Publishing assets | `info` | {@link AssetsPayload} |

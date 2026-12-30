@@ -90,6 +90,7 @@ export function convertYargsToUserInput(args: any): UserInput {
         previousParameters: args.previousParameters,
         importExistingResources: args.importExistingResources,
         express: args.express,
+        destroy: args.destroy,
         ENVIRONMENTS: args.ENVIRONMENTS,
       };
       break;
@@ -463,6 +464,7 @@ export function convertConfigToUserInput(config: any): UserInput {
     previousParameters: config.bootstrap?.previousParameters,
     importExistingResources: config.bootstrap?.importExistingResources,
     express: config.bootstrap?.express,
+    destroy: config.bootstrap?.destroy,
   };
   const gcOptions = {
     action: config.gc?.action,

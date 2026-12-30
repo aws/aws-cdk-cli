@@ -199,6 +199,18 @@ export class CloudFormationStack {
     return this.stack?.EnableTerminationProtection;
   }
 
+  /**
+   * Return the export names of the stack's outputs
+   *
+   * Empty list if the stack does not exist.
+   */
+  public get exportNames(): string[] {
+    if (!this.exists) {
+      return [];
+    }
+    return (this.stack!.Outputs ?? []).flatMap((output) => output.ExportName ? [output.ExportName] : []);
+  }
+
   private assertExists() {
     if (!this.exists) {
       throw new ToolkitError('StackNotFound', `No stack named '${this.stackName}'`);

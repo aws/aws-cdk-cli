@@ -94,6 +94,7 @@ import type {
   GetTemplateSummaryCommandOutput,
   ListExportsCommandInput,
   ListExportsCommandOutput,
+  ListImportsCommandInput,
   ListResourceScanRelatedResourcesCommandInput,
   ListResourceScanRelatedResourcesCommandOutput,
   ListResourceScanResourcesCommandInput,
@@ -108,6 +109,7 @@ import type {
   UpdateTerminationProtectionCommandInput,
   UpdateTerminationProtectionCommandOutput,
   StackSummary,
+  Stack,
   DescribeStackDriftDetectionStatusCommandInput,
   DescribeStackDriftDetectionStatusCommandOutput,
   DescribeStackResourceDriftsCommandOutput,
@@ -133,6 +135,8 @@ import type {
 } from '@aws-sdk/client-cloudformation';
 import {
   paginateDescribeEvents,
+  paginateDescribeStacks,
+  paginateListImports,
 
   paginateListStacks,
   CloudFormationClient,
@@ -249,6 +253,8 @@ import type {
   BatchGetImageCommandOutput,
   CreateRepositoryCommandInput,
   CreateRepositoryCommandOutput,
+  DeleteRepositoryCommandInput,
+  DeleteRepositoryCommandOutput,
   DescribeImagesCommandInput as ECRDescribeImagesCommandInput,
   DescribeImagesCommandOutput as ECRDescribeImagesCommandOutput,
   DescribeRepositoriesCommandInput,
@@ -261,6 +267,7 @@ import type {
 import {
   BatchDeleteImageCommand,
   CreateRepositoryCommand,
+  DeleteRepositoryCommand,
   DescribeImagesCommand as ECRDescribeImagesCommand,
   DescribeRepositoriesCommand,
   ECRClient,
@@ -378,6 +385,8 @@ import {
   Route53ServiceException,
 } from '@aws-sdk/client-route-53';
 import type {
+  DeleteBucketCommandInput,
+  DeleteBucketCommandOutput,
   DeleteObjectsCommandInput,
   DeleteObjectsCommandOutput,
   DeleteObjectTaggingCommandInput,
@@ -395,9 +404,12 @@ import type {
   GetObjectCommandOutput,
   ListObjectsV2CommandInput,
   ListObjectsV2CommandOutput,
+  ListObjectVersionsCommandInput,
+  ListObjectVersionsCommandOutput,
   PutObjectCommandInput,
 } from '@aws-sdk/client-s3';
 import {
+  DeleteBucketCommand,
   DeleteObjectsCommand,
   DeleteObjectTaggingCommand,
   GetBucketEncryptionCommand,
@@ -405,6 +417,7 @@ import {
   GetObjectCommand,
   GetObjectTaggingCommand,
   ListObjectsV2Command,
+  ListObjectVersionsCommand,
   PutObjectTaggingCommand,
   S3Client,
   S3ServiceException,
@@ -581,6 +594,8 @@ export interface ICloudFormationClient {
   describeStackEvents(input: DescribeStackEventsCommandInput): Promise<DescribeStackEventsCommandOutput>;
   listStackResources(input: ListStackResourcesCommandInput): Promise<StackResourceSummary[]>;
   paginatedListStacks(input: ListStacksCommandInput): Promise<StackSummary[]>;
+  paginatedDescribeStacks(input: DescribeStacksCommandInput): Promise<Stack[]>;
+  paginatedListImports(input: ListImportsCommandInput): Promise<string[]>;
   paginatedDescribeEvents(input: DescribeEventsCommandInput): Promise<OperationEvent[]>;
   createStackRefactor(input: CreateStackRefactorCommandInput): Promise<CreateStackRefactorCommandOutput>;
   executeStackRefactor(input: ExecuteStackRefactorCommandInput): Promise<ExecuteStackRefactorCommandOutput>;
@@ -623,6 +638,7 @@ export interface IECRClient {
   batchDeleteImage(input: BatchDeleteImageCommandInput): Promise<BatchDeleteImageCommandOutput>;
   batchGetImage(input: BatchGetImageCommandInput): Promise<BatchGetImageCommandOutput>;
   createRepository(input: CreateRepositoryCommandInput): Promise<CreateRepositoryCommandOutput>;
+  deleteRepository(input: DeleteRepositoryCommandInput): Promise<DeleteRepositoryCommandOutput>;
   describeImages(input: ECRDescribeImagesCommandInput): Promise<ECRDescribeImagesCommandOutput>;
   describeRepositories(input: DescribeRepositoriesCommandInput): Promise<DescribeRepositoriesCommandOutput>;
   getAuthorizationToken(input: GetAuthorizationTokenCommandInput): Promise<GetAuthorizationTokenCommandOutput>;
@@ -685,6 +701,7 @@ export interface IRoute53Client {
 }
 
 export interface IS3Client {
+  deleteBucket(input: DeleteBucketCommandInput): Promise<DeleteBucketCommandOutput>;
   deleteObjects(input: DeleteObjectsCommandInput): Promise<DeleteObjectsCommandOutput>;
   deleteObjectTagging(input: DeleteObjectTaggingCommandInput): Promise<DeleteObjectTaggingCommandOutput>;
   getBucketEncryption(input: GetBucketEncryptionCommandInput): Promise<GetBucketEncryptionCommandOutput>;
@@ -692,6 +709,7 @@ export interface IS3Client {
   getObject(input: GetObjectCommandInput): Promise<GetObjectCommandOutput>;
   getObjectTagging(input: GetObjectTaggingCommandInput): Promise<GetObjectTaggingCommandOutput>;
   listObjectsV2(input: ListObjectsV2CommandInput): Promise<ListObjectsV2CommandOutput>;
+  listObjectVersions(input: ListObjectVersionsCommandInput): Promise<ListObjectVersionsCommandOutput>;
   putObjectTagging(input: PutObjectTaggingCommandInput): Promise<PutObjectTaggingCommandOutput>;
   upload(input: PutObjectCommandInput): Promise<CompleteMultipartUploadCommandOutput>;
 }
@@ -989,6 +1007,22 @@ export class SDK {
         }
         return stackResources;
       },
+      paginatedDescribeStacks: async (input: DescribeStacksCommandInput): Promise<Stack[]> => {
+        const stacks = Array<Stack>();
+        const paginator = paginateDescribeStacks({ client }, input);
+        for await (const page of paginator) {
+          stacks.push(...(page?.Stacks || []));
+        }
+        return stacks;
+      },
+      paginatedListImports: async (input: ListImportsCommandInput): Promise<string[]> => {
+        const imports = Array<string>();
+        const paginator = paginateListImports({ client }, input);
+        for await (const page of paginator) {
+          imports.push(...(page?.Imports || []));
+        }
+        return imports;
+      },
       paginatedDescribeEvents: async (input: DescribeEventsCommandInput): Promise<OperationEvent[]> => {
         const stackResources = Array<OperationEvent>();
         const paginator = paginateDescribeEvents({ client }, input);
@@ -1096,6 +1130,8 @@ export class SDK {
         client.send(new BatchGetImageCommand(input)),
       createRepository: (input: CreateRepositoryCommandInput): Promise<CreateRepositoryCommandOutput> =>
         client.send(new CreateRepositoryCommand(input)),
+      deleteRepository: (input: DeleteRepositoryCommandInput): Promise<DeleteRepositoryCommandOutput> =>
+        client.send(new DeleteRepositoryCommand(input)),
       describeImages: (input: ECRDescribeImagesCommandInput): Promise<ECRDescribeImagesCommandOutput> =>
         client.send(new ECRDescribeImagesCommand(input)),
       describeRepositories: (input: DescribeRepositoriesCommandInput): Promise<DescribeRepositoriesCommandOutput> =>
@@ -1250,6 +1286,8 @@ export class SDK {
       forcePathStyle: forceS3PathStyle(),
     }), S3ServiceException);
     return {
+      deleteBucket: (input: DeleteBucketCommandInput): Promise<DeleteBucketCommandOutput> =>
+        client.send(new DeleteBucketCommand(input)),
       deleteObjects: (input: DeleteObjectsCommandInput): Promise<DeleteObjectsCommandOutput> =>
         client.send(new DeleteObjectsCommand({
           ...input,
@@ -1267,6 +1305,8 @@ export class SDK {
         client.send(new GetObjectTaggingCommand(input)),
       listObjectsV2: (input: ListObjectsV2CommandInput): Promise<ListObjectsV2CommandOutput> =>
         client.send(new ListObjectsV2Command(input)),
+      listObjectVersions: (input: ListObjectVersionsCommandInput): Promise<ListObjectVersionsCommandOutput> =>
+        client.send(new ListObjectVersionsCommand(input)),
       putObjectTagging: (input: PutObjectTaggingCommandInput): Promise<PutObjectTaggingCommandOutput> =>
         client.send(new PutObjectTaggingCommand({
           ...input,

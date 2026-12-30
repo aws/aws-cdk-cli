@@ -420,6 +420,12 @@ export async function exec(args: string[], synthesizer?: Synthesizer): Promise<n
 
       case 'bootstrap':
         ioHost.currentAction = 'bootstrap';
+        if (args.destroy) {
+          return cli.bootstrapDestroy(args.ENVIRONMENTS, {
+            qualifier: args.qualifier ?? configuration.context.get('@aws-cdk/core:bootstrapQualifier'),
+          });
+        }
+
         const source: BootstrapSource = await determineBootstrapVersion(ioHost, args);
 
         if (args.showTemplate) {

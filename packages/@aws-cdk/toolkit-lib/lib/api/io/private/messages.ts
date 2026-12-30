@@ -478,10 +478,25 @@ export const IO = {
     description: 'Provides bootstrap times',
     interface: 'Duration',
   }),
+  CDK_TOOLKIT_I9010: make.info<Duration>({
+    code: 'CDK_TOOLKIT_I9010',
+    description: 'Provides bootstrap destroy times',
+    interface: 'Duration',
+  }),
   CDK_TOOLKIT_I9100: make.info<BootstrapEnvironmentProgress>({
     code: 'CDK_TOOLKIT_I9100',
     description: 'Bootstrap progress',
     interface: 'BootstrapEnvironmentProgress',
+  }),
+  CDK_TOOLKIT_I9101: make.info<BootstrapEnvironmentProgress>({
+    code: 'CDK_TOOLKIT_I9101',
+    description: 'Bootstrap destroy progress',
+    interface: 'BootstrapEnvironmentProgress',
+  }),
+  CDK_TOOLKIT_I9110: make.confirmDefaultNo<ConfirmationRequest>({
+    code: 'CDK_TOOLKIT_I9110',
+    description: 'Confirm destroying the bootstrap stack and its assets',
+    interface: 'ConfirmationRequest',
   }),
 
   // gc (92xx)
@@ -503,6 +518,16 @@ export const IO = {
   CDK_TOOLKIT_E9900: make.error<ErrorPayload>({
     code: 'CDK_TOOLKIT_E9900',
     description: 'Bootstrap failed',
+    interface: 'ErrorPayload',
+  }),
+  CDK_TOOLKIT_I9910: make.result<{ environment: cxapi.Environment }>({
+    code: 'CDK_TOOLKIT_I9910',
+    description: 'Bootstrap destroy results on success',
+    interface: 'cxapi.Environment',
+  }),
+  CDK_TOOLKIT_E9910: make.error<ErrorPayload>({
+    code: 'CDK_TOOLKIT_E9910',
+    description: 'Bootstrap destroy failed',
     interface: 'ErrorPayload',
   }),
 
@@ -726,6 +751,11 @@ export const SPAN = {
     name: 'Bootstrap',
     start: IO.CDK_TOOLKIT_I9100,
     end: IO.CDK_TOOLKIT_I9000,
+  },
+  BOOTSTRAP_DESTROY_SINGLE: {
+    name: 'Bootstrap destroy',
+    start: IO.CDK_TOOLKIT_I9101,
+    end: IO.CDK_TOOLKIT_I9010,
   },
   BUILD_ASSET: {
     name: 'Build Asset',

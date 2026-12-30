@@ -249,6 +249,48 @@ describe('bootstrap', () => {
   });
 });
 
+describe('bootstrap --destroy', () => {
+  beforeEach(() => {
+    jest.spyOn(cloudExecutable.sdkProvider, 'forEnvironment').mockResolvedValue({ sdk: new MockSdk(), didAssumeRole: false });
+  });
+
+  test('destroys the bootstrap stack of every given environment', async () => {
+    const toolkit = defaultToolkitSetup();
+    mockCloudFormationClient.on(DescribeStacksCommand).rejects(Object.assign(new Error('Stack with id CDKToolkit does not exist'), { name: 'ValidationError' }));
+
+    await toolkit.bootstrapDestroy(['aws://123456789012/us-east-1', 'aws://123456789012/eu-west-1'], {});
+
+    expect(mockCloudFormationClient).toHaveReceivedCommandTimes(DescribeStacksCommand, 2);
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('aws://123456789012/us-east-1 (no changes)') }));
+    expect(notifySpy).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('aws://123456789012/eu-west-1 (no changes)') }));
+  });
+
+  test('passes the qualifier on, so that a bootstrap stack with another qualifier is not destroyed', async () => {
+    const toolkit = defaultToolkitSetup();
+    mockCloudFormationClient.on(DescribeStacksCommand).resolves({
+      Stacks: [{
+        StackName: 'CDKToolkit',
+        StackStatus: 'CREATE_COMPLETE',
+        CreationTime: new Date(),
+        Parameters: [{ ParameterKey: 'Qualifier', ParameterValue: 'hnb659fds' }],
+        Outputs: [{ OutputKey: 'BucketName', OutputValue: 'BUCKET_NAME' }],
+      }],
+    });
+
+    await expect(toolkit.bootstrapDestroy(['aws://123456789012/us-east-1'], { qualifier: 'myqualifier' }))
+      .rejects.toThrow("has qualifier 'hnb659fds', not 'myqualifier'");
+  });
+
+  test('stops at the first environment that fails', async () => {
+    const toolkit = defaultToolkitSetup();
+    mockCloudFormationClient.on(DescribeStacksCommand).rejects(Object.assign(new Error('User is not authorized to perform: cloudformation:DescribeStacks'), { name: 'AccessDenied' }));
+
+    await expect(toolkit.bootstrapDestroy(['aws://123456789012/us-east-1', 'aws://123456789012/eu-west-1'], {}))
+      .rejects.toThrow('not authorized');
+    expect(mockCloudFormationClient).toHaveReceivedCommandTimes(DescribeStacksCommand, 1);
+  });
+});
+
 describe('list', () => {
   test('smoke test for list', async () => {
     // GIVEN
