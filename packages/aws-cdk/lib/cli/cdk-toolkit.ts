@@ -483,6 +483,7 @@ export class CdkToolkit {
       deployments: this.props.deployments,
       sdkProvider: this.props.sdkProvider,
       parameters: Object.assign({}, parameterMap['*'], parameterMap[stack.stackName]),
+      tags: options.tags,
       resourcesToImport,
       importExistingResources: options.importExistingResources,
       changeSetName: options.changeSetName,
@@ -1757,6 +1758,14 @@ export interface SynthOptions {
  * Options for the diff command
  */
 export interface DiffOptions {
+  /**
+   * Stack tags to use for a diff change set.
+   * A nonempty list overrides the stack tags from the cloud assembly, as in deploy.
+   *
+   * @default - Use the stack tags from the cloud assembly
+   */
+  readonly tags?: Tag[];
+
   /**
    * Stack names to diff
    */

@@ -16,6 +16,20 @@ const USER_CONFIG = fs_path.join(os.homedir(), '.cdk.json');
 const ioHost = new TestIoHost();
 const ioHelper = ioHost.asHelper();
 
+test.each([
+  { flags: [], expectedValue: 'Config' },
+  { flags: ['--tags', 'Team=CLI'], expectedValue: 'CLI' },
+])('loads diff tags with flags $flags', async ({ flags, expectedValue }) => {
+  mockedFs.pathExists.mockImplementation(path => path === PROJECT_CONFIG);
+  mockedFs.readJSON.mockReturnValue({ tags: [{ Key: 'Team', Value: 'Config' }] } as any);
+
+  const config = await Configuration.fromArgsAndFiles(ioHelper, {
+    commandLineArguments: await parseCommandLineArguments(['diff', ...flags]),
+  });
+
+  expect(config.settings.get(['tags'])).toEqual([{ Key: 'Team', Value: expectedValue }]);
+});
+
 test('correctly parses hotswap overrides', async () => {
   const GIVEN_CONFIG: Map<string, any> = new Map([
     [PROJECT_CONFIG, {

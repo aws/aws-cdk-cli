@@ -21,7 +21,9 @@ integTest(
     await fixture.cdkDeploy('with-nested-stack');
 
     // 3. Diff after deploy with no changes — should report no differences
-    const diffNoChanges = await fixture.cdk(['diff', '--method=change-set', stackName]);
+    const diffNoChanges = await fixture.cdk(['diff', '--method=change-set', stackName], {
+      modEnv: { DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags) },
+    });
     expect(diffNoChanges).toContain('There were no differences');
     expect(diffNoChanges).not.toContain('Could not create a change set');
 

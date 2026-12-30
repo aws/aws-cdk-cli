@@ -1086,15 +1086,19 @@ const defaultEnv = {
 // Sometimes we don't want to synthesize all stacks because it will impact the results
 const stackSet = process.env.INTEG_STACK_SET || 'default';
 
+const diffTestStackProps = {
+  tags: process.env.DIFF_TEST_STACK_TAGS ? JSON.parse(process.env.DIFF_TEST_STACK_TAGS) : undefined,
+};
+
 switch (stackSet) {
   case 'default':
     // Deploy all does a wildcard ${stackPrefix}-test-*
     new TwoSnsTopics(app, `${stackPrefix}-two-sns-topics`);
-    new MyStack(app, `${stackPrefix}-test-1`, { env: defaultEnv });
-    new YourStack(app, `${stackPrefix}-test-2`);
+    new MyStack(app, `${stackPrefix}-test-1`, { env: defaultEnv, ...diffTestStackProps });
+    new YourStack(app, `${stackPrefix}-test-2`, diffTestStackProps);
     new NoticesStack(app, `${stackPrefix}-notices`);
     // Deploy wildcard with parameters does ${stackPrefix}-param-test-*
-    new ParameterStack(app, `${stackPrefix}-param-test-1`);
+    new ParameterStack(app, `${stackPrefix}-param-test-1`, diffTestStackProps);
     new OtherParameterStack(app, `${stackPrefix}-param-test-2`);
     // Deploy stack with multiple parameters
     new MultiParameterStack(app, `${stackPrefix}-param-test-3`);
@@ -1109,7 +1113,7 @@ switch (stackSet) {
     new MissingSSMParameterStack(app, `${stackPrefix}-missing-ssm-parameter`, { env: defaultEnv });
 
     // Queue whose name is resolved from an SSM parameter at deploy time (see aws/aws-cdk-cli#641)
-    new SsmResolveQueueStack(app, `${stackPrefix}-ssm-resolve-queue`, { env: defaultEnv });
+    new SsmResolveQueueStack(app, `${stackPrefix}-ssm-resolve-queue`, { env: defaultEnv, ...diffTestStackProps });
 
     new LambdaStack(app, `${stackPrefix}-lambda`);
 
@@ -1165,7 +1169,7 @@ switch (stackSet) {
 
     new ConditionalResourceStack(app, `${stackPrefix}-conditional-resource`)
 
-    new StackWithNestedStack(app, `${stackPrefix}-with-nested-stack`);
+    new StackWithNestedStack(app, `${stackPrefix}-with-nested-stack`, diffTestStackProps);
     new StackWithNestedStackUsingParameters(app, `${stackPrefix}-with-nested-stack-using-parameters`);
     new StackWithDoublyNestedStack(app, `${stackPrefix}-with-doubly-nested-stack`);
     new ListStack(app, `${stackPrefix}-list-stacks`)
@@ -1187,7 +1191,7 @@ switch (stackSet) {
 
     new BundlingStage(app, `${stackPrefix}-bundling-stage`);
 
-    new MetadataStack(app, `${stackPrefix}-metadata`);
+    new MetadataStack(app, `${stackPrefix}-metadata`, diffTestStackProps);
 
     new DriftableStack(app, `${stackPrefix}-driftable`);
 

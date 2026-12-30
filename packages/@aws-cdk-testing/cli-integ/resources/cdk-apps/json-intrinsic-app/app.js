@@ -98,7 +98,9 @@ function jsonValue(stack, change) {
 }
 
 const app = new cdk.App();
-new JsonIntrinsicStack(app, `${stackPrefix}-json-intrinsic`);
+new JsonIntrinsicStack(app, `${stackPrefix}-json-intrinsic`, {
+  tags: process.env.DIFF_TEST_STACK_TAGS ? JSON.parse(process.env.DIFF_TEST_STACK_TAGS) : undefined,
+});
 new JsonIntrinsicReplaceStack(app, `${stackPrefix}-json-intrinsic-replace`);
 new JsonIntrinsicNestedStack(app, `${stackPrefix}-json-intrinsic-nested`);
 

@@ -31,6 +31,8 @@ class SarApplicationStack extends cdk.Stack {
 }
 
 const app = new cdk.App();
-new SarApplicationStack(app, `${stackPrefix}-sar-application`);
+new SarApplicationStack(app, `${stackPrefix}-sar-application`, {
+  tags: process.env.DIFF_TEST_STACK_TAGS ? JSON.parse(process.env.DIFF_TEST_STACK_TAGS) : undefined,
+});
 
 app.synth();

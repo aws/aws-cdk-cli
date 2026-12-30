@@ -955,6 +955,12 @@ export function parseCommandLineArguments(args: Array<string>): any {
       'Compares the specified stack with the deployed stack or a local template file, and returns with status 1 if any difference is found',
       (yargs: Argv) =>
         yargs
+          .option('tags', {
+            type: 'array',
+            desc: 'Stack tags for the diff change set (KEY=VALUE), overriding tags from the cloud assembly (deprecated)',
+            nargs: 1,
+            requiresArg: true,
+          })
           .option('parameters', {
             type: 'array',
             desc: 'Additional parameters passed to CloudFormation when creating the diff change set (STACK:KEY=VALUE)',

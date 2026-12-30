@@ -15,7 +15,10 @@ integTest(
 
     // WHEN - the same JSON is built with Fn::Sub
     const diff = await fixture.cdk(['diff', '--method=change-set', stackName], {
-      modEnv: { JSON_CHANGE: 'same-value-with-fn-sub' },
+      modEnv: {
+        DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags),
+        JSON_CHANGE: 'same-value-with-fn-sub',
+      },
     });
 
     // THEN - nothing is shown

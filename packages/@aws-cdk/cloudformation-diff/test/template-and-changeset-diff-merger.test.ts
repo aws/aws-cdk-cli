@@ -1,9 +1,214 @@
-import type { ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
+import { Writable } from 'stream';
+import { finished } from 'stream/promises';
+import { stripVTControlCharacters } from 'util';
+import type { DescribeChangeSetOutput, ResourceChangeDetail } from '@aws-sdk/client-cloudformation';
 import * as utils from './util';
-import { PropertyDifference, ResourceDifference, ResourceImpact, fullDiff } from '../lib';
+import { PropertyDifference, ResourceDifference, ResourceImpact, formatDifferences, fullDiff } from '../lib';
 import { TemplateAndChangeSetDiffMerger } from '../lib/diff/template-and-changeset-diff-merger';
 
+test('an other change without an explicit impact still updates the resource', () => {
+  const resource = { Type: 'AWS::SNS::Topic' };
+  const topic = new ResourceDifference(resource, resource, {
+    resourceType: { oldType: resource.Type, newType: resource.Type },
+    propertyDiffs: {},
+    otherDiffs: {},
+  });
+  topic.setOtherChange('External change', new PropertyDifference('old', 'new', {}));
+
+  expect(topic.isDifferent).toBe(true);
+  expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+});
+
 describe('fullDiff tests that include changeset', () => {
+  describe('stack tag changes', () => {
+    const template = {
+      Resources: {
+        Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'old' }] } },
+      },
+    };
+
+    function changeSet(...targets: NonNullable<ResourceChangeDetail['Target']>[]): DescribeChangeSetOutput {
+      return {
+        $metadata: {},
+        Changes: [{
+          Type: 'Resource',
+          ResourceChange: {
+            Action: 'Modify',
+            LogicalResourceId: 'Topic',
+            ResourceType: 'AWS::SNS::Topic',
+            Replacement: 'False',
+            Scope: ['Tags'],
+            Details: targets.map(Target => ({ Target, Evaluation: 'Static' })),
+          },
+        }],
+      };
+    }
+
+    test('shows multiple stack tag changes alongside a resource tag change', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const result = fullDiff(template, updated, changeSet(
+        { Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: '123', AfterValue: '456', RequiresRecreation: 'Never' },
+        { Attribute: 'Tags', Path: '/Tags/1', AfterValue: '{"Key":"added","Value":"new"}', RequiresRecreation: 'Never' },
+        { Attribute: 'Tags', Path: '/Tags/2', BeforeValue: '{"Key":"removed","Value":"old"}', RequiresRecreation: 'Never' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges['Stack tags'].oldValue).toEqual({
+        '/Tags/0/Value': '123',
+        '/Tags/2': { Key: 'removed', Value: 'old' },
+      });
+      expect(topic.otherChanges['Stack tags'].newValue).toEqual({
+        '/Tags/0/Value': '456',
+        '/Tags/1': { Key: 'added', Value: 'new' },
+      });
+    });
+
+    test('reports removal of all stack tags even when the templates match', () => {
+      const result = fullDiff(template, template, changeSet(
+        {
+          Attribute: 'Tags',
+          Path: '/Tags',
+          BeforeValue: '[{"Key":"stack","Value":"old"}]',
+          AttributeChangeType: 'Remove',
+          RequiresRecreation: 'Never',
+        },
+        { Attribute: 'Tags', BeforeValue: 'ambiguous' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.isUpdate).toBe(true);
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+      expect(topic.otherChanges['Stack tags'].oldValue).toEqual({ '/Tags': [{ Key: 'stack', Value: 'old' }] });
+      expect(topic.otherChanges['Stack tags'].newValue).toBeUndefined();
+    });
+
+    test('reports a tag change when CloudFormation supplies no values', () => {
+      const result = fullDiff(template, template, changeSet({ Attribute: 'Tags' }));
+      const topic = result.resources.get('Topic');
+      expect(topic.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+      expect(topic.changeImpact).toBe(ResourceImpact.WILL_UPDATE);
+    });
+
+    test('does not report a resource tag as a stack tag', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const result = fullDiff(template, updated, changeSet(
+        { Attribute: 'Tags', Path: '/Properties/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' },
+      ));
+      const topic = result.resources.get('Topic');
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges).toEqual({});
+    });
+
+    test('keeps ambiguous pathless tag details alongside resource tags', () => {
+      const updated = {
+        Resources: {
+          Topic: { Type: 'AWS::SNS::Topic', Properties: { Tags: [{ Key: 'resource', Value: 'new' }] } },
+        },
+      };
+      const topic = fullDiff(template, updated, changeSet({ Attribute: 'Tags' })).resources.get('Topic');
+      expect(topic.propertyUpdates.Tags.newValue).toEqual([{ Key: 'resource', Value: 'new' }]);
+      expect(topic.otherChanges['Tag changes'].newValue).toBe('(values unavailable)');
+    });
+
+    test.each([
+      ['Static', ResourceImpact.WILL_REPLACE],
+      ['Dynamic', ResourceImpact.MAY_REPLACE],
+    ] as const)('uses the worst tag change impact for %s evaluation', (evaluation, impact) => {
+      const changes = changeSet(
+        { Attribute: 'Tags', Path: '/Tags/0/Value', RequiresRecreation: 'Always', AfterValue: 'new' },
+        { Attribute: 'Tags', Path: '/Tags/1/Value', RequiresRecreation: 'Never', AfterValue: 'another' },
+      );
+      const resourceChange = changes.Changes![0].ResourceChange!;
+      resourceChange.Replacement = evaluation === 'Static' ? 'True' : 'Conditional';
+      resourceChange.Details![0].Evaluation = evaluation;
+      const result = fullDiff(template, template, changes);
+      expect(result.resources.get('Topic').changeImpact).toBe(impact);
+    });
+
+    test.each([
+      ['True', ResourceImpact.WILL_REPLACE],
+      ['Conditional', ResourceImpact.MAY_REPLACE],
+    ] as const)('uses resource replacement %s when tag details omit recreation metadata', (replacement, impact) => {
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      changes.Changes![0].ResourceChange!.Replacement = replacement;
+
+      const topic = fullDiff(template, template, changes).resources.get('Topic');
+      expect(topic.otherChanges['Stack tags']).toBeDefined();
+      expect(topic.changeImpact).toBe(impact);
+    });
+
+    test.each([
+      ['True', 'Static', ResourceImpact.WILL_REPLACE, false],
+      ['Conditional', 'Dynamic', ResourceImpact.MAY_REPLACE, true],
+    ] as const)('does not attribute resource replacement %s to tags when a property explains it', (replacement, evaluation, impact, templateChanges) => {
+      const queueTemplate = (queueName: string) => ({
+        Resources: { Queue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: queueName } } },
+      });
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      const resource = changes.Changes![0].ResourceChange!;
+      resource.LogicalResourceId = 'Queue';
+      resource.ResourceType = 'AWS::SQS::Queue';
+      resource.Replacement = replacement;
+      resource.Scope = ['Tags', 'Properties'];
+      resource.Details!.push({
+        Evaluation: evaluation,
+        Target: { Attribute: 'Properties', Name: 'QueueName', RequiresRecreation: 'Always', BeforeValue: 'old-queue', AfterValue: 'new-queue' },
+      });
+
+      const queue = fullDiff(queueTemplate('old-queue'), queueTemplate(templateChanges ? 'new-queue' : 'old-queue'), changes).resources.get('Queue');
+      expect(queue.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
+      expect(queue.propertyUpdates.QueueName.changeImpact).toBe(impact);
+      expect(queue.changeImpact).toBe(impact);
+    });
+
+    test('reports no differences for matching templates and an empty change set', () => {
+      expect(fullDiff(template, template, { $metadata: {}, Changes: [] }).resources.differenceCount).toBe(0);
+    });
+
+    test.each([
+      ['True', 'Static', ResourceImpact.WILL_REPLACE],
+      ['Conditional', 'Dynamic', ResourceImpact.MAY_REPLACE],
+    ] as const)('preserves resource replacement %s when the replacing property has no values', async (replacement, evaluation, impact) => {
+      const changes = changeSet({ Attribute: 'Tags', Path: '/Tags/0/Value', BeforeValue: 'old', AfterValue: 'new' });
+      const resource = changes.Changes![0].ResourceChange!;
+      resource.Replacement = replacement;
+      resource.Scope = ['Tags', 'Properties'];
+      resource.Details!.push({
+        Evaluation: evaluation,
+        Target: { Attribute: 'Properties', Name: 'TopicName', RequiresRecreation: 'Always' },
+      });
+
+      const diff = fullDiff(template, template, changes);
+      const topic = diff.resources.get('Topic');
+      expect(topic.propertyUpdates.TopicName.changeImpact).toBe(impact);
+      expect(topic.otherChanges['Stack tags']).toMatchObject({ changeImpact: ResourceImpact.WILL_UPDATE });
+      expect(topic.changeImpact).toBe(impact);
+
+      const chunks: Buffer[] = [];
+      const stream = new Writable({
+        write(chunk, _encoding, callback) {
+          chunks.push(chunk);
+          callback();
+        },
+      });
+      const completion = finished(stream);
+      formatDifferences(stream, diff);
+      stream.end();
+      await completion;
+      const output = stripVTControlCharacters(Buffer.concat(chunks).toString('utf8'));
+      expect(output).toContain(replacement === 'True' ? 'TopicName (requires replacement)' : 'TopicName (may cause replacement)');
+      expect(output).not.toMatch(/Stack tags \((requires|may cause) replacement\)/);
+    });
+  });
+
   test('changeset overrides spec replacements', () => {
     // GIVEN
     const currentTemplate = {

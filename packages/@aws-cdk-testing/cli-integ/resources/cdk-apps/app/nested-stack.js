@@ -10,8 +10,8 @@ if (process.env.PACKAGE_LAYOUT_VERSION === '1') {
 }
 
 class StackWithNestedStack extends Stack {
-  constructor(scope, id) {
-    super(scope, id);
+  constructor(scope, id, props) {
+    super(scope, id, props);
     new MyNestedStack(this, 'MyNested');
   }
 }

@@ -10,6 +10,7 @@ integTest(
     const diff = await fixture.cdk(['diff', fixture.fullStackName('metadata')], {
       verbose: true,
       modEnv: {
+        DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags),
         INTEG_METADATA_VALUE: 'custom',
       },
     });

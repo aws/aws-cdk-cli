@@ -7,10 +7,13 @@ integTest(
     await fixture.cdkDeploy('test-1');
 
     // WHEN
-    const diff = await fixture.cdk(['diff', '--quiet', fixture.fullStackName('test-1')]);
+    const stackName = fixture.fullStackName('test-1');
+    const diff = await fixture.cdk(['diff', '--quiet', stackName], {
+      modEnv: { DIFF_TEST_STACK_TAGS: JSON.stringify(fixture.testTags) },
+    });
 
     // THEN
-    expect(diff).not.toContain('Stack test-1');
+    expect(diff).not.toContain(`Stack ${stackName}`);
     expect(diff).not.toContain('There were no differences');
   }),
 );
