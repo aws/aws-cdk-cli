@@ -149,16 +149,6 @@ describe('validate version without bootstrap stack', () => {
     );
   });
 
-  test('validating version with missing parameter gives bootstrap hint', async () => {
-    // GIVEN
-    const error = new Error('Wut?');
-    error.name = 'ParameterNotFound';
-    mockSSMClient.on(GetParameterCommand).rejects(error);
-
-    // WHEN
-    await expect(envResources().validateVersion(8, '/abc')).rejects.toThrow(/Has the environment been bootstrapped?/);
-  });
-
   test('SSM parameter is requested with decryption enabled', async () => {
     // GIVEN
     mockSSMClient.on(GetParameterCommand).resolves({

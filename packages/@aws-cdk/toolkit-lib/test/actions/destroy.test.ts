@@ -148,17 +148,36 @@ describe('destroy', () => {
     }));
   });
 
-  test('destroy with concurrency', async () => {
+  test('destroy with concurrency destroys independent stacks in parallel', async () => {
+    // GIVEN - each destroy waits until both have started, so they can only finish if they run in parallel
+    const events: string[] = [];
+    let releaseBoth!: () => void;
+    const bothStarted = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    });
+    mockDestroyStack.mockImplementation(async (options) => {
+      events.push(`start ${options.stack.stackName}`);
+      if (events.length === 2) {
+        releaseBoth();
+      }
+      await bothStarted;
+      events.push(`end ${options.stack.stackName}`);
+      return { stackArn: 'arn:aws:cloudformation:region:account:stack/test-stack', stabilizingResources: [] };
+    });
+
     // WHEN
     const cx = await builderFixture(toolkit, 'two-empty-stacks');
     await toolkit.destroy(cx, {
       stacks: { strategy: StackSelectionStrategy.ALL_STACKS },
-      concurrency: 3,
+      concurrency: 2,
     });
 
-    // THEN
+    // THEN - both destroys started before either finished
     expect(mockDestroyStack).toHaveBeenCalledTimes(2);
-  });
+    expect(events.slice(0, 2)).toEqual([expect.stringMatching(/^start /), expect.stringMatching(/^start /)]);
+    expect(events.slice(2)).toEqual([expect.stringMatching(/^end /), expect.stringMatching(/^end /)]);
+    // without parallel destroys the first one waits forever, so fail fast instead of at the default timeout
+  }, 5_000);
 
   test('express option is passed in', async () => {
     // WHEN

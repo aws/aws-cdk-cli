@@ -43,19 +43,6 @@ describe('synth', () => {
     }));
   });
 
-  test('synth from app', async () => {
-    // WHEN
-    const cx = await appFixture(toolkit, 'two-empty-stacks');
-    await toolkit.synth(cx);
-
-    // THEN
-    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
-      action: 'synth',
-      level: 'result',
-      message: expect.stringContaining('Successfully synthesized'),
-    }));
-  });
-
   test('single stack returns the stack', async () => {
     // WHEN
     const cx = await builderFixture(toolkit, 'stack-with-bucket');

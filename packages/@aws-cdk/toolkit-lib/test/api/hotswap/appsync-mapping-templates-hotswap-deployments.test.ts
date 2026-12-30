@@ -660,6 +660,8 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
         requestMappingTemplate: '## original request template',
         responseMappingTemplate: '## new response template',
       });
+      // Runtime only applies to code (JS) functions, so it is dropped for a VTL function
+      expect(mockAppSyncClient.commandCalls(UpdateFunctionCommand)[0].args[0].input).not.toHaveProperty('runtime');
     },
   );
 
@@ -723,6 +725,8 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
         name: 'my-function',
         code: 'new test code',
       });
+      // Function version only applies to VTL functions, so it is dropped for a code (JS) function
+      expect(mockAppSyncClient.commandCalls(UpdateFunctionCommand)[0].args[0].input).not.toHaveProperty('functionVersion');
     },
   );
 

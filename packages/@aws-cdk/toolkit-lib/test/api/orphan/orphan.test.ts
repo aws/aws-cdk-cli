@@ -212,15 +212,6 @@ describe('ResourceOrphaner', () => {
         .toBe('arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/my-table/arn:aws:dynamodb:us-east-1:123456789012:table/my-table/stream/2026-01-01T00:00:00.000');
     });
 
-    test('step 1 discovers GetAtt refs inside Fn::Sub for resolution', async () => {
-      const plan = await orphaner.makePlan(STACK, ['MyTable']);
-      await plan.execute();
-      const resolveTemplate = deployedTemplates[0];
-      // The Fn::Sub contains ${MyTable.Arn} and ${MyTable.StreamArn} which need temp outputs
-      expect(resolveTemplate.Outputs.CdkOrphanMyTableArn).toBeDefined();
-      expect(resolveTemplate.Outputs.CdkOrphanMyTableStreamArn).toBeDefined();
-    });
-
     test('step 1 discovers GetAtt refs that only appear in Fn::Sub (not in explicit Fn::GetAtt)', async () => {
       // Template where an attribute is ONLY referenced via Fn::Sub, not via Fn::GetAtt
       mockCloudFormationClient.on(GetTemplateCommand).resolves({

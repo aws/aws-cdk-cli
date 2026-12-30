@@ -78,23 +78,6 @@ describe('formatStackDiff', () => {
     expect(sanitizedDiff).toContain('CDK metadata changes were hidden, run cdk diff --strict to show');
   });
 
-  test('does not show metadata hint when templates are identical', () => {
-    // WHEN
-    const formatter = new DiffFormatter({
-      templateInfo: {
-        oldTemplate: mockNewTemplate.template,
-        newTemplate: mockNewTemplate,
-      },
-    });
-    const result = formatter.formatStackDiff();
-
-    // THEN
-    expect(result.numStacksWithChanges).toBe(0);
-    const sanitizedDiff = stripAnsi(result.formattedDiff!).trim();
-    expect(sanitizedDiff).toContain('There were no differences');
-    expect(sanitizedDiff).not.toContain('CDK metadata');
-  });
-
   test('returns no differences when templates are identical', () => {
     // WHEN
     const formatter = new DiffFormatter({

@@ -167,15 +167,10 @@ test('do bootstrap with custom tags for toolkit stack', async () => {
   });
 
   // THEN
-  const bucketProperties = lastChangeSetTemplate()!.Resources.StagingBucket.Properties;
-  expect(bucketProperties.BucketName).toBeUndefined();
-  expect(
-    bucketProperties.BucketEncryption.ServerSideEncryptionConfiguration[0].ServerSideEncryptionByDefault.KMSMasterKeyID,
-  ).toBeUndefined();
-  expect(lastChangeSetTemplate()!.Conditions.UsePublicAccessBlockConfiguration['Fn::Equals'][0]).toBe('true');
   expect(ret.noOp).toBeFalsy();
-  expect(mockCloudFormationClient).toHaveReceivedCommandWith(ExecuteChangeSetCommand, {
-    ChangeSetName: expect.stringContaining(changeSetName),
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateChangeSetCommand, {
+    StackName: 'mockStack',
+    Tags: [{ Key: 'Foo', Value: 'Bar' }],
   });
 });
 

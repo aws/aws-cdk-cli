@@ -366,7 +366,7 @@ test('importing resources from migrate strips cdk metadata and outputs', async (
   ];
 
   // WHEN
-  await advanceTime(importer.importResourcesFromMigrate(migrateMap, STACK_WITH_QUEUE.template));
+  await advanceTime(importer.importResourcesFromMigrate(migrateMap));
 
   // THEN
   expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateChangeSetCommand, {
@@ -382,6 +382,11 @@ test('importing resources from migrate strips cdk metadata and outputs', async (
       },
     ],
   });
+  const calls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
+  const submittedTemplate = yaml.parse((calls[calls.length - 1].args[0].input as any).TemplateBody);
+  expect(submittedTemplate.Resources.CDKMetadata).toBeUndefined();
+  expect(submittedTemplate.Outputs).toBeUndefined();
+  expect(submittedTemplate.Resources.MyQueue).toEqual(MyQueue);
 });
 
 test('only use one identifier if multiple are in template', async () => {

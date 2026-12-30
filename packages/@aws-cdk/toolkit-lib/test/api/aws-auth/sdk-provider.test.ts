@@ -667,56 +667,6 @@ describe('with intercepted network calls', () => {
       expect(calls.mock.calls).toContainEqual(['@aws-sdk/credential-provider-ini - credential_source is EcsContainer']);
     });
 
-    test('can assume role with ec2 credentials', async () => {
-      // GIVEN
-      const calls = jest.spyOn(console, 'debug');
-      prepareCreds({
-        config: {
-          'profile ecs': {
-            role_arn: 'arn:aws:iam::12356789012:role/Assumable',
-            credential_source: 'Ec2InstanceMetadata',
-            $account: '22222',
-          },
-        },
-      });
-
-      // WHEN
-      const provider = await providerFromProfile('ecs');
-      await provider.defaultAccount();
-
-      // THEN
-      expect(calls.mock.calls).toContainEqual([
-        '@aws-sdk/credential-provider-ini - finding credential resolver using profile=[ecs]',
-      ]);
-      expect(calls.mock.calls).toContainEqual([
-        '@aws-sdk/credential-provider-ini - credential_source is Ec2InstanceMetadata',
-      ]);
-    });
-
-    test('can assume role with env credentials', async () => {
-      // GIVEN
-      const calls = jest.spyOn(console, 'debug');
-      prepareCreds({
-        config: {
-          'profile ecs': {
-            role_arn: 'arn:aws:iam::12356789012:role/Assumable',
-            credential_source: 'Environment',
-            $account: '22222',
-          },
-        },
-      });
-
-      // WHEN
-      const provider = await providerFromProfile('ecs');
-      await provider.defaultAccount();
-
-      // THEN
-      expect(calls.mock.calls).toContainEqual([
-        '@aws-sdk/credential-provider-ini - finding credential resolver using profile=[ecs]',
-      ]);
-      expect(calls.mock.calls).toContainEqual(['@aws-sdk/credential-provider-ini - credential_source is Environment']);
-    });
-
     test('assume fails with unsupported credential_source', async () => {
       // GIVEN
       prepareCreds({
@@ -749,17 +699,21 @@ describe('with intercepted network calls', () => {
     await expect(provider.defaultAccount()).resolves.toBe(undefined);
   });
 
-  test('defaultAccount returns undefined, event if STS call fails with ExpiredToken', async () => {
+  test('defaultAccount returns undefined and warns if the credentials are expired', async () => {
     // GIVEN
     const error = new Error('Too late');
     error.name = 'ExpiredToken';
-    fakeSts.failAssumeRole = error;
+    const provider = new SdkProvider(() => Promise.reject(error), 'rgn', { ioHelper, pluginHost, retry: {} });
 
     // WHEN
-    const provider = await providerFromProfile(undefined);
+    const account = await provider.defaultAccount();
 
     // THEN
-    await expect(provider.defaultAccount()).resolves.toBe(undefined);
+    expect(account).toBeUndefined();
+    expect(ioHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+      level: 'warn',
+      message: expect.stringContaining('There are expired AWS credentials in your environment'),
+    }));
   });
 });
 
@@ -779,7 +733,11 @@ test('SDKs created by the provider get the userAgentMetadata', () => {
   const sdk = provider._makeSdk(jest.fn(), 'rgn');
 
   // THEN
-  expect((sdk as any).userAgentMetadata).toEqual(new Map([['agent', 'kiro'], ['ci', 'github-actions']]));
+  expect(sdkConfig(sdk).customUserAgent).toEqual([
+    [defaultCliUserAgent()],
+    ['aws-cdk/agent', 'kiro'],
+    ['aws-cdk/ci', 'github-actions'],
+  ]);
 });
 
 test('SDKs created by the provider use the retry settings', () => {

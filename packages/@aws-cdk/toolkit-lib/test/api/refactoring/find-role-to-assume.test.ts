@@ -118,6 +118,7 @@ test('findRoleToAssume resolves the ${AWS::AccountId} placeholder directly from 
 test('findRoleToAssume proceeds without a role when no stacks declare one', async () => {
   const sdkProvider = new MockSdkProvider();
   const baseCredentialsPartitionSpy = jest.spyOn(sdkProvider, 'baseCredentialsPartition');
+  const forEnvironmentSpy = jest.spyOn(sdkProvider, 'forEnvironment');
 
   const context = makeContext(undefined as unknown as string);
 
@@ -126,4 +127,9 @@ test('findRoleToAssume proceeds without a role when no stacks declare one', asyn
   // No role ARN means no placeholder substitution is needed, so the SdkProvider
   // is never asked for the partition either.
   expect(baseCredentialsPartitionSpy).not.toHaveBeenCalled();
+
+  // The SDK is requested without a role to assume, and the refactor still goes ahead.
+  expect(forEnvironmentSpy).toHaveBeenCalledTimes(1);
+  expect(forEnvironmentSpy.mock.calls[0][2]?.assumeRoleArn).toBeUndefined();
+  expect(mockCloudFormationClient.commandCalls(CreateStackRefactorCommand)).toHaveLength(1);
 });
