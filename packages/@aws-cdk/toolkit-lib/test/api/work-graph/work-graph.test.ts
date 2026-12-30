@@ -1,13 +1,13 @@
 import { WorkGraph, DeploymentState } from '../../../lib/api/work-graph';
 import type { AssetBuildNode, AssetPublishNode, StackNode } from '../../../lib/api/work-graph';
+import { advanceTime } from '../../_helpers/fake-time';
 import { TestIoHost } from '../../_helpers/test-io-host';
 
 const DUMMY: any = 'DUMMY';
 
 const sleep = async (duration: number) => new Promise<void>((resolve) => setTimeout(() => resolve(), duration));
 
-// Not great to have actual sleeps in the tests, but they mostly just exist to give the async workflow
-// a chance to start new tasks.
+// The tests run on fake timers, so the order of the tasks doesn't depend on how fast the machine is.
 const SLOW = 200;
 
 let ioHost = new TestIoHost();
@@ -62,7 +62,12 @@ describe('WorkGraph', () => {
   };
 
   beforeEach(() => {
+    jest.useFakeTimers();
     actionedAssets.splice(0);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   // Success
@@ -251,7 +256,7 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await graph.doParallel(concurrency, callbacks);
+    await advanceTime(graph.doParallel(concurrency, callbacks));
 
     expect(actionedAssets).toStrictEqual(expected);
   });
@@ -266,7 +271,7 @@ describe('WorkGraph', () => {
 
     // Remove 'b' from the graph
     await graph.removeUnnecessaryAssets(node => Promise.resolve(node.id.startsWith('b')));
-    await graph.doParallel(1, callbacks);
+    await advanceTime(graph.doParallel(1, callbacks));
 
     // We expect to only see 'a' and 'A'
     expect(actionedAssets).toEqual(['a-build', 'a-publish', 'A']);
@@ -383,7 +388,7 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await expect(graph.doParallel(concurrency, callbacks)).rejects.toThrow(expectedError);
+    await expect(advanceTime(graph.doParallel(concurrency, callbacks))).rejects.toThrow(expectedError);
 
     expect(actionedAssets).toStrictEqual(expected);
   });
@@ -419,7 +424,7 @@ describe('WorkGraph', () => {
     const graph = new WorkGraph({}, ioHost.asHelper('deploy'));
     addTestArtifactsToGraph(toDeploy, graph);
 
-    await expect(graph.doParallel(1, callbacks)).rejects.toThrow(new RegExp(`Unable to make progress.*${expectedError}`));
+    await expect(advanceTime(graph.doParallel(1, callbacks))).rejects.toThrow(new RegExp(`Unable to make progress.*${expectedError}`));
   });
 });
 
