@@ -61,6 +61,20 @@ function stackWithKeySigningKey(props: Record<string, unknown>) {
   });
 }
 
+function stackWithRecordSet(props: Record<string, unknown>) {
+  return testStack({
+    stackName: 'StackWithRecordSet',
+    template: {
+      Resources: {
+        MyRecordSet: {
+          Type: 'AWS::Route53::RecordSet',
+          Properties: props,
+        },
+      },
+    },
+  });
+}
+
 let sdkProvider: MockSdkProvider;
 let deployments: Deployments;
 let ioHost = new TestIoHost();
@@ -90,6 +104,10 @@ beforeEach(() => {
       {
         ResourceType: 'AWS::Route53::KeySigningKey',
         ResourceIdentifiers: ['HostedZoneId,Name'],
+      },
+      {
+        ResourceType: 'AWS::Route53::RecordSet',
+        ResourceIdentifiers: ['Name,HostedZoneId,Type,SetIdentifier'],
       },
     ],
   });
@@ -503,6 +521,76 @@ test('do not ask for second part of compound identifier if the user skips the fi
   const importMap = await advanceTime(importTemplateFromClean(stack));
 
   // THEN
+  expect(importMap.resourceMap).toEqual({});
+});
+
+test('allows omitting optional later identifier properties after confirmation', async () => {
+  // GIVEN
+  const stack = stackWithRecordSet({
+    Name: 'a.example.com.',
+    HostedZoneId: 'Z123',
+    Type: 'A',
+  });
+
+  // WHEN -- accept template defaults for Name, HostedZoneId, Type, omit SetIdentifier, and confirm
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', 'a.example.com.');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', 'Z123');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', 'A');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', '');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3100', true);
+  await advanceTime(importTemplateFromClean(stack));
+
+  // THEN
+  expect(ioHost.requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+    code: 'CDK_TOOLKIT_I3110',
+    data: expect.objectContaining({
+      resource: expect.objectContaining({ idProp: 'SetIdentifier' }),
+      responseDescription: 'empty to omit',
+    }),
+  }));
+  expect(ioHost.requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+    code: 'CDK_TOOLKIT_I3100',
+    message: expect.stringContaining('(without SetIdentifier)'),
+  }));
+  expect(mockCloudFormationClient).toHaveReceivedCommandWith(CreateChangeSetCommand, {
+    ChangeSetName: expect.any(String),
+    StackName: stack.stackName,
+    TemplateBody: expect.any(String),
+    ChangeSetType: 'IMPORT',
+    ResourcesToImport: [
+      {
+        LogicalResourceId: 'MyRecordSet',
+        ResourceIdentifier: {
+          Name: 'a.example.com.',
+          HostedZoneId: 'Z123',
+          Type: 'A',
+        },
+        ResourceType: 'AWS::Route53::RecordSet',
+      },
+    ],
+  });
+});
+
+test('uses empty to skip on first identifier property and skips resource when omitted confirmation is declined', async () => {
+  // GIVEN
+  const stack = stackWithRecordSet({});
+
+  // WHEN -- enter Name, omit HostedZoneId, Type, SetIdentifier, then decline confirmation
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', 'a.example.com.');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', '');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', '');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3110', '');
+  ioHost.mockResponseOnce('CDK_TOOLKIT_I3100', false);
+  const importMap = await advanceTime(importTemplateFromClean(stack));
+
+  // THEN
+  expect(ioHost.requestSpy).toHaveBeenCalledWith(expect.objectContaining({
+    code: 'CDK_TOOLKIT_I3110',
+    data: expect.objectContaining({
+      resource: expect.objectContaining({ idProp: 'Name' }),
+      responseDescription: 'empty to skip',
+    }),
+  }));
   expect(importMap.resourceMap).toEqual({});
 });
 
