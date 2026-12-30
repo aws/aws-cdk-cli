@@ -276,7 +276,11 @@ function normalize(template: any) {
   if (typeof template === 'object') {
     for (const key of (Object.keys(template ?? {}))) {
       if (key === 'Fn::GetAtt' && typeof template[key] === 'string') {
-        template[key] = template[key].split('.');
+        // CloudFormation splits the short form at the first dot only: the
+        // attribute name may itself contain dots (`Endpoint.Address`, `Outputs.X`).
+        const value: string = template[key];
+        const dot = value.indexOf('.');
+        template[key] = dot === -1 ? [value] : [value.slice(0, dot), value.slice(dot + 1)];
         continue;
       } else if (key === 'DependsOn') {
         if (typeof template[key] === 'string') {
