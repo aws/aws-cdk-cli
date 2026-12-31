@@ -10,6 +10,8 @@ export function serialize(obj: any): string {
   return yaml.stringify(obj, {
     schema: 'yaml-1.1',
     lineWidth: 0,
+    // Write objects that are referenced more than once in full, not as anchors and aliases
+    aliasDuplicateObjects: false,
   });
 }
 

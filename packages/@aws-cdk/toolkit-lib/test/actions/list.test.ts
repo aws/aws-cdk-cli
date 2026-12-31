@@ -453,6 +453,31 @@ describe('list', () => {
     expect(stacks).toEqual(expected);
   });
 
+  test('stacks in many layers that each depend on all stacks of the previous layer', async () => {
+    // GIVEN
+    // 2^30 paths lead from the last layer to the first one
+    const layers = 30;
+    const cx = new TestCloudAssemblySource({
+      stacks: Array.from({ length: layers }, (_, layer) => ['A', 'B'].map((name) => ({
+        ...MOCK_STACK_A,
+        stackName: `Layer${layer}-${name}`,
+        depends: layer > 0 ? [`Layer${layer - 1}-A`, `Layer${layer - 1}-B`] : [],
+      }))).flat(),
+    });
+
+    // WHEN
+    const stacks = await toolkit.list(cx);
+
+    // THEN
+    expect(stacks).toHaveLength(layers * 2);
+    let dependencies = stacks.find((stack) => stack.id === `Layer${layers - 1}-B`)!.dependencies;
+    for (let layer = layers - 2; layer >= 0; layer--) {
+      expect(dependencies.map((dep) => dep.id)).toEqual([`Layer${layer}-A`, `Layer${layer}-B`]);
+      dependencies = dependencies[1].dependencies;
+    }
+    expect(dependencies).toEqual([]);
+  });
+
   test('stacks with circular dependencies should error out', async () => {
     // GIVEN
     const cx = new TestCloudAssemblySource({
