@@ -203,6 +203,25 @@ describe('formatStackList', () => {
     ]);
   });
 
+  test('--show-dependencies writes a dependency shared by several stacks in full for each of them', () => {
+    const shared = { id: 'Stack-A', dependencies: [] };
+
+    expect(formatStackList([
+      { id: 'Stack-B', name: 'Stack-B', environment: env, dependencies: [shared] },
+      { id: 'Stack-C', name: 'Stack-C', environment: env, dependencies: [shared] },
+    ], { showDeps: true })).toEqual([
+      '- id: Stack-B',
+      '  dependencies:',
+      '    - id: Stack-A',
+      '      dependencies: []',
+      '- id: Stack-C',
+      '  dependencies:',
+      '    - id: Stack-A',
+      '      dependencies: []',
+      '',
+    ].join('\n'));
+  });
+
   test('--long --show-dependencies --json serializes the full stack details', () => {
     expect(JSON.parse(formatStackList(stacks, { long: true, showDeps: true, json: true }))).toEqual(stacks);
   });

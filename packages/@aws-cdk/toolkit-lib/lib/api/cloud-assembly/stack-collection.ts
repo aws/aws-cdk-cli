@@ -2,7 +2,7 @@ import type * as cxapi from '@aws-cdk/cloud-assembly-api';
 import { SynthesisMessageLevel } from '@aws-cdk/cloud-assembly-api';
 import { loadUnifiedValidationReport } from '@aws-cdk/cloud-assembly-api/lib/validation/loading';
 import type { PluginReportJson, PolicyValidationReportConclusion, ValidateResult } from '../../actions/validate';
-import { type StackDetails } from '../../payloads/stack-details';
+import type { StackDependency, StackDetails } from '../../payloads/stack-details';
 import { AssemblyError, ToolkitError } from '../../toolkit/toolkit-error';
 import type { MinimumSeverity } from '../../toolkit/types';
 import type { IoHelper } from '../io/private/io-helper';
@@ -54,47 +54,44 @@ export class StackCollection {
   }
 
   public withDependencies(): StackDetails[] {
-    const allData: StackDetails[] = [];
+    // Shared by all stacks, so that every dependency is expanded only once. Expanding it
+    // for each path that leads to it is exponential in the length of the dependency chain.
+    const expanded = new Map<string, StackDependency>();
 
-    for (const stack of this.stackArtifacts) {
-      const data: StackDetails = {
-        id: stack.displayName ?? stack.id,
-        name: stack.stackName,
-        environment: stack.environment,
+    return this.stackArtifacts.map((stack) => ({
+      id: stack.displayName ?? stack.id,
+      name: stack.stackName,
+      environment: stack.environment,
 
-        // Might be huge so load it lazily
-        get metadata() {
-          return stack.metadata;
-        },
-        dependencies: [],
-      };
+      // Might be huge so load it lazily
+      get metadata() {
+        return stack.metadata;
+      },
+      dependencies: this.expandDependencies(stack, expanded),
+    }));
+  }
 
-      for (const dependencyId of stack.dependencies.map(x => x.id)) {
-        if (dependencyId.includes('.assets')) {
-          continue;
-        }
+  private expandDependencies(stack: cxapi.CloudFormationStackArtifact, expanded: Map<string, StackDependency>): StackDependency[] {
+    const dependencies: StackDependency[] = [];
 
-        const depStack = this.assembly.stackById(dependencyId);
-
-        if (depStack.firstStack.dependencies.filter((dep) => !(dep.id).includes('.assets')).length > 0) {
-          for (const stackDetail of depStack.withDependencies()) {
-            data.dependencies.push({
-              id: stackDetail.id,
-              dependencies: stackDetail.dependencies,
-            });
-          }
-        } else {
-          data.dependencies.push({
-            id: depStack.firstStack.displayName ?? depStack.firstStack.id,
-            dependencies: [],
-          });
-        }
+    for (const dependencyId of stack.dependencies.map(x => x.id)) {
+      if (dependencyId.includes('.assets')) {
+        continue;
       }
 
-      allData.push(data);
+      let dependency = expanded.get(dependencyId);
+      if (!dependency) {
+        const depStack = this.assembly.stackById(dependencyId).firstStack;
+        dependency = {
+          id: depStack.displayName ?? depStack.id,
+          dependencies: this.expandDependencies(depStack, expanded),
+        };
+        expanded.set(dependencyId, dependency);
+      }
+      dependencies.push(dependency);
     }
 
-    return allData;
+    return dependencies;
   }
 
   public reversed() {
