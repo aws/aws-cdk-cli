@@ -129,6 +129,67 @@ describe('evaluateCfnExpression', () => {
       expect(result).toEqual('http://my-bucket.s3-website.ap-south-east-2.amazonaws.com');
     });
 
+    describe('nested Cloud Control properties', () => {
+      let evaluator: EvaluateCloudFormationTemplate;
+
+      beforeEach(() => {
+        evaluator = createEvaluateCloudFormationTemplate({
+          Resources: {
+            Database: { Type: 'AWS::RDS::DBInstance', Properties: {} },
+          },
+        });
+        mockCloudFormationClient.on(ListStackResourcesCommand).resolves({
+          StackResourceSummaries: [{
+            LogicalResourceId: 'Database',
+            PhysicalResourceId: 'my-db',
+            ResourceType: 'AWS::RDS::DBInstance',
+            ResourceStatus: 'CREATE_COMPLETE',
+            LastUpdatedTimestamp: new Date(),
+          }],
+        });
+        mockCloudControlClient.on(GetResourceCommand).resolves({
+          ResourceDescription: {
+            Properties: JSON.stringify({
+              Endpoint: { Address: 'database.example.com', Port: '5432' },
+              Nested: { Value: { Zero: 0, False: false, Empty: '' }, Null: null },
+            }),
+          },
+        });
+      });
+
+      test.each([
+        ['Endpoint.Address', 'database.example.com'],
+        ['Endpoint.Port', '5432'],
+        ['Nested.Value.Zero', 0],
+        ['Nested.Value.False', false],
+        ['Nested.Value.Empty', ''],
+      ])('resolves %s from the returned object', async (attribute, expected) => {
+        await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': ['Database', attribute] })).resolves.toEqual(expected);
+        expect(mockCloudControlClient).toHaveReceivedCommandWith(GetResourceCommand, { TypeName: 'AWS::RDS::DBInstance', Identifier: 'my-db' });
+      });
+
+      test('resolves nested attributes in Fn::Sub', async () => {
+        await expect(evaluator.evaluateCfnExpression({ 'Fn::Sub': '${Database.Endpoint.Address}:${Database.Endpoint.Port}' }))
+          .resolves.toEqual('database.example.com:5432');
+      });
+
+      test('preserves an exact dotted property name', async () => {
+        mockCloudControlClient.on(GetResourceCommand).resolves({
+          ResourceDescription: {
+            Properties: JSON.stringify({ 'Endpoint.Address': 'exact.example.com', 'Endpoint': { Address: 'nested.example.com' } }),
+          },
+        });
+        await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': ['Database', 'Endpoint.Address'] })).resolves.toEqual('exact.example.com');
+      });
+
+      test.each(['Missing.Address', 'Endpoint.Missing', 'Endpoint.Address.More', 'Nested.Null.Value', 'Endpoint.constructor'])(
+        'reports an unsupported attribute for %s', async (attribute) => {
+          await expect(evaluator.evaluateCfnExpression({ 'Fn::GetAtt': ['Database', attribute] }))
+            .rejects.toThrow(`We don't support the '${attribute}' attribute of the 'AWS::RDS::DBInstance' resource.`);
+        },
+      );
+    });
+
     test('throws CfnEvaluationException when CCAPI returns no matching attribute', async () => {
       const template: Template = {
         Resources: {
