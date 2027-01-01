@@ -62,6 +62,10 @@ export class SecurityGroupRule {
 
     const ipProtocol = this.ipProtocol.toUpperCase();
 
+    // Protocols like GRE don't have ports
+    if (this.fromPort === undefined && this.toPort === undefined) {
+      return ipProtocol;
+    }
     if (this.fromPort === -1) {
       return `All ${ipProtocol}`;
     }

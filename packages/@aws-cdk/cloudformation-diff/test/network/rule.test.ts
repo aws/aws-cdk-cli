@@ -91,3 +91,8 @@ test('can describe protocol', () => {
   expect(new SecurityGroupRule({ IpProtocol: 'tcp', FromPort: 10, ToPort: 20 }).describeProtocol()).toEqual('TCP 10-20');
   expect(new SecurityGroupRule({ IpProtocol: 'tcp', FromPort: 10, ToPort: 10 }).describeProtocol()).toEqual('TCP 10');
 });
+
+test('describes a protocol without ports', () => {
+  expect(new SecurityGroupRule({ IpProtocol: 47 }).describeProtocol()).toEqual('47');
+  expect(new SecurityGroupRule({ IpProtocol: 'tcp' }).describeProtocol()).toEqual('TCP');
+});
