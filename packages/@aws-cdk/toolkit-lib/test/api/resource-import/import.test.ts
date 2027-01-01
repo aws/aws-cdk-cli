@@ -352,11 +352,14 @@ test('issue 1915: IMPORT change set keeps non-ASCII characters that GetTemplate 
   });
 
   const importer = new ResourceImporter(stackToImportInto, props);
-  const { additions } = await importer.discoverImportableResources();
+  const { additions, hasNonAdditions } = await importer.discoverImportableResources();
   const importMap: ImportMap = {
     importResources: additions,
     resourceMap: { MyQueue: { QueueName: 'TheQueueName' } },
   };
+
+  // THEN - the mangled character is not a pending update, so import does not ask to confirm one
+  expect(hasNonAdditions).toBe(false);
 
   // WHEN
   await advanceTime(importer.importResourcesFromMap(importMap));
@@ -393,11 +396,14 @@ test('issue 1915: a real change to a non-ASCII string is still submitted as depl
   });
 
   const importer = new ResourceImporter(stackToImportInto, props);
-  const { additions } = await importer.discoverImportableResources();
+  const { additions, hasNonAdditions } = await importer.discoverImportableResources();
   const importMap: ImportMap = {
     importResources: additions,
     resourceMap: { MyQueue: { QueueName: 'TheQueueName' } },
   };
+
+  // THEN - it is still reported as a pending update
+  expect(hasNonAdditions).toBe(true);
 
   // WHEN
   await advanceTime(importer.importResourcesFromMap(importMap));
@@ -406,6 +412,50 @@ test('issue 1915: a real change to a non-ASCII string is still submitted as depl
   const calls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
   const submittedTemplate = yaml.parse((calls[calls.length - 1].args[0].input as any).TemplateBody);
   expect(submittedTemplate.Resources.Existing.Properties.Description).toEqual('Scoped access ? resources only.');
+});
+
+test('issue 1915: a deployed literal ? replaced by a non-ASCII character is treated as mangling', async () => {
+  // GIVEN a deployed value that really holds a '?', and a local edit that puts an em dash in its
+  // place. `GetTemplate` output looks the same for this and for a mangled em dash, so the two
+  // cannot be told apart.
+  const description = 'Ready\u2014';
+  const stackToImportInto = testStack({
+    stackName: 'StackImport1915Literal',
+    template: {
+      Resources: {
+        Existing: { Type: 'AWS::IAM::ManagedPolicy', Properties: { Description: description } },
+        MyQueue: { Type: 'AWS::SQS::Queue', Properties: { QueueName: 'TheQueueName' } },
+      },
+    },
+  });
+
+  givenCurrentStack(stackToImportInto.stackName, {
+    Resources: {
+      Existing: { Type: 'AWS::IAM::ManagedPolicy', Properties: { Description: 'Ready?' } },
+    },
+  });
+
+  const debugIoHost = new TestIoHost('debug');
+  const importer = new ResourceImporter(stackToImportInto, { ...props, ioHelper: debugIoHost.asHelper('import') });
+  const { additions, hasNonAdditions } = await importer.discoverImportableResources();
+  const importMap: ImportMap = {
+    importResources: additions,
+    resourceMap: { MyQueue: { QueueName: 'TheQueueName' } },
+  };
+
+  // WHEN
+  await advanceTime(importer.importResourcesFromMap(importMap));
+
+  // THEN - the local value is submitted and it is not reported as a pending update. The values
+  // that were swapped in are listed in a debug message so a rejected import can be traced.
+  expect(hasNonAdditions).toBe(false);
+  const calls = mockCloudFormationClient.commandCalls(CreateChangeSetCommand);
+  const submittedTemplate = yaml.parse((calls[calls.length - 1].args[0].input as any).TemplateBody);
+  expect(submittedTemplate.Resources.Existing.Properties.Description).toEqual(description);
+  expect(debugIoHost.notifySpy).toHaveBeenCalledWith(expect.objectContaining({
+    level: 'debug',
+    message: expect.stringContaining('Resources.Existing.Properties.Description'),
+  }));
 });
 
 test('importing resources from migrate strips cdk metadata and outputs', async () => {

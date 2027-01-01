@@ -247,7 +247,10 @@ export class ResourceImporter {
   public async discoverImportableResources(allowNonAdditions = false): Promise<DiscoverImportableResourcesResult> {
     const currentTemplate = await this.currentTemplate();
 
-    const diff = cfnDiff.fullDiff(currentTemplate, this.stack.template);
+    // `GetTemplate` returns non-ASCII characters as '?'. Diff against the healed template, so a
+    // resource that only differs by those is not reported as a pending update. The diff formatter
+    // below keeps the deployed template as is, it already accounts for the mangling itself.
+    const diff = cfnDiff.fullDiff(healMangledNonAscii(currentTemplate, this.stack.template), this.stack.template);
 
     // Ignore changes to CDKMetadata
     const resourceChanges = Object.entries(diff.resources.changes)
@@ -315,7 +318,11 @@ export class ResourceImporter {
     // template can differ from what is really deployed. Submitting that as an IMPORT change set
     // makes CloudFormation reject a resource nobody touched. See
     // https://github.com/aws/aws-cdk-cli/issues/1915.
-    const template = healMangledNonAscii(structuredClone(await this.currentTemplate()), this.stack.template);
+    const healed: string[] = [];
+    const template = healMangledNonAscii(structuredClone(await this.currentTemplate()), this.stack.template, healed);
+    if (healed.length > 0) {
+      await this.ioHelper.defaults.debug(`Using the local value for likely mangled non-ASCII characters in: ${healed.join(', ')}`);
+    }
     if (!template.Resources) {
       template.Resources = {};
     }
@@ -527,26 +534,34 @@ function fmtdict<A>(xs: Record<string, A>) {
  * really holds the original character, and CloudFormation rejects the import naming a resource
  * that is not part of it.
  *
- * A deployed string is only replaced when the local one mangles to exactly that string, so a
- * real modification is still submitted as a modification.
+ * A deployed string is only replaced when the local one mangles to exactly that string, so any
+ * other modification is still submitted as deployed.
+ *
+ * `GetTemplate` output cannot tell a mangled character from a '?' that is really deployed. A
+ * deployed literal '?' that is locally replaced by a non-ASCII character is therefore treated
+ * as mangling too, and the local value is used.
+ *
+ * @param healed - if given, the path of every value that was replaced is added to it
  */
-function healMangledNonAscii(deployed: any, local: any): any {
+function healMangledNonAscii(deployed: any, local: any, healed?: string[], path: string[] = []): any {
   if (typeof deployed === 'string') {
-    return typeof local === 'string' &&
-      deployed !== local &&
-      cfnDiff.mangleLikeCloudFormation(local) === deployed
-      ? local
-      : deployed;
+    if (typeof local === 'string' && deployed !== local && cfnDiff.mangleLikeCloudFormation(local) === deployed) {
+      healed?.push(path.join('.'));
+      return local;
+    }
+    return deployed;
   }
   if (Array.isArray(deployed)) {
-    return Array.isArray(local) ? deployed.map((item, i) => healMangledNonAscii(item, local[i])) : deployed;
+    return Array.isArray(local)
+      ? deployed.map((item, i) => healMangledNonAscii(item, local[i], healed, [...path, `${i}`]))
+      : deployed;
   }
   if (deployed !== null && typeof deployed === 'object') {
     if (local === null || typeof local !== 'object' || Array.isArray(local)) {
       return deployed;
     }
     return Object.fromEntries(
-      Object.entries(deployed).map(([key, value]) => [key, healMangledNonAscii(value, (local as any)[key])]),
+      Object.entries(deployed).map(([key, value]) => [key, healMangledNonAscii(value, (local as any)[key], healed, [...path, key])]),
     );
   }
   return deployed;
