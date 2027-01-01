@@ -17,6 +17,20 @@ import type { Resource, SpecDatabase } from '@aws-cdk/service-spec-types';
  * @returns +true+ if both +lvalue+ and +rvalue+ are equivalent to each other.
  */
 export function deepEqual(lvalue: any, rvalue: any): boolean {
+  return deepEqualInternal(lvalue, rvalue, true);
+}
+
+/**
+ * Compares two CloudFormation values for equality without applying resource-level
+ * `DependsOn` equivalence to arbitrary keys named `DependsOn`.
+ *
+ * @internal
+ */
+export function valuesEqual(lvalue: any, rvalue: any): boolean {
+  return deepEqualInternal(lvalue, rvalue, false);
+}
+
+function deepEqualInternal(lvalue: any, rvalue: any, treatDependsOnKeyAsDependency: boolean): boolean {
   if (lvalue === rvalue) {
     return true;
   }
@@ -43,7 +57,7 @@ export function deepEqual(lvalue: any, rvalue: any): boolean {
       return false;
     }
     for (let i = 0 ; i < lvalue.length ; i++) {
-      if (!deepEqual(lvalue[i], rvalue[i])) {
+      if (!deepEqualInternal(lvalue[i], rvalue[i], treatDependsOnKeyAsDependency)) {
         return false;
       }
     }
@@ -62,14 +76,14 @@ export function deepEqual(lvalue: any, rvalue: any): boolean {
       if (!rvalue.hasOwnProperty(key)) {
         return false;
       }
-      if (key === 'DependsOn') {
-        if (!dependsOnEqual(lvalue[key], rvalue[key])) {
+      if (treatDependsOnKeyAsDependency && key === 'DependsOn') {
+        if (!dependsOnEqual(lvalue[key], rvalue[key], true)) {
           return false;
         }
         // check differences other than `DependsOn`
         continue;
       }
-      if (!deepEqual(lvalue[key], rvalue[key])) {
+      if (!deepEqualInternal(lvalue[key], rvalue[key], treatDependsOnKeyAsDependency)) {
         return false;
       }
     }
@@ -81,20 +95,24 @@ export function deepEqual(lvalue: any, rvalue: any): boolean {
 }
 
 /**
- * Compares two arguments to DependsOn for equality.
+ * Compares two CloudFormation resource-level DependsOn values for equality.
  *
  * @param lvalue - the left operand of the equality comparison.
  * @param rvalue - the right operand of the equality comparison.
+ * @param legacyPublicSemantics - whether to preserve legacy recursive `deepEqual`
+ *   semantics for public `deepEqual` callers.
  *
  * @returns +true+ if both +lvalue+ and +rvalue+ are equivalent to each other.
  */
-function dependsOnEqual(lvalue: any, rvalue: any): boolean {
+export function dependsOnEqual(lvalue: any, rvalue: any, legacyPublicSemantics = false): boolean {
+  const compareElements = legacyPublicSemantics ? deepEqual : valuesEqual;
+
   // allows ['Value'] and 'Value' to be equal
   if (Array.isArray(lvalue) !== Array.isArray(rvalue)) {
     const array = Array.isArray(lvalue) ? lvalue : rvalue;
     const nonArray = Array.isArray(lvalue) ? rvalue : lvalue;
 
-    if (array.length === 1 && deepEqual(array[0], nonArray)) {
+    if (array.length === 1 && compareElements(array[0], nonArray)) {
       return true;
     }
     return false;
@@ -110,7 +128,7 @@ function dependsOnEqual(lvalue: any, rvalue: any): boolean {
     // Neither input is mutated: only the local copy of indices is.
     const unmatched = rvalue.map((_, i) => i);
     for (const l of lvalue) {
-      const at = unmatched.findIndex((i) => deepEqual(l, rvalue[i]));
+      const at = unmatched.findIndex((i) => compareElements(l, rvalue[i]));
       if (at === -1) {
         return false;
       }
@@ -119,7 +137,36 @@ function dependsOnEqual(lvalue: any, rvalue: any): boolean {
     return true;
   }
 
-  return false;
+  return legacyPublicSemantics ? false : lvalue === rvalue;
+}
+
+/**
+ * Normalizes a CloudFormation resource-level `DependsOn` value without mutating
+ * the input array.
+ */
+export function normalizeDependsOn(value: any): any {
+  if (typeof value === 'string') {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return [...value].sort();
+  }
+  return value;
+}
+
+/**
+ * Returns the index of the template-fragment object in an `Fn::ForEach` array.
+ * Supports both the documented 3-element form `[Identifier, Collection, Fragment]`
+ * and the repository's legacy 2-element form `[Collection, Fragment]`.
+ */
+export function forEachFragmentIndex(value: unknown[]): number {
+  if (value.length >= 3) {
+    return 2;
+  }
+  if (value.length === 2) {
+    return 1;
+  }
+  return -1;
 }
 
 /**

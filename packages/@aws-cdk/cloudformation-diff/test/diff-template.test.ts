@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { arbitraryTemplate } from './test-arbitraries';
-import { fullDiff, propertiesHiddenByChangeSet, ResourceImpact } from '../lib/diff-template';
+import { deepEqual, formatDifferences } from '../lib';
+import { diffTemplate, fullDiff, propertiesHiddenByChangeSet, ResourceImpact } from '../lib/diff-template';
 
 const POLICY_DOCUMENT = { foo: 'Bar' }; // Obviously a fake one!
 const BUCKET_POLICY_RESOURCE = {
@@ -677,5 +678,144 @@ describe('propertiesHiddenByChangeSet (https://github.com/aws/aws-cdk-cli/issues
     const after = template({ Value: JSON.stringify({ a: '1', b: '2' }), Description: 'd2' });
     expect(propertiesHiddenByChangeSet(before, after, { Changes: [] })).toEqual([]);
     expect(propertiesHiddenByChangeSet(before, after, change('Description'))).toEqual([]);
+  });
+});
+
+describe('nested DependsOn properties vs resource-level DependsOn', () => {
+  const diffMethods = [
+    ['fullDiff', fullDiff],
+    ['diffTemplate', diffTemplate],
+  ] as const;
+
+  const stateMachine = (result: Record<string, any>, extraState: Record<string, any> = {}) => ({
+    Resources: {
+      Workflow: {
+        Type: 'AWS::StepFunctions::StateMachine',
+        Properties: {
+          RoleArn: 'arn:aws:iam::123456789012:role/WorkflowRole',
+          Definition: {
+            StartAt: 'Emit',
+            States: {
+              Emit: {
+                Type: 'Pass',
+                Result: result,
+                ...extraState,
+                End: true,
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const bucketWithDependsOn = (dependsOn: string | readonly string[]) => ({
+    Resources: {
+      BucketResource: {
+        Type: 'AWS::S3::Bucket',
+        DependsOn: dependsOn,
+      },
+    },
+  });
+
+  const forEachTemplate = (threeElement: boolean, dependsOn: string | readonly string[], properties?: Record<string, any>) => ({
+    ...(threeElement ? { Transform: 'AWS::LanguageExtensions' } : {}),
+    Resources: {
+      'A': { Type: 'AWS::S3::Bucket' },
+      'B': { Type: 'AWS::S3::Bucket' },
+      'Fn::ForEach::Buckets': [
+        ...(threeElement ? ['Env'] : []),
+        ['Dev', 'Test'],
+        {
+          'Bucket${Env}': {
+            Type: 'AWS::S3::Bucket',
+            DependsOn: dependsOn,
+            ...(properties ? { Properties: properties } : {}),
+          },
+        },
+      ],
+    },
+  });
+
+  test.each([
+    ['string vs singleton array', { DependsOn: 'Build' }, { DependsOn: ['Build'] }],
+    ['reordered array', { DependsOn: ['Build', 'Test'] }, { DependsOn: ['Test', 'Build'] }],
+    ['nested object with Type and DependsOn', { Payload: { Type: 'Task', DependsOn: 'Build' } }, { Payload: { Type: 'Task', DependsOn: ['Build'] } }],
+  ])('detects nested DependsOn %s in both fullDiff and diffTemplate', (_label, leftResult, rightResult) => {
+    for (const [, diffFn] of diffMethods) {
+      for (const [oldRes, newRes] of [[leftResult, rightResult], [rightResult, leftResult]]) {
+        const differences = diffFn(stateMachine(structuredClone(oldRes)), stateMachine(structuredClone(newRes)));
+        expect(differences.differenceCount).toBe(1);
+        expect(differences.resources.differenceCount).toBe(1);
+        expect(differences.resources.changes.Workflow?.propertyUpdates.Definition).toEqual({
+          oldValue: stateMachine(structuredClone(oldRes)).Resources.Workflow.Properties.Definition,
+          newValue: stateMachine(structuredClone(newRes)).Resources.Workflow.Properties.Definition,
+          changeImpact: ResourceImpact.WILL_UPDATE,
+          isDifferent: true,
+        });
+      }
+    }
+  });
+
+  test('renders nested DependsOn changes alongside sibling property updates', () => {
+    const diff = fullDiff(
+      stateMachine({ DependsOn: ['Build', 'Test'] }, { Comment: 'v1' }),
+      stateMachine({ DependsOn: ['Test', 'Build'] }, { Comment: 'v2' }),
+    );
+    const chunks: string[] = [];
+    formatDifferences({
+      write: (c: string) => {
+        chunks.push(c); return true;
+      },
+    } as any, diff);
+    const output = chunks.join('');
+    expect(output).toContain('.Comment');
+    expect(output).toContain('.Result');
+    expect(output).toContain('.DependsOn');
+  });
+
+  test.each(diffMethods)('%s preserves equivalence of resource-level DependsOn', (_name, diffFn) => {
+    for (const [oldDep, newDep] of [
+      ['SomeResource', ['SomeResource']],
+      [['ResourceA', 'ResourceB'], ['ResourceB', 'ResourceA']],
+    ] as const) {
+      expect(diffFn(bucketWithDependsOn(oldDep), bucketWithDependsOn(newDep)).differenceCount).toBe(0);
+      expect(diffFn(bucketWithDependsOn(newDep), bucketWithDependsOn(oldDep)).differenceCount).toBe(0);
+    }
+
+    // Identical scalar DependsOn stays equivalent even when another resource property changes
+    const withPropChange = diffFn(
+      { Resources: { Bucket: { Type: 'AWS::S3::Bucket', DependsOn: 'SomeResource', Properties: { BucketName: 'old' } } } },
+      { Resources: { Bucket: { Type: 'AWS::S3::Bucket', DependsOn: 'SomeResource', Properties: { BucketName: 'new' } } } },
+    );
+    expect(withPropChange.differenceCount).toBe(1);
+    expect(withPropChange.resources.changes.Bucket?.otherChanges.DependsOn).toBeUndefined();
+    expect(withPropChange.resources.changes.Bucket?.propertyUpdates.BucketName?.isDifferent).toBe(true);
+  });
+
+  test.each(diffMethods)('%s preserves resource-level DependsOn equivalence in 3-element and 2-element Fn::ForEach', (_name, diffFn) => {
+    for (const threeElement of [true, false]) {
+      for (const [oldDep, newDep] of [
+        ['A', ['A']],
+        [['A', 'B'], ['B', 'A']],
+      ] as const) {
+        expect(diffFn(forEachTemplate(threeElement, oldDep), forEachTemplate(threeElement, newDep)).differenceCount).toBe(0);
+        expect(diffFn(forEachTemplate(threeElement, newDep), forEachTemplate(threeElement, oldDep)).differenceCount).toBe(0);
+      }
+    }
+  });
+
+  test.each(diffMethods)('%s detects nested Properties.DependsOn changes inside 3-element Fn::ForEach', (_name, diffFn) => {
+    const t1 = forEachTemplate(true, ['A', 'B'], { Result: { DependsOn: ['Build', 'Test'] } });
+    const t2 = forEachTemplate(true, ['B', 'A'], { Result: { DependsOn: ['Test', 'Build'] } });
+    const differences = diffFn(t1, t2);
+    expect(differences.differenceCount).toBe(1);
+    expect(differences.resources.changes['Fn::ForEach::Buckets']).toBeDefined();
+  });
+
+  test('public deepEqual preserves DependsOn equivalence contract', () => {
+    expect(deepEqual({ DependsOn: 'A' }, { DependsOn: ['A'] })).toBe(true);
+    expect(deepEqual({ DependsOn: ['A', 'B'] }, { DependsOn: ['B', 'A'] })).toBe(true);
+    expect(deepEqual({ DependsOn: ['A', 'A'] }, { DependsOn: ['A', 'B'] })).toBe(false);
   });
 });

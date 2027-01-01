@@ -506,15 +506,15 @@ function allowsAsset(rules: AllowChangeRule[], assetProperty: string | undefined
  * The paths at which two property values differ, as precisely as their structure allows
  */
 function differingPaths(oldValue: any, newValue: any, path: string[]): string[][] {
-  if (deepEqual(oldValue, newValue)) {
-    return [];
-  }
   if (isPlainObject(oldValue) && isPlainObject(newValue)) {
     const keys = new Set([...Object.keys(oldValue), ...Object.keys(newValue)]);
     return [...keys].flatMap(key => differingPaths(oldValue[key], newValue[key], [...path, key]));
   }
   if (Array.isArray(oldValue) && Array.isArray(newValue) && oldValue.length === newValue.length) {
     return oldValue.flatMap((value, i) => differingPaths(value, newValue[i], [...path, String(i)]));
+  }
+  if (deepEqual(oldValue, newValue)) {
+    return [];
   }
   return [path];
 }
