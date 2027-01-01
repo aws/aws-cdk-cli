@@ -391,8 +391,20 @@ export class EvaluateCloudFormationTemplate {
         }
       }
 
-      async 'Fn::GetAtt'(logicalId: string, attributeName: string): Promise<string> {
-        // ToDo handle the 'logicalId.attributeName' form of Fn::GetAtt
+      async 'Fn::GetAtt'(logicalIdOrShortForm: string, attributeName?: string): Promise<string> {
+        let logicalId = logicalIdOrShortForm;
+        if (attributeName === undefined) {
+          // The short form is 'LogicalId.AttributeName'. The attribute name can itself contain
+          // dots (e.g. 'Outputs.MyOutput' for nested stacks), so only split at the first dot.
+          const match = /^([^.]+)\.(.+)$/s.exec(logicalIdOrShortForm);
+          if (!match) {
+            throw new CfnEvaluationException(
+              `Fn::GetAtt: expected 'LogicalId.AttributeName' in the short form, got ${JSON.stringify(logicalIdOrShortForm)}`,
+            );
+          }
+          logicalId = match[1];
+          attributeName = match[2];
+        }
         const attrValue = await self.findGetAttTarget(logicalId, attributeName);
         if (isDefined(attrValue)) {
           return attrValue;
@@ -564,6 +576,11 @@ export class EvaluateCloudFormationTemplate {
     }
 
     if (typeof templateElement === 'object') {
+      const intrinsic = parseIntrinsic(templateElement);
+      if (intrinsic?.name === 'Fn::GetAtt' && typeof intrinsic.args === 'string') {
+        // The short form of Fn::GetAtt is a single 'LogicalId.AttributeName' string
+        return intrinsic.args.startsWith(`${logicalId}.`);
+      }
       return Object.values(templateElement).some((el) => this.references(logicalId, el));
     }
 
