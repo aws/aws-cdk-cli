@@ -1063,6 +1063,11 @@ describe('formatStackDrift', () => {
     expect(result.numResourcesWithDrift).toBe(0);
     expect(result.summary).toContain('No drift detected');
     expect(result.numResourcesUnchecked).toBe(1); // MyBucket is unchecked
+    expect(result.unchecked).toContain('Unchecked Resources');
+    expect(result.unchecked).toContain('AWS::S3::Bucket');
+    expect(result.unchecked).toContain('MyBucket');
+    expect(result.modified).toBeUndefined();
+    expect(result.deleted).toBeUndefined();
   });
 
   test('formatTreeDiff handles ADDITION and REMOVAL differences', () => {
