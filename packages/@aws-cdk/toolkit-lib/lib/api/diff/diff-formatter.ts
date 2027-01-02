@@ -16,9 +16,20 @@ import type { ChangeAllowance, ChangeCheck } from './allow-change';
 import { findDestructiveChanges } from './destructive-changes';
 import { AnyChangeApprovalReason, PermissionChangeType } from '../../payloads';
 import type { AllowedChange, ChangeCheckResults } from '../../payloads/diff';
+import { ToolkitError } from '../../toolkit/toolkit-error';
 import type { CloudFormationStackProperties, NestedStackTemplates, Template } from '../cloudformation';
 import { buildLogicalToPathMap } from '../cloudformation/logical-id-map';
 import { StringWriteStream } from '../streams';
+
+/**
+ * The number of context lines to show in a diff, 3 if not given
+ */
+export function resolveContextLines(contextLines: number = 3): number {
+  if (!Number.isInteger(contextLines) || contextLines < 0) {
+    throw new ToolkitError('InvalidContextLines', `The number of context lines must be 0 or a positive integer, got: ${contextLines}`);
+  }
+  return contextLines;
+}
 
 /**
  * Output of formatSecurityDiff
