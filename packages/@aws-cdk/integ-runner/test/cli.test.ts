@@ -173,6 +173,18 @@ describe('--from-file comment filtering', () => {
     expect(options.tests).toEqual(['test1.js', 'test2.js']);
   });
 
+  test.each([
+    ['a test name', ['test1.js', 'test2.js', '']],
+    ['a comment', ['# This is a comment', 'test1.js', 'test2.js', '']],
+  ])('ignores a byte order mark before %s', async (_, lines) => {
+    const testFile = path.join(tempDir, 'bom.txt');
+    fs.writeFileSync(testFile, '\uFEFF' + lines.join('\r\n'));
+
+    const options = await parseCliArgs(['--from-file', testFile]);
+
+    expect(options.tests).toEqual(['test1.js', 'test2.js']);
+  });
+
   test('returns empty array for comment-only file', async () => {
     // Create temp file with only # lines
     const testFile = path.join(tempDir, 'comments-only.txt');
