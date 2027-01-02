@@ -181,7 +181,8 @@ describe('drift', () => {
     ioHost.expectMessage({ containing: 'No drift results available' });
   });
 
-  test('resources without a drift record are reported as unchecked in the summary', async () => {
+  test('resources without a drift record are reported as unchecked in the detailed output and summary', async () => {
+    ioHost.level = 'debug';
     // GIVEN - drift detection completes, but CloudFormation returns no drift
     // record for the bucket (e.g. the resource type does not support drift
     // detection)
@@ -200,6 +201,9 @@ describe('drift', () => {
     // THEN
     expect(result.Stack1.numResourcesWithDrift).toBe(0);
     expect(result.Stack1.numResourcesUnchecked).toBe(1);
+    expect(result.Stack1.formattedDrift.unchecked).toContain('MyBucketF68F3FF0');
+    ioHost.expectMessage({ containing: 'Unchecked Resources', level: 'debug' });
+    ioHost.expectMessage({ containing: 'AWS::S3::Bucket MyBucket MyBucketF68F3FF0', level: 'debug' });
     // the final tally includes the unchecked count
     ioHost.expectMessage({ containing: 'Number of resources with drift: 0 (1 unchecked)' });
   });

@@ -151,10 +151,6 @@ export class DriftFormatter {
    */
   private formatStackDriftChanges(
     logicalToPathMap: { [logicalId: string]: string } = {}): FormattedDrift {
-    if (this.resourceDriftResults.length === 0) {
-      return {};
-    }
-
     let unchanged;
     let unchecked;
     let modified;
