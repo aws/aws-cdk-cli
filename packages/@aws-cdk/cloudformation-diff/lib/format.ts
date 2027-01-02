@@ -289,7 +289,7 @@ export class Formatter {
    * @param linePrefix - a prefix (indent-like) to be used on every line.
    */
   public formatObjectDiff(oldObject: any, newObject: any, linePrefix: string) {
-    if ((typeof oldObject !== typeof newObject) || Array.isArray(oldObject) || typeof oldObject === 'string' || typeof oldObject === 'number') {
+    if (!isKeyedObject(oldObject) || !isKeyedObject(newObject)) {
       if (oldObject !== undefined && newObject !== undefined) {
         if (typeof oldObject === 'object' || typeof newObject === 'object') {
           const oldStr = JSON.stringify(oldObject, null, 2);
@@ -487,6 +487,13 @@ export class Formatter {
       return '${' + (this.normalizedLogicalIdPath(logId) || logId) + (suffix || '') + '}';
     });
   }
+}
+
+/**
+ * Whether a value has keys that can be compared one by one
+ */
+function isKeyedObject(value: any): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
