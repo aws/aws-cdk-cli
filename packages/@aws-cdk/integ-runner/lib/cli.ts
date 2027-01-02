@@ -87,6 +87,7 @@ export async function parseCliArgs(args: string[] = []) {
 
   const requestedTests = fromFile
     ? (await fs.readFile(fromFile, { encoding: 'utf8' }))
+      .replace(/^\uFEFF/, '') // Windows editors can add a byte order mark
       .split(/\r?\n/)
       .filter(x => x)
       .filter(x => !x.startsWith('#'))
