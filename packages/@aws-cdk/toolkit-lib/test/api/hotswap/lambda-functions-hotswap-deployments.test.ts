@@ -856,6 +856,94 @@ describe.each([HotswapMode.FALL_BACK, HotswapMode.HOTSWAP_ONLY])('%p mode', (hot
   );
 
   test(
+    'clears Environment when it is removed from the template',
+    async () => {
+      // GIVEN
+      setup.setCurrentCfnStackTemplate({
+        Resources: {
+          Func: {
+            Type: 'AWS::Lambda::Function',
+            Properties: {
+              FunctionName: 'my-function',
+              Environment: {
+                Variables: {
+                  MY_VAR: 'old',
+                },
+              },
+            },
+          },
+        },
+      });
+      const cdkStackArtifact = setup.cdkStackArtifactOf({
+        template: {
+          Resources: {
+            Func: {
+              Type: 'AWS::Lambda::Function',
+              Properties: {
+                FunctionName: 'my-function',
+              },
+            },
+          },
+        },
+      });
+
+      // WHEN
+      const deployStackResult = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, cdkStackArtifact);
+
+      // THEN
+      // Regression test: a removed property evaluates to `undefined`, which must
+      // not be confused with "no change" — the last variable has to be cleared.
+      expect(deployStackResult?.noOp).toEqual(false);
+      expect(mockLambdaClient).toHaveReceivedCommandWith(UpdateFunctionConfigurationCommand, {
+        FunctionName: 'my-function',
+        Environment: {
+          Variables: {},
+        },
+      });
+    },
+  );
+
+  test(
+    'clears Description when it is removed from the template',
+    async () => {
+      // GIVEN
+      setup.setCurrentCfnStackTemplate({
+        Resources: {
+          Func: {
+            Type: 'AWS::Lambda::Function',
+            Properties: {
+              FunctionName: 'my-function',
+              Description: 'old',
+            },
+          },
+        },
+      });
+      const cdkStackArtifact = setup.cdkStackArtifactOf({
+        template: {
+          Resources: {
+            Func: {
+              Type: 'AWS::Lambda::Function',
+              Properties: {
+                FunctionName: 'my-function',
+              },
+            },
+          },
+        },
+      });
+
+      // WHEN
+      const deployStackResult = await hotswapMockSdkProvider.tryHotswapDeployment(hotswapMode, cdkStackArtifact);
+
+      // THEN
+      expect(deployStackResult?.noOp).toEqual(false);
+      expect(mockLambdaClient).toHaveReceivedCommandWith(UpdateFunctionConfigurationCommand, {
+        FunctionName: 'my-function',
+        Description: '',
+      });
+    },
+  );
+
+  test(
     'calls the updateLambdaConfiguration() API when it receives difference in Environment field of a Lambda function',
     async () => {
       // GIVEN
